@@ -327,11 +327,48 @@ fun LedgerBottomNavigation(
         ) {
             val visibleSlots = minOf(destinations.size, 3)
             val itemWidth = maxWidth / visibleSlots
-            Row(
-                modifier = Modifier.fillMaxWidth()
-                    .horizontalScroll(androidx.compose.foundation.rememberScrollState())
+            val selectedDestinationIndex = destinations.indexOf(
+                when (selectedTab) {
+                    "parties" -> "home"
+                    "expenses" -> "expenses"
+                    "write" -> "write"
+                    "calculate" -> "calculate"
+                    else -> "home"
+                }
+            ).coerceAtLeast(0)
+
+            // Large initial index keeps the list away from either end.
+            val initialIndex = remember(destinations, selectedDestinationIndex) {
+                val middle = 1_000_000_000
+                middle - (middle % destinations.size) + selectedDestinationIndex
+            }
+            val listState = androidx.compose.foundation.lazy.rememberLazyListState(
+                initialFirstVisibleItemIndex = initialIndex
+            )
+
+            LaunchedEffect(selectedTab, destinations) {
+                val currentIndex = listState.firstVisibleItemIndex
+                val cycleStart = currentIndex - (currentIndex % destinations.size)
+                var targetIndex = cycleStart + selectedDestinationIndex
+                if (targetIndex - currentIndex > destinations.size / 2) {
+                    targetIndex -= destinations.size
+                } else if (currentIndex - targetIndex > destinations.size / 2) {
+                    targetIndex += destinations.size
+                }
+                listState.animateScrollToItem(targetIndex)
+            }
+
+            androidx.compose.foundation.lazy.LazyRow(
+                state = listState,
+                modifier = Modifier.fillMaxWidth(),
+                contentPadding = PaddingValues(horizontal = (maxWidth - itemWidth) / 2),
+                flingBehavior = androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior(
+                    lazyListState = listState,
+                    snapPosition = androidx.compose.foundation.gestures.snapping.SnapPosition.Center
+                )
             ) {
-                destinations.forEach { destination ->
+                items(count = Int.MAX_VALUE, key = { it }) { virtualIndex ->
+                    val destination = destinations[virtualIndex % destinations.size]
                     val selected = when (destination) {
                         "home" -> selectedTab == "parties"
                         "expenses" -> selectedTab == "expenses"
@@ -361,7 +398,9 @@ fun LedgerBottomNavigation(
                         modifier = Modifier.width(itemWidth).height(80.dp)
                             .combinedClickable(
                                 onClick = action,
-                                onLongClick = { if (destination == "home") showFooterSettings = true }
+                                onLongClick = {
+                                    if (destination == "home") showFooterSettings = true
+                                }
                             )
                             .padding(top = 7.dp, bottom = 5.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,

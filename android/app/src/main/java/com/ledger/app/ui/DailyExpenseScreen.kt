@@ -288,19 +288,42 @@ fun LedgerBottomNavigation(
 ) {
     val context = LocalContext.current
     val preferences = remember(context) {
-        context.getSharedPreferences("ledger_footer_settings", android.content.Context.MODE_PRIVATE)
+        context.getSharedPreferences("ledger_footer_settings", android.content.Context.MODE_PRIVATE).also { prefs ->
+            if (!prefs.getBoolean("footer_settings_initialized_v2", false)) {
+                // Preserve saved legacy choices; otherwise enable every section on fresh setup.
+                val hasLegacyChoices = prefs.contains("show_expense") ||
+                    prefs.contains("show_write") || prefs.contains("show_calculate") ||
+                    prefs.contains("show_sales")
+                val editor = prefs.edit()
+                if (!hasLegacyChoices) {
+                    editor.putBoolean("show_expense", true)
+                    editor.putBoolean("show_write", true)
+                    editor.putBoolean("show_calculate", true)
+                    editor.putBoolean("show_sales", true)
+                } else {
+                    // Fill missing legacy keys with the previous release defaults.
+                    editor.putBoolean("show_expense", prefs.getBoolean("show_expense", true))
+                    editor.putBoolean("show_write", prefs.getBoolean("show_write", false))
+                    editor.putBoolean("show_calculate", prefs.getBoolean("show_calculate", false))
+                    editor.putBoolean("show_sales", prefs.getBoolean("show_sales", false))
+                }
+                editor.putString("footer_order", "home,expenses,write,calculate,sales")
+                editor.putBoolean("footer_settings_initialized_v2", true)
+                editor.apply()
+            }
+        }
     }
-    var showExpense by remember {
-        mutableStateOf(preferences.getBoolean("show_expense", true))
-    }
-    var showWrite by remember {
-        mutableStateOf(preferences.getBoolean("show_write", false))
-    }
-    var showCalculate by remember {
-        mutableStateOf(preferences.getBoolean("show_calculate", false))
-    }
-    var showSales by remember {
-        mutableStateOf(preferences.getBoolean("show_sales", false))
+    var showExpense by remember { mutableStateOf(preferences.getBoolean("show_expense", true)) }
+    var showWrite by remember { mutableStateOf(preferences.getBoolean("show_write", true)) }
+    var showCalculate by remember { mutableStateOf(preferences.getBoolean("show_calculate", true)) }
+    var showSales by remember { mutableStateOf(preferences.getBoolean("show_sales", true)) }
+    var footerOrder by remember {
+        mutableStateOf(
+            preferences.getString("footer_order", "home,expenses,write,calculate,sales")
+                .orEmpty().split(",")
+                .filter { it in setOf("home", "expenses", "write", "calculate", "sales") }
+                .let { saved -> (saved + listOf("home", "expenses", "write", "calculate", "sales")).distinct() }
+        )
     }
     var showFooterSettings by remember { mutableStateOf(false) }
 
@@ -311,12 +334,15 @@ fun LedgerBottomNavigation(
         }
     }
 
-    val destinations = buildList {
-        add("home")
-        if (showExpense) add("expenses")
-        if (showWrite) add("write")
-        if (showCalculate) add("calculate")
-        if (showSales) add("sales")
+    val destinations = footerOrder.filter { destination ->
+        when (destination) {
+            "home" -> true
+            "expenses" -> showExpense
+            "write" -> showWrite
+            "calculate" -> showCalculate
+            "sales" -> showSales
+            else -> false
+        }
     }
 
     val selectedColor = if (isPremium) Color(0xFFB8862B) else Color(0xFF1976D2)
@@ -457,67 +483,72 @@ fun LedgerBottomNavigation(
                         color = Color(0xFF697386),
                         style = MaterialTheme.typography.bodySmall
                     )
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text("Home", fontWeight = FontWeight.SemiBold)
-                            Text("Always visible", color = Color(0xFF697386), style = MaterialTheme.typography.bodySmall)
+                    Text(
+                        "Choose sections and set their order. Use the arrows to move a section up or down.",
+                        color = Color(0xFF697386),
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    footerOrder.forEachIndexed { index, section ->
+                        val sectionTitle = when (section) {
+                            "home" -> "Home"
+                            "expenses" -> "Expense"
+                            "write" -> "Write"
+                            "calculate" -> "Calculate"
+                            else -> "Sales"
                         }
-                        androidx.compose.material3.Checkbox(checked = true, onCheckedChange = null, enabled = false)
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("Expense", modifier = Modifier.weight(1f), fontWeight = FontWeight.Medium)
-                        androidx.compose.material3.Checkbox(
-                            checked = showExpense,
-                            onCheckedChange = {
-                                showExpense = it
-                                preferences.edit().putBoolean("show_expense", it).apply()
+                        val sectionEnabled = when (section) {
+                            "home" -> true
+                            "expenses" -> showExpense
+                            "write" -> showWrite
+                            "calculate" -> showCalculate
+                            else -> showSales
+                        }
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(sectionTitle, fontWeight = FontWeight.Medium, color = Color(0xFF172033))
+                                if (section == "home") Text("Always visible",
+                                    color = Color(0xFF697386), style = MaterialTheme.typography.bodySmall)
                             }
-                        )
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("Write", modifier = Modifier.weight(1f), fontWeight = FontWeight.Medium)
-                        androidx.compose.material3.Checkbox(
-                            checked = showWrite,
-                            onCheckedChange = {
-                                showWrite = it
-                                preferences.edit().putBoolean("show_write", it).apply()
+                            if (section != "home") {
+                                androidx.compose.material3.Checkbox(
+                                    checked = sectionEnabled,
+                                    onCheckedChange = { enabled ->
+                                        when (section) {
+                                            "expenses" -> { showExpense = enabled; preferences.edit().putBoolean("show_expense", enabled).apply() }
+                                            "write" -> { showWrite = enabled; preferences.edit().putBoolean("show_write", enabled).apply() }
+                                            "calculate" -> { showCalculate = enabled; preferences.edit().putBoolean("show_calculate", enabled).apply() }
+                                            "sales" -> { showSales = enabled; preferences.edit().putBoolean("show_sales", enabled).apply() }
+                                        }
+                                    }
+                                )
                             }
-                        )
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("Sales", modifier = Modifier.weight(1f), fontWeight = FontWeight.Medium)
-                        androidx.compose.material3.Checkbox(
-                            checked = showSales,
-                            onCheckedChange = {
-                                showSales = it
-                                preferences.edit().putBoolean("show_sales", it).apply()
-                            }
-                        )
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("Calculate", modifier = Modifier.weight(1f), fontWeight = FontWeight.Medium)
-                        androidx.compose.material3.Checkbox(
-                            checked = showCalculate,
-                            onCheckedChange = {
-                                showCalculate = it
-                                preferences.edit().putBoolean("show_calculate", it).apply()
-                            }
-                        )
+                            androidx.compose.material3.IconButton(
+                                onClick = {
+                                    if (index > 0) {
+                                        val list = footerOrder.toMutableList()
+                                        val moved = list.removeAt(index)
+                                        list.add(index - 1, moved)
+                                        footerOrder = list
+                                        preferences.edit().putString("footer_order", list.joinToString(",")).apply()
+                                    }
+                                },
+                                enabled = index > 0
+                            ) { Text("↑", color = if (index > 0) Color(0xFF172033) else Color(0xFFB8BEC8),
+                                fontSize = 20.sp, fontWeight = FontWeight.Bold) }
+                            androidx.compose.material3.IconButton(
+                                onClick = {
+                                    if (index < footerOrder.lastIndex) {
+                                        val list = footerOrder.toMutableList()
+                                        val moved = list.removeAt(index)
+                                        list.add(index + 1, moved)
+                                        footerOrder = list
+                                        preferences.edit().putString("footer_order", list.joinToString(",")).apply()
+                                    }
+                                },
+                                enabled = index < footerOrder.lastIndex
+                            ) { Text("↓", color = if (index < footerOrder.lastIndex) Color(0xFF172033) else Color(0xFFB8BEC8),
+                                fontSize = 20.sp, fontWeight = FontWeight.Bold) }
+                        }
                     }
                     Text(
                         "Up to 3 items are visible at once. Swipe sideways to see additional items.",

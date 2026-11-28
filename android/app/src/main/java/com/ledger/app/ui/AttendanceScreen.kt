@@ -1,6 +1,7 @@
 package com.ledger.app.ui
 
 import android.Manifest
+import android.app.TimePickerDialog
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -67,6 +68,7 @@ import com.ledger.app.attendance.AttendanceStaffRecord
 import com.ledger.app.attendance.readAttendanceLocation
 import kotlinx.coroutines.launch
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.YearMonth
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -89,6 +91,7 @@ fun AttendanceScreen(onBack: () -> Unit) {
     var gpsLatitude by remember { mutableStateOf<Double?>(null) }
     var gpsLongitude by remember { mutableStateOf<Double?>(null) }
     var gpsRadiusMeters by remember { mutableStateOf(200f) }
+    var gpsAutoApprovalUntil by remember { mutableStateOf("10:00:00") }
     var ownerLoaded by remember { mutableStateOf(false) }
     var selectedStaff by remember { mutableStateOf<AttendanceStaffRecord?>(null) }
     var staffPendingDelete by remember { mutableStateOf<AttendanceStaffRecord?>(null) }
@@ -108,6 +111,7 @@ fun AttendanceScreen(onBack: () -> Unit) {
             gpsLatitude = ownerWorkplace?.gpsLatitude
             gpsLongitude = ownerWorkplace?.gpsLongitude
             gpsRadiusMeters = (ownerWorkplace?.attendanceRadiusM ?: 200).toFloat()
+            gpsAutoApprovalUntil = ownerWorkplace?.gpsAutoApprovalUntil ?: "10:00:00"
             ownerVerificationMode = loadedVerificationMode
 
             ownerStaff = allOwnerStaff
@@ -433,8 +437,40 @@ fun AttendanceScreen(onBack: () -> Unit) {
                         }
                     }
                     if (ownerVerificationMode == "gps_auto") {
+                        val cutoff = runCatching {
+                            LocalTime.parse(gpsAutoApprovalUntil.take(5))
+                        }.getOrDefault(LocalTime.of(10, 0))
+                        OutlinedButton(
+                            onClick = {
+                                TimePickerDialog(
+                                    context,
+                                    { _, hour, minute ->
+                                        val selectedTime = String.format(java.util.Locale.US, "%02d:%02d", hour, minute)
+                                        scope.launch {
+                                            busy = true
+                                            error = null
+                                            try {
+                                                repository.setOwnerGpsAutoApprovalUntil(selectedTime)
+                                                gpsAutoApprovalUntil = "$selectedTime:00"
+                                            } catch (e: Exception) {
+                                                error = e.message ?: "Unable to save auto-approval cutoff time."
+                                            } finally {
+                                                busy = false
+                                            }
+                                        }
+                                    },
+                                    cutoff.hour,
+                                    cutoff.minute,
+                                    false
+                                ).show()
+                            },
+                            enabled = !busy,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("Auto-approve until · ${cutoff.format(DateTimeFormatter.ofPattern("hh:mm a"))}")
+                        }
                         Text(
-                            "Staff must allow location access while marking attendance. Poor accuracy, unavailable GPS or mock location goes to Owner Approval.",
+                            "Inside the workplace radius, attendance is auto-approved until this time. After it, even valid GPS attendance is sent to Owner Approval. Outside or uncertain GPS always requires approval.",
                             color = Color(0xFF667085),
                             style = MaterialTheme.typography.bodySmall
                         )
@@ -599,6 +635,7 @@ fun AttendanceScreen(onBack: () -> Unit) {
                                         "location_unavailable" -> "Staff location could not be obtained."
                                         "location_permission_denied" -> "Staff denied location permission."
                                         "mock_location_detected" -> "Mock location was detected."
+                                        "auto_approval_time_expired" -> "The GPS auto-approval cutoff time has passed."
                                         else -> "GPS verification requires owner review."
                                     }
                                     Text(
@@ -1133,6 +1170,7 @@ fun StaffAttendanceScreen(onBack: () -> Unit) {
                         "location_unavailable" -> "Location could not be obtained."
                         "location_permission_denied" -> "Location permission was denied."
                         "mock_location_detected" -> "Mock location was detected."
+                        "auto_approval_time_expired" -> "The GPS auto-approval cutoff time has passed."
                         else -> "GPS verification needs owner review."
                     }
                     "$reasonText Attendance approval request has been sent to the owner."

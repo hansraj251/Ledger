@@ -3248,6 +3248,12 @@ private fun TransactionComposer(
     var newSellQuantityType by remember { mutableStateOf("") }
 
     var emiEnabled by remember { mutableStateOf(false) }
+
+    LaunchedEffect(selectedSellItem) {
+        if (selectedSellItem != null) {
+            emiEnabled = false
+        }
+    }
     var emiFrequency by remember { mutableStateOf("Monthly") }
     var emiCountText by remember { mutableStateOf("12") }
     var emiDueDate by remember { mutableStateOf(System.currentTimeMillis()) }
@@ -3401,7 +3407,7 @@ private fun TransactionComposer(
                     }
                 )
 
-                                if (!isStudent) {
+                                if (!isStudent && selectedSellItem == null) {
 FilterChip(
                     modifier = Modifier.weight(0.8f),
                     selected = emiEnabled,
@@ -3554,7 +3560,7 @@ FilterChip(
                     shape = androidx.compose.foundation.shape.RoundedCornerShape(15.dp)
                 )
 
-                if (showInterestInput) {
+                if (showInterestInput && selectedSellItem == null) {
                     OutlinedTextField(
                         value = interestRateText,
                         onValueChange = { value ->
@@ -3643,7 +3649,7 @@ FilterChip(
             )
             }
 
-            if (!isStudent && emiEnabled) {
+            if (!isStudent && emiEnabled && selectedSellItem == null) {
                 val emiFrequencies = listOf("Monthly", "Quarterly", "Half-Yearly")
 
                 Column(
@@ -3899,7 +3905,11 @@ FilterChip(
                             shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
                             border = BorderStroke(1.dp, Color.Red)
                         ) {
-                            Text("Delete", maxLines = 1, color = Color.Red)
+                            Icon(
+                                imageVector = Icons.Outlined.DeleteOutline,
+                                contentDescription = "Delete Sell Item",
+                                tint = Color.Red
+                            )
                         }
                     }
                     OutlinedButton(

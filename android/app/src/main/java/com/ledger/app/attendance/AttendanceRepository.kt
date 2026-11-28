@@ -35,7 +35,8 @@ data class AttendanceWorkplaceRecord(
     @SerialName("attendance_verification_mode") val verificationMode: String = "owner_approval",
     @SerialName("gps_latitude") val gpsLatitude: Double? = null,
     @SerialName("gps_longitude") val gpsLongitude: Double? = null,
-    @SerialName("attendance_radius_m") val attendanceRadiusM: Int = 200
+    @SerialName("attendance_radius_m") val attendanceRadiusM: Int = 200,
+    @SerialName("gps_auto_approval_until") val gpsAutoApprovalUntil: String = "10:00:00"
 )
 
 @Serializable
@@ -135,6 +136,21 @@ class AttendanceRepository {
             buildJsonObject { put("p_mode", mode) }
         ).decodeAs<Int>().also {
             check(it == 1) { "Attendance verification setting could not be saved." }
+        }
+    }
+
+    suspend fun setOwnerGpsAutoApprovalUntil(time: String) {
+        require(Regex("^(?:[01]\\d|2[0-3]):[0-5]\\d$").matches(time)) {
+            "Select a valid auto-approval cutoff time."
+        }
+        check(onlineClient.auth.currentUserOrNull() != null) {
+            "Connect the owner Google account first."
+        }
+        onlineClient.postgrest.rpc(
+            "set_owner_gps_auto_approval_until",
+            buildJsonObject { put("p_time", time) }
+        ).decodeAs<Int>().also {
+            check(it == 1) { "GPS auto-approval time could not be saved." }
         }
     }
 

@@ -39,16 +39,15 @@ private data class CalcDef(
 )
 
 private val calcDefs = listOf(
-    CalcDef("EMI Calculator", "Loans", "Monthly loan instalment", listOf("Loan amount (₹)", "Annual interest (%)", "Tenure (months)"), listOf("500000", "10", "60"), "emi"),
-    CalcDef("Loan Eligibility", "Loans", "Estimate loan eligibility", listOf("Monthly EMI capacity (₹)", "Annual interest (%)", "Tenure (months)"), listOf("15000", "10", "120"), "eligibility"),
-    CalcDef("Loan Prepayment", "Loans", "Estimate principal after prepayment", listOf("Outstanding principal (₹)", "Prepayment amount (₹)", "Annual interest (%)"), listOf("500000", "50000", "10"), "prepayment"),
-    CalcDef("SIP Calculator", "Investments", "Monthly investment future value", listOf("Monthly investment (₹)", "Expected annual return (%)", "Period (years)"), listOf("5000", "12", "10"), "sip"),
-    CalcDef("Step-up SIP", "Investments", "SIP with 10% annual contribution increase", listOf("Monthly starting SIP (₹)", "Expected annual return (%)", "Period (years)"), listOf("5000", "12", "10"), "stepup"),
-    CalcDef("Lumpsum Calculator", "Investments", "One-time investment growth", listOf("Investment amount (₹)", "Expected annual return (%)", "Period (years)"), listOf("100000", "12", "10"), "lumpsum"),
-    CalcDef("SWP Calculator", "Investments", "Corpus after monthly withdrawals for 50 years", listOf("Initial corpus (₹)", "Monthly withdrawal (₹)", "Annual return (%)"), listOf("1000000", "10000", "8"), "swp"),
-    CalcDef("CAGR Calculator", "Investments", "Compound annual growth rate", listOf("Starting value (₹)", "Ending value (₹)", "Period (years)"), listOf("100000", "200000", "5"), "cagr"),
-    CalcDef("FD Calculator", "Savings", "Quarterly-compounded FD maturity", listOf("Deposit amount (₹)", "Annual interest (%)", "Period (years)"), listOf("100000", "7", "5"), "fd"),
-    CalcDef("RD Calculator", "Savings", "Recurring deposit maturity", listOf("Monthly deposit (₹)", "Annual interest (%)", "Period (months)"), listOf("5000", "7", "24"), "rd"),
+    CalcDef("EMI Calculator", "Loans", "Monthly loan instalment", listOf("Loan amount (₹)", "Annual interest (%)", "Years", "Months"), listOf("500000", "10", "5", "0"), "emi"),
+    CalcDef("Loan Eligibility", "Loans", "Estimate loan eligibility", listOf("Monthly EMI (₹)", "Annual interest (%)", "Years", "Months"), listOf("15000", "10", "10", "0"), "eligibility"),
+    CalcDef("SIP Calculator", "Investments", "Monthly investment future value", listOf("Monthly investment (₹)", "Expected annual return (%)", "Years", "Months"), listOf("5000", "12", "10", "0"), "sip"),
+    CalcDef("Step-up SIP", "Investments", "SIP with annual contribution increase", listOf("Monthly starting SIP (₹)", "Expected annual return (%)", "Years", "Months", "Annual increase (%)"), listOf("5000", "12", "10", "0", "10"), "stepup"),
+    CalcDef("Lumpsum Calculator", "Investments", "One-time investment growth", listOf("Investment amount (₹)", "Expected annual return (%)", "Years", "Months"), listOf("100000", "12", "10", "0"), "lumpsum"),
+    CalcDef("SWP Calculator", "Investments", "Estimate corpus depletion time and remaining balance", listOf("Initial corpus (₹)", "Monthly withdrawal (₹)", "Annual return (%)", "Period (years)"), listOf("1000000", "10000", "8", "10"), "swp"),
+    CalcDef("CAGR Calculator", "Investments", "Compound annual growth rate", listOf("Starting value (₹)", "Ending value (₹)", "Years", "Months"), listOf("100000", "200000", "5", "0"), "cagr"),
+    CalcDef("FD Calculator", "Savings", "Fixed deposit maturity with selectable compounding frequency", listOf("Deposit amount (₹)", "Annual interest (%)", "Years", "Months"), listOf("100000", "7", "5", "0"), "fd"),
+    CalcDef("RD Calculator", "Savings", "Recurring deposit maturity", listOf("Monthly deposit (₹)", "Annual interest (%)", "Years", "Months"), listOf("5000", "7", "2", "0"), "rd"),
     CalcDef("PPF Calculator", "Savings", "Annual PPF deposits with annual compounding", listOf("Yearly investment (₹)", "Annual interest (%)", "Period (years)"), listOf("150000", "7.1", "15"), "ppf"),
     CalcDef("Simple Interest", "Everyday", "Simple interest", listOf("Principal (₹)", "Annual interest (%)", "Period (years)"), listOf("100000", "8", "3"), "simple"),
     CalcDef("Compound Interest", "Everyday", "Annual compound interest", listOf("Principal (₹)", "Annual interest (%)", "Period (years)"), listOf("100000", "8", "5"), "compound"),
@@ -226,45 +225,113 @@ fun CalculateScreen(isPremium: Boolean, onHomeClick: () -> Unit, onExpensesClick
 private fun CalcDetail(def: CalcDef, modifier: Modifier = Modifier) {
     var values by remember(def.name) { mutableStateOf(def.defaults) }
     var gstInclusive by remember(def.name) { mutableStateOf(false) }
+    var fdCompounding by remember(def.name) { mutableStateOf("Quarterly") }
     val nums = values.map { it.toDoubleOrNull() ?: 0.0 }
     val a = nums[0]
     val b = nums[1]
     val c = nums[2]
-    val result = remember(def.formula, a, b, c, gstInclusive) {
+    val d = nums.getOrElse(3) { 0.0 }
+    val e = nums.getOrElse(4) { 0.0 }
+    val result = remember(def.formula, a, b, c, d, e, values, gstInclusive, fdCompounding) {
         when (def.formula) {
             "emi" -> {
+                val years = c.toLong().coerceAtLeast(0L)
+                val extraMonths = d.toLong().coerceAtLeast(0L)
+                val totalMonths = (years * 12L + extraMonths)
+                    .coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
                 val r = b / 1200.0
-                if (a <= 0 || c <= 0) 0.0 else if (r == 0.0) a / c else a * r * (1 + r).pow(c) / ((1 + r).pow(c) - 1)
+                if (a <= 0 || totalMonths <= 0) 0.0
+                else if (r == 0.0) a / totalMonths
+                else a * r * (1 + r).pow(totalMonths) /
+                    ((1 + r).pow(totalMonths) - 1)
             }
             "eligibility" -> {
+                val years = c.toLong().coerceAtLeast(0L)
+                val extraMonths = d.toLong().coerceAtLeast(0L)
+                val totalMonths = (years * 12L + extraMonths)
+                    .coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
                 val r = b / 1200.0
-                if (a <= 0 || c <= 0) 0.0 else if (r == 0.0) a * c else a * ((1 + r).pow(c) - 1) / (r * (1 + r).pow(c))
+                if (a <= 0 || totalMonths <= 0) 0.0
+                else if (r == 0.0) a * totalMonths
+                else a * ((1 + r).pow(totalMonths) - 1) /
+                    (r * (1 + r).pow(totalMonths))
             }
-            "prepayment" -> (a - b).coerceAtLeast(0.0)
             "sip", "stepup" -> {
-                val months = (c * 12).toInt().coerceIn(0, 1200)
+                val years = c.toLong().coerceAtLeast(0L)
+                val extraMonths = d.toLong().coerceAtLeast(0L)
+                val months = (years * 12L + extraMonths)
+                    .coerceAtMost(1200L).toInt()
                 val r = (1 + b / 100.0).pow(1.0 / 12.0) - 1
                 if (def.formula == "sip") {
-                    if (months == 0) 0.0 else if (r == 0.0) a * months else a * ((1 + r).pow(months) - 1) / r * (1 + r)
+                    if (months == 0) 0.0
+                    else if (r == 0.0) a * months
+                    else a * ((1 + r).pow(months) - 1) / r * (1 + r)
                 } else {
+                    val annualIncrease = e / 100.0
                     var corpus = 0.0
-                    for (m in 1..months) corpus = corpus * (1 + r) + a * (1.10).pow(((m - 1) / 12).toDouble())
+                    for (m in 1..months) {
+                        val increasePeriods = (m - 1) / 12
+                        val monthlyInvestment = a * (1 + annualIncrease).pow(increasePeriods)
+                        corpus = corpus * (1 + r) + monthlyInvestment
+                    }
                     corpus
                 }
             }
-            "lumpsum", "compound", "inflation" -> a * (1 + b / 100.0).pow(c)
+            "lumpsum" -> {
+                val years = c.toLong().coerceAtLeast(0L)
+                val extraMonths = d.toLong().coerceAtLeast(0L)
+                val months = (years * 12L + extraMonths)
+                    .coerceAtMost(1200L).toInt()
+                if (a <= 0 || months <= 0) a.coerceAtLeast(0.0)
+                else a * (1 + b / 100.0).pow(months / 12.0)
+            }
+            "compound", "inflation" -> a * (1 + b / 100.0).pow(c)
             "swp" -> {
-                var corpus = a
+                var corpus = a.coerceAtLeast(0.0)
                 val r = (1 + c / 100.0).pow(1.0 / 12.0) - 1
-                repeat(600) { corpus = (corpus * (1 + r) - b).coerceAtLeast(0.0) }
+                val years = d.toLong().coerceAtLeast(0L)
+                val months = (years * 12L).coerceAtMost(1200L).toInt()
+                repeat(months) {
+                    corpus = (corpus * (1 + r) - b).coerceAtLeast(0.0)
+                }
                 corpus
             }
-            "cagr" -> if (a > 0 && c > 0 && b >= 0) ((b / a).pow(1.0 / c) - 1) * 100 else 0.0
-            "fd" -> if (a > 0 && c > 0) a * (1 + b / 400.0).pow(4 * c) else 0.0
+            "cagr" -> {
+                val years = c.toLong().coerceAtLeast(0L)
+                val extraMonths = d.toLong().coerceAtLeast(0L)
+                val totalMonths = (years * 12L + extraMonths)
+                    .coerceAtMost(1200L).toInt()
+                if (a > 0 && totalMonths > 0 && b >= 0) {
+                    ((b / a).pow(12.0 / totalMonths) - 1) * 100
+                } else 0.0
+            }
+            "fd" -> {
+                val years = c.toLong().coerceAtLeast(0L)
+                val extraMonths = d.toLong().coerceAtLeast(0L)
+                val totalMonths = (years * 12L + extraMonths)
+                    .coerceAtMost(1200L).toInt()
+                val periodsPerYear = when (fdCompounding) {
+                    "Half-Yearly" -> 2
+                    "Yearly" -> 1
+                    else -> 4
+                }
+                val totalYears = totalMonths / 12.0
+                if (a > 0 && totalMonths > 0 && b > -100.0) {
+                    a * (1 + b / (100.0 * periodsPerYear))
+                        .pow(periodsPerYear * totalYears)
+                } else {
+                    a.coerceAtLeast(0.0)
+                }
+            }
             "rd" -> {
-                val n = c.toInt().coerceIn(0, 1200)
+                val years = c.toLong().coerceAtLeast(0L)
+                val extraMonths = d.toLong().coerceAtLeast(0L)
+                val n = (years * 12L + extraMonths)
+                    .coerceAtMost(1200L).toInt()
                 val r = b / 1200.0
-                if (n == 0) 0.0 else if (r == 0.0) a * n else a * ((1 + r).pow(n) - 1) / r * (1 + r)
+                if (n == 0) 0.0
+                else if (r == 0.0) a * n
+                else a * ((1 + r).pow(n) - 1) / r * (1 + r)
             }
             "ppf" -> {
                 var corpus = 0.0
@@ -277,14 +344,41 @@ private fun CalcDetail(def: CalcDef, modifier: Modifier = Modifier) {
             "profit" -> b - a
             "margin" -> if (b > 0) (b - a) / b * 100 else 0.0
             "percentage" -> a * b / 100
-            "average" -> (a + b + c) / 3
+            "average" -> values.mapNotNull { it.toDoubleOrNull() }.let { entered -> if (entered.isEmpty()) 0.0 else entered.average() }
             else -> 0.0
+        }
+    }
+    val swpMonthsToZero = remember(def.formula, a, b, c) {
+        if (def.formula != "swp" || a <= 0.0 || b <= 0.0 || c <= -100.0) {
+            null
+        } else {
+            var corpus = a
+            val monthlyRate = (1 + c / 100.0).pow(1.0 / 12.0) - 1
+            var months = 0
+            val maxMonths = 1200 * 12
+            while (corpus > 0.0 && months < maxMonths) {
+                corpus = (corpus * (1 + monthlyRate) - b).coerceAtLeast(0.0)
+                months++
+            }
+            if (corpus <= 0.0) months else null
         }
     }
     val currency = remember { NumberFormat.getCurrencyInstance(Locale("en", "IN")) }
     val invested = when (def.formula) {
-        "sip", "stepup" -> a * c * 12
-        "rd", "ppf" -> a * c
+        "sip" -> a * (c.toLong().coerceAtLeast(0L) * 12L + d.toLong().coerceAtLeast(0L))
+            .coerceAtMost(1200L)
+        "stepup" -> {
+            val months = (c.toLong().coerceAtLeast(0L) * 12L + d.toLong().coerceAtLeast(0L))
+                .coerceAtMost(1200L).toInt()
+            var total = 0.0
+            for (m in 1..months) {
+                total += a * (1 + e / 100.0).pow(((m - 1) / 12).toDouble())
+            }
+            total
+        }
+        "rd" -> a * (c.toLong().coerceAtLeast(0L) * 12L + d.toLong().coerceAtLeast(0L))
+            .coerceAtMost(1200L)
+        "ppf" -> a * c
         else -> a
     }
 
@@ -293,27 +387,220 @@ private fun CalcDetail(def: CalcDef, modifier: Modifier = Modifier) {
         verticalArrangement = Arrangement.spacedBy(13.dp)
     ) {
         Text(def.description, color = CalculateMuted, style = MaterialTheme.typography.bodyMedium)
-        def.labels.forEachIndexed { index, label ->
-            if (label != "Unused") {
-                OutlinedTextField(
-                    value = values[index],
+        if (def.formula == "emi" || def.formula == "eligibility" ||
+            def.formula == "sip" || def.formula == "stepup" ||
+            def.formula == "lumpsum" || def.formula == "cagr" ||
+            def.formula == "fd" || def.formula == "rd"
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                CalcInputField(
+                    label = def.labels[0],
+                    value = values[0],
+                    modifier = Modifier.weight(1f),
+                    integerOnly = false,
                     onValueChange = { next ->
-                        if (next.isEmpty() || next.matches(Regex("^\\d*\\.?\\d*$"))) {
+                        values = values.toMutableList().also { it[0] = next }
+                    }
+                )
+                CalcInputField(
+                    label = def.labels[1],
+                    value = values[1],
+                    modifier = Modifier.weight(1f),
+                    integerOnly = false,
+                    onValueChange = { next ->
+                        values = values.toMutableList().also { it[1] = next }
+                    }
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                CalcInputField(
+                    label = def.labels[2],
+                    value = values[2],
+                    modifier = Modifier.weight(1f),
+                    integerOnly = true,
+                    onValueChange = { next ->
+                        values = values.toMutableList().also { it[2] = next }
+                    }
+                )
+                CalcInputField(
+                    label = def.labels[3],
+                    value = values[3],
+                    modifier = Modifier.weight(1f),
+                    integerOnly = true,
+                    onValueChange = { next ->
+                        values = values.toMutableList().also { it[3] = next }
+                    }
+                )
+            }
+            if (def.formula == "stepup") {
+                CalcInputField(
+                    label = def.labels[4],
+                    value = values[4],
+                    modifier = Modifier.fillMaxWidth(),
+                    integerOnly = false,
+                    onValueChange = { next ->
+                        values = values.toMutableList().also { it[4] = next }
+                    }
+                )
+            }
+        } else if (def.formula == "swp") {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                CalcInputField(
+                    label = def.labels[0],
+                    value = values[0],
+                    modifier = Modifier.weight(1f),
+                    integerOnly = false,
+                    onValueChange = { next ->
+                        values = values.toMutableList().also { it[0] = next }
+                    }
+                )
+                CalcInputField(
+                    label = def.labels[1],
+                    value = values[1],
+                    modifier = Modifier.weight(1f),
+                    integerOnly = false,
+                    onValueChange = { next ->
+                        values = values.toMutableList().also { it[1] = next }
+                    }
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                CalcInputField(
+                    label = def.labels[2],
+                    value = values[2],
+                    modifier = Modifier.weight(1f),
+                    integerOnly = false,
+                    onValueChange = { next ->
+                        values = values.toMutableList().also { it[2] = next }
+                    }
+                )
+                CalcInputField(
+                    label = def.labels[3],
+                    value = values[3],
+                    modifier = Modifier.weight(1f),
+                    integerOnly = true,
+                    onValueChange = { next ->
+                        values = values.toMutableList().also { it[3] = next }
+                    }
+                )
+            }
+        } else if (def.formula in listOf("gst", "discount", "profit", "margin")) {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                CalcInputField(
+                    label = def.labels[0],
+                    value = values[0],
+                    modifier = Modifier.weight(1f),
+                    integerOnly = false,
+                    onValueChange = { next ->
+                        values = values.toMutableList().also { it[0] = next }
+                    }
+                )
+                CalcInputField(
+                    label = def.labels[1],
+                    value = values[1],
+                    modifier = Modifier.weight(1f),
+                    integerOnly = false,
+                    onValueChange = { next ->
+                        values = values.toMutableList().also { it[1] = next }
+                    }
+                )
+            }
+        } else if (def.category == "Everyday" && def.formula == "average") {
+            for (rowStart in values.indices step 2) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    CalcInputField(
+                        label = "Value ${rowStart + 1}",
+                        value = values[rowStart],
+                        modifier = Modifier.weight(1f),
+                        integerOnly = false,
+                        onValueChange = { next ->
+                            values = values.toMutableList().also { it[rowStart] = next }
+                        }
+                    )
+                    if (rowStart + 1 < values.size) {
+                        CalcInputField(
+                            label = "Value ${rowStart + 2}",
+                            value = values[rowStart + 1],
+                            modifier = Modifier.weight(1f),
+                            integerOnly = false,
+                            onValueChange = { next ->
+                                values = values.toMutableList().also { it[rowStart + 1] = next }
+                            }
+                        )
+                    } else {
+                        Spacer(Modifier.weight(1f))
+                    }
+                }
+            }
+            Button(
+                onClick = { values = values + "" },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("+ Add Value")
+            }
+        } else if (def.category == "Everyday") {
+            for (rowStart in def.labels.indices step 2) {
+                val firstLabel = def.labels[rowStart]
+                val secondIndex = rowStart + 1
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (firstLabel != "Unused") {
+                        CalcInputField(
+                            label = firstLabel,
+                            value = values[rowStart],
+                            modifier = Modifier.weight(1f),
+                            integerOnly = false,
+                            onValueChange = { next ->
+                                values = values.toMutableList().also { it[rowStart] = next }
+                            }
+                        )
+                    } else {
+                        Spacer(Modifier.weight(1f))
+                    }
+                    if (secondIndex < def.labels.size && def.labels[secondIndex] != "Unused") {
+                        CalcInputField(
+                            label = def.labels[secondIndex],
+                            value = values[secondIndex],
+                            modifier = Modifier.weight(1f),
+                            integerOnly = false,
+                            onValueChange = { next ->
+                                values = values.toMutableList().also { it[secondIndex] = next }
+                            }
+                        )
+                    } else if (secondIndex < def.labels.size) {
+                        Spacer(Modifier.weight(1f))
+                    }
+                }
+            }
+        } else {
+            def.labels.forEachIndexed { index, label ->
+                if (label != "Unused") {
+                    CalcInputField(
+                        label = label,
+                        value = values[index],
+                        modifier = Modifier.fillMaxWidth(),
+                        integerOnly = false,
+                        onValueChange = { next ->
                             values = values.toMutableList().also { it[index] = next }
                         }
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                    label = { Text(label) },
-                    singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = Color.White,
-                        unfocusedContainerColor = Color.White,
-                        focusedBorderColor = CalculateBlue,
-                        unfocusedBorderColor = Color(0xFFE1E5ED)
                     )
-                )
+                }
+            }
+        }
+        if (def.formula == "fd") {
+            Text("Compounding Frequency", color = CalculateText, fontWeight = FontWeight.Medium)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                listOf("Quarterly", "Half-Yearly", "Yearly").forEach { option ->
+                    FilterChip(
+                        modifier = Modifier.weight(1f),
+                        selected = fdCompounding == option,
+                        onClick = { fdCompounding = option },
+                        label = { Text(option, maxLines = 1) },
+                        shape = RoundedCornerShape(12.dp)
+                    )
+                }
             }
         }
         if (def.formula == "gst") {
@@ -342,15 +629,25 @@ private fun CalcDetail(def: CalcDef, modifier: Modifier = Modifier) {
                         "average" -> "Average"
                         "inflation" -> "Estimated future cost"
                         "simple", "compound" -> "Total amount"
-                        "swp" -> "Estimated remaining corpus"
+                        "swp" -> "Remaining corpus after selected period"
                         else -> "Estimated future / maturity value"
                     },
                     style = MaterialTheme.typography.labelLarge,
                     color = CalculateMuted
                 )
                 Text(
-                    if (def.formula == "margin" || def.formula == "cagr") String.format(Locale.getDefault(), "%.2f%%", result)
-                    else currency.format(result),
+                    when (def.formula) {
+                        "margin", "cagr" -> String.format(Locale.getDefault(), "%.2f%%", result)
+                        "profit" -> {
+                            val percentage = if (a > 0.0) {
+                                String.format(Locale.getDefault(), "%.2f%%", result / a * 100.0)
+                            } else {
+                                "N/A"
+                            }
+                            "${currency.format(kotlin.math.abs(result))} ($percentage)"
+                        }
+                        else -> currency.format(result)
+                    },
                     style = MaterialTheme.typography.headlineMedium,
                     fontWeight = FontWeight.Bold,
                     color = CalculateText
@@ -359,14 +656,61 @@ private fun CalcDetail(def: CalcDef, modifier: Modifier = Modifier) {
                     Text("Invested: ${currency.format(invested)}", color = CalculateMuted)
                     Text("Estimated gain: ${currency.format((result - invested).coerceAtLeast(0.0))}", color = CalculateMuted)
                 }
+                if (def.formula == "swp") {
+                    val monthsToZero = swpMonthsToZero
+                    val depletionText = if (monthsToZero == null) {
+                        if (a > 0.0 && b > 0.0 && c > -100.0) {
+                            "Corpus does not reach zero within 1,200 years at these inputs"
+                        } else {
+                            "Enter a positive corpus and monthly withdrawal to estimate depletion time"
+                        }
+                    } else {
+                        val yearsToZero = monthsToZero / 12
+                        val remainingMonths = monthsToZero % 12
+                        "Estimated time until corpus reaches ₹0: " +
+                            (if (yearsToZero > 0) "$yearsToZero years " else "") +
+                            (if (remainingMonths > 0) "$remainingMonths months" else if (yearsToZero == 0) "0 months" else "")
+                    }
+                    Text(depletionText, color = CalculateText)
+                    Text(
+                        "Remaining after ${d.toInt().coerceAtLeast(0)} years: ${currency.format(result)}",
+                        color = CalculateMuted
+                    )
+                }
                 if (def.formula == "gst") Text("GST component: ${currency.format(if (gstInclusive) a - result else result - a)}", color = CalculateMuted)
                 if (def.formula == "discount") Text("You save: ${currency.format(a - result)}", color = CalculateMuted)
             }
         }
-        Text(
-            "Illustrative estimate only. Actual bank, lender, tax and investment outcomes may differ. Verify applicable rates before making decisions.",
-            style = MaterialTheme.typography.bodySmall,
-            color = CalculateMuted
-        )
+
     }
+}
+
+@Composable
+private fun CalcInputField(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier,
+    integerOnly: Boolean,
+    onValueChange: (String) -> Unit
+) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = { next ->
+            val pattern = if (integerOnly) Regex("^\\d*$") else Regex("^\\d*\\.?\\d*$")
+            if (next.isEmpty() || next.matches(pattern)) onValueChange(next)
+        },
+        modifier = modifier,
+        label = { Text(label) },
+        singleLine = true,
+        shape = RoundedCornerShape(14.dp),
+        keyboardOptions = KeyboardOptions(
+            keyboardType = if (integerOnly) KeyboardType.Number else KeyboardType.Decimal
+        ),
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedContainerColor = Color.White,
+            unfocusedContainerColor = Color.White,
+            focusedBorderColor = CalculateBlue,
+            unfocusedBorderColor = Color(0xFFE1E5ED)
+        )
+    )
 }

@@ -37,6 +37,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import com.ledger.app.data.LedgerDatabaseProvider
 import com.ledger.app.data.SalesEntryEntity
+import com.ledger.app.data.PurchaseEntryEntity
+import com.ledger.app.data.StockItemEntity
 import java.util.Calendar
 import java.util.Locale
 import androidx.compose.runtime.getValue
@@ -63,12 +65,27 @@ fun SalesDashboardScreen(
     onDataChanged: () -> Unit = {}
 ) {
     var showSalesEntries by rememberSaveable { mutableStateOf(false) }
+    var showPurchaseEntries by rememberSaveable { mutableStateOf(false) }
+    var showStockManagement by rememberSaveable { mutableStateOf(false) }
     val context = androidx.compose.ui.platform.LocalContext.current
     val database = remember(context) { LedgerDatabaseProvider.get(context) }
     var salesEntries by remember { mutableStateOf(emptyList<SalesEntryEntity>()) }
 
     LaunchedEffect(showSalesEntries) {
         if (!showSalesEntries) salesEntries = database.salesEntryDao().getAll()
+    }
+    var purchaseEntries by remember { mutableStateOf(emptyList<PurchaseEntryEntity>()) }
+    LaunchedEffect(showPurchaseEntries) {
+        if (!showPurchaseEntries) purchaseEntries = database.purchaseEntryDao().getAll()
+    }
+    var stockItems by remember { mutableStateOf(emptyList<StockItemEntity>()) }
+    var stockBalances by remember { mutableStateOf<Map<Long, Double>>(emptyMap()) }
+    LaunchedEffect(showStockManagement) {
+        if (!showStockManagement) {
+            val allItems = database.stockItemDao().getAll()
+            stockItems = allItems
+            stockBalances = allItems.associate { it.id to database.stockItemDao().getCurrentQuantity(it.id) }
+        }
     }
     val now = Calendar.getInstance()
     val monthStart = (now.clone() as Calendar).apply {
@@ -84,11 +101,19 @@ fun SalesDashboardScreen(
     val thisMonthSales = salesEntries.filter { it.entryDate in monthStart..monthEnd }
     val thisMonthTotal = thisMonthSales.sumOf { it.totalAmount }
     val thisMonthGst = thisMonthSales.sumOf { it.gstAmount }
+    val thisMonthPurchases = purchaseEntries.filter { it.entryDate in monthStart..monthEnd }
+    val thisMonthPurchaseTotal = thisMonthPurchases.sumOf { it.totalAmount }
+    val thisMonthPurchaseGst = thisMonthPurchases.sumOf { it.gstAmount }
+    val lowStockCount = stockItems.count { (stockBalances[it.id] ?: 0.0) <= it.minimumStock }
     val currencyFormat = remember { java.text.NumberFormat.getCurrencyInstance(Locale("en", "IN")) }
     fun money(value: Double): String = currencyFormat.format(value)
 
     if (showSalesEntries) {
         SalesEntryScreen(onBack = { showSalesEntries = false }, onDataChanged = onDataChanged)
+    } else if (showPurchaseEntries) {
+        PurchaseEntryScreen(onBack = { showPurchaseEntries = false }, onDataChanged = onDataChanged)
+    } else if (showStockManagement) {
+        StockManagementScreen(onBack = { showStockManagement = false }, onDataChanged = onDataChanged)
     } else {
         BackHandler(onBack = onBack)
         Scaffold(
@@ -154,8 +179,83 @@ fun SalesDashboardScreen(
                         }
                     }
                 }
-                DashboardSectionCard("Purchase", "Record and review purchase entries", Icons.Outlined.ShoppingCart)
-                DashboardSectionCard("Stock", "Manage items and stock movements", Icons.Outlined.Inventory2)
+                Card(
+                    modifier = Modifier.fillMaxWidth().clickable { showPurchaseEntries = true },
+                    shape = RoundedCornerShape(18.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+                ) {
+                    Column(Modifier.fillMaxWidth().padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                            Icon(Icons.Outlined.ShoppingCart, contentDescription = null,
+                                modifier = Modifier.size(30.dp), tint = MaterialTheme.colorScheme.primary)
+                            Column(Modifier.weight(1f)) {
+                                Text("Purchase", style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold)
+                                Text("Record and review purchase entries",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Text("This Month", style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+                        }
+                        Divider(color = MaterialTheme.colorScheme.outlineVariant)
+                        Text(money(thisMonthPurchaseTotal), style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Column {
+                                Text("Purchase entries", style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(thisMonthPurchases.size.toString(), fontWeight = FontWeight.SemiBold)
+                            }
+                            Column(horizontalAlignment = Alignment.End) {
+                                Text("GST paid", style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(money(thisMonthPurchaseGst), fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
+                }
+                Card(
+                    modifier = Modifier.fillMaxWidth().clickable { showStockManagement = true },
+                    shape = RoundedCornerShape(18.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+                ) {
+                    Column(Modifier.fillMaxWidth().padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                            Icon(Icons.Outlined.Inventory2, contentDescription = null,
+                                modifier = Modifier.size(30.dp), tint = MaterialTheme.colorScheme.primary)
+                            Column(Modifier.weight(1f)) {
+                                Text("Stock", style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold)
+                                Text("Manage items and stock movements",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Text("Inventory", style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+                        }
+                        Divider(color = MaterialTheme.colorScheme.outlineVariant)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Column {
+                                Text("Total items", style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(stockItems.size.toString(), fontWeight = FontWeight.SemiBold)
+                            }
+                            Column(horizontalAlignment = Alignment.End) {
+                                Text("Low stock", style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(lowStockCount.toString(), fontWeight = FontWeight.SemiBold,
+                                    color = if (lowStockCount > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
+                            }
+                        }
+                    }
+                }
             }
         }
     }

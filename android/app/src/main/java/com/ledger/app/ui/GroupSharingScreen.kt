@@ -170,7 +170,8 @@ fun GroupSharingScreen(
     onMemberReportClick: (Long, Long) -> Unit = { _, _ -> }
 ,
     openGroupEditorOnOpen: Boolean = false,
-    onWriteClick: () -> Unit = {}) {
+    onWriteClick: () -> Unit = {},
+    onSalesClick: () -> Unit = {}) {
     val context = LocalContext.current
     val database = remember(context) { LedgerDatabaseProvider.get(context) }
     val groupDao = remember(database) { database.sharingGroupDao() }
@@ -1494,7 +1495,8 @@ val expenseSplits = splits[expense.id].orEmpty()
                 onExpensesClick = onExpensesClick,
                 onGroupSharingClick = onBack,
                 onWriteClick = onWriteClick
-            )
+            ,
+onSalesClick = onSalesClick)
         }
     }
 

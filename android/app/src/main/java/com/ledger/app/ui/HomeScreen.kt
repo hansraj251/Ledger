@@ -144,7 +144,8 @@ fun HomeScreen(
     attendanceInviteBusy: Boolean = false,
     onAttendanceInviteAccept: (String) -> Unit = {},
     onAttendanceInviteReject: (String) -> Unit = {},
-) {
+
+onSalesClick: () -> Unit = {}) {
     var profileName by rememberSaveable {
         mutableStateOf("")
     }
@@ -1710,7 +1711,8 @@ Spacer(Modifier.weight(1f))
                 onGroupSharingClick = onGroupSharingClick,
                 onCalculateClick = onCalculateClick,
                 onWriteClick = onWriteClick
-            )
+            ,
+onSalesClick = onSalesClick)
         },
         floatingActionButton = {
             Surface(

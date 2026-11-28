@@ -30,9 +30,13 @@ import androidx.room.RoomDatabase
         TransactionSettlementEntity::class,
         EmiChargeSettlementEntity::class,
         WriteNoteEntity::class,
-        WriteTaskEntity::class
+        WriteTaskEntity::class,
+        SalesEntryEntity::class,
+        PurchaseEntryEntity::class,
+        StockItemEntity::class,
+        StockMovementEntity::class
     ],
-    version = 42,
+    version = 43,
     exportSchema = false
 )
 abstract class LedgerDatabase : RoomDatabase() {
@@ -76,4 +80,9 @@ abstract class LedgerDatabase : RoomDatabase() {
     abstract fun writeNoteDao(): WriteNoteDao
 
     abstract fun writeTaskDao(): WriteTaskDao
+
+    abstract fun salesEntryDao(): SalesEntryDao
+    abstract fun purchaseEntryDao(): PurchaseEntryDao
+    abstract fun stockItemDao(): StockItemDao
+    abstract fun stockMovementDao(): StockMovementDao
 }

@@ -82,6 +82,7 @@ import com.ledger.app.ui.WriteScreen
 import com.ledger.app.ui.HelpScreen
 import com.ledger.app.ui.ActivityScreen
 import com.ledger.app.ui.DailyExpenseScreen
+import com.ledger.app.ui.SalesDashboardScreen
 import com.ledger.app.ui.GroupSharingScreen
 import com.ledger.app.ui.OnlineGroupDetailScreen
 import com.ledger.app.ui.GroupExpenseReportScreen
@@ -515,6 +516,7 @@ override fun onNewIntent(intent: Intent) {
                 var openHomeSidebarOnLaunch by remember { mutableStateOf(false) }
                 var showCalculateScreen by remember { mutableStateOf(false) }
                 var showWriteScreen by remember { mutableStateOf(false) }
+                var showSalesScreen by remember { mutableStateOf(false) }
                 var showDailyExpenseScreen by remember {
                     mutableStateOf(
                         mainPagePrefs.getBoolean("show_daily_expense", false)
@@ -572,11 +574,13 @@ fun setDailyExpenseScreenVisible(visible: Boolean) {
                         .apply()
                 }
 
-                BackHandler(enabled = showAttendanceScreen || showStaffAttendanceScreen || showDailyExpenseScreen || showGroupSharingScreen || showCalculateScreen || showWriteScreen) {
+                BackHandler(enabled = showAttendanceScreen || showStaffAttendanceScreen || showDailyExpenseScreen || showGroupSharingScreen || showCalculateScreen || showWriteScreen || showSalesScreen) {
                     if (showStaffAttendanceScreen) {
                         showStaffAttendanceScreen = false
                     } else if (showAttendanceScreen) {
                         showAttendanceScreen = false
+                    } else if (showSalesScreen) {
+                        showSalesScreen = false
                     } else if (showWriteScreen) {
                         showWriteScreen = false
                     } else if (showGroupSharingScreen) {
@@ -778,6 +782,34 @@ LaunchedEffect(showOnePartyReport, selectedReportParty?.id) {
                                     initialDriveSetupCompletion = null
                                 }
                             )
+                        }
+                    )
+                } else if (showSalesScreen) {
+                    SalesDashboardScreen(
+                        onBack = { showSalesScreen = false },
+                        isPremium = premiumBillingState.isPremium,
+                        onPartiesClick = {
+                            showSalesScreen = false
+                            setDailyExpenseScreenVisible(false)
+                        },
+                        onExpensesClick = {
+                            showSalesScreen = false
+                            setDailyExpenseScreenVisible(true)
+                        },
+                        onGroupSharingClick = {
+                            showSalesScreen = false
+                            showGroupSharingScreen = true
+                        },
+                        onCalculateClick = {
+                            showSalesScreen = false
+                            showCalculateScreen = true
+                        },
+                        onWriteClick = {
+                            showSalesScreen = false
+                            showWriteScreen = true
+                        },
+                        onDataChanged = {
+                            googleDriveSyncCoordinator.requestAutoSync()
                         }
                     )
                 } else if (showReportTypeSelection) {
@@ -1087,7 +1119,12 @@ LaunchedEffect(showOnePartyReport, selectedReportParty?.id) {
                         onExpensesClick = { showWriteScreen = false; setDailyExpenseScreenVisible(true) },
                         onCalculateClick = { showWriteScreen = false; showCalculateScreen = true },
                         onDataChanged = { googleDriveSyncCoordinator.requestAutoSync() }
-                    )
+                    ,
+onSalesClick = {
+                            showWriteScreen = false
+                            setDailyExpenseScreenVisible(false)
+                            showSalesScreen = true
+                        })
                 } else if (showGroupSharingScreen) {
                     GroupSharingScreen(
                         initialGroupId = selectedSharingGroupId,
@@ -1128,14 +1165,24 @@ LaunchedEffect(showOnePartyReport, selectedReportParty?.id) {
                             setDailyExpenseScreenVisible(false)
                         },
                         onWriteClick = { showGroupSharingScreen = false; showWriteScreen = true }
-                    )
+                    ,
+onSalesClick = {
+                            showGroupSharingScreen = false
+                            setDailyExpenseScreenVisible(false)
+                            showSalesScreen = true
+                        })
                 } else if (showCalculateScreen) {
                     CalculateScreen(
                         isPremium = premiumBillingState.isPremium,
                         onHomeClick = { showCalculateScreen = false },
                         onExpensesClick = { showCalculateScreen = false; setDailyExpenseScreenVisible(true) },
                         onWriteClick = { showCalculateScreen = false; showWriteScreen = true }
-                    )
+                    ,
+onSalesClick = {
+                            showCalculateScreen = false
+                            setDailyExpenseScreenVisible(false)
+                            showSalesScreen = true
+                        })
                 } else if (showDailyExpenseScreen) {
                     DailyExpenseScreen(
                         onOpenHomeSidebar = {
@@ -1153,6 +1200,9 @@ LaunchedEffect(showOnePartyReport, selectedReportParty?.id) {
                         },
                         onCalculateClick = { setDailyExpenseScreenVisible(false); showCalculateScreen = true },
                         onWriteClick = { setDailyExpenseScreenVisible(false); showWriteScreen = true },
+                        onSalesClick = {
+                            
+                        },
                         onProfileClick = { showProfileScreen = true },
                         onExpenseDataChanged = {
                             googleDriveSyncCoordinator.requestAutoSync()
@@ -1344,7 +1394,11 @@ LaunchedEffect(showOnePartyReport, selectedReportParty?.id) {
                             android.util.Log.d("LedgerSyncDebug", "MainActivity PartyLedgerScreen callback reached")
                             googleDriveSyncCoordinator.requestAutoSync()
                         }
-                    )
+                    ,
+onSalesClick = {
+                            setDailyExpenseScreenVisible(false)
+                            showSalesScreen = true
+                        })
                 } else {
                     PartyLedgerScreen(
                         party = selectedParty!!,

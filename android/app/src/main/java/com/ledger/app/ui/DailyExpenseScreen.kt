@@ -38,6 +38,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AccountBalanceWallet
+import androidx.compose.material.icons.outlined.PointOfSale
 import androidx.compose.material.icons.outlined.Calculate
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
@@ -281,6 +282,7 @@ fun LedgerBottomNavigation(
     onGroupSharingClick: () -> Unit = {},
     onCalculateClick: () -> Unit = {},
     onWriteClick: () -> Unit = {},
+    onSalesClick: () -> Unit = {},
     openFooterSettings: Boolean = false,
     onFooterSettingsRequestHandled: () -> Unit = {}
 ) {
@@ -297,6 +299,9 @@ fun LedgerBottomNavigation(
     var showCalculate by remember {
         mutableStateOf(preferences.getBoolean("show_calculate", false))
     }
+    var showSales by remember {
+        mutableStateOf(preferences.getBoolean("show_sales", false))
+    }
     var showFooterSettings by remember { mutableStateOf(false) }
 
     LaunchedEffect(openFooterSettings) {
@@ -311,6 +316,7 @@ fun LedgerBottomNavigation(
         if (showExpense) add("expenses")
         if (showWrite) add("write")
         if (showCalculate) add("calculate")
+        if (showSales) add("sales")
     }
 
     val selectedColor = if (isPremium) Color(0xFFB8862B) else Color(0xFF1976D2)
@@ -333,6 +339,7 @@ fun LedgerBottomNavigation(
                     "expenses" -> "expenses"
                     "write" -> "write"
                     "calculate" -> "calculate"
+                    "sales" -> "sales"
                     else -> "home"
                 }
             ).coerceAtLeast(0)
@@ -373,25 +380,29 @@ fun LedgerBottomNavigation(
                         "home" -> selectedTab == "parties"
                         "expenses" -> selectedTab == "expenses"
                         "write" -> selectedTab == "write"
-                        else -> selectedTab == "calculate"
+                        "calculate" -> selectedTab == "calculate"
+                        else -> selectedTab == "sales"
                     }
                     val label = when (destination) {
                         "home" -> "Home"
                         "expenses" -> "Expense"
                         "write" -> "Write"
-                        else -> "Calculate"
+                        "calculate" -> "Calculate"
+                        else -> "Sales"
                     }
                     val icon = when (destination) {
                         "home" -> Icons.Outlined.Home
                         "expenses" -> Icons.Outlined.AccountBalanceWallet
                         "write" -> Icons.Outlined.EditNote
-                        else -> Icons.Outlined.Calculate
+                        "calculate" -> Icons.Outlined.Calculate
+                        else -> Icons.Outlined.PointOfSale
                     }
                     val action = when (destination) {
                         "home" -> onPartiesClick
                         "expenses" -> onExpensesClick
                         "write" -> onWriteClick
-                        else -> onCalculateClick
+                        "calculate" -> onCalculateClick
+                        else -> onSalesClick
                     }
 
                     Column(
@@ -486,6 +497,19 @@ fun LedgerBottomNavigation(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        Text("Sales", modifier = Modifier.weight(1f), fontWeight = FontWeight.Medium)
+                        androidx.compose.material3.Checkbox(
+                            checked = showSales,
+                            onCheckedChange = {
+                                showSales = it
+                                preferences.edit().putBoolean("show_sales", it).apply()
+                            }
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         Text("Calculate", modifier = Modifier.weight(1f), fontWeight = FontWeight.Medium)
                         androidx.compose.material3.Checkbox(
                             checked = showCalculate,
@@ -520,6 +544,7 @@ fun DailyExpenseScreen(
     onGroupSharingClick: () -> Unit,
     onCalculateClick: () -> Unit = {},
     onWriteClick: () -> Unit = {},
+    onSalesClick: () -> Unit = {},
     onProfileClick: () -> Unit,
     onExpenseDataChanged: () -> Unit,
     onDriveConnectionRequired: () -> Unit = {},
@@ -1559,7 +1584,8 @@ var isReportLimitReached by remember { mutableStateOf(false) }
                 onExpensesClick = {},
                 onGroupSharingClick = onGroupSharingClick,
                 onCalculateClick = onCalculateClick,
-                onWriteClick = onWriteClick
+                onWriteClick = onWriteClick,
+                onSalesClick = onSalesClick
             )
         },
         floatingActionButton = {

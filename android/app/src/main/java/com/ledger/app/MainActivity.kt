@@ -83,6 +83,8 @@ import com.ledger.app.ui.HelpScreen
 import com.ledger.app.ui.ActivityScreen
 import com.ledger.app.ui.DailyExpenseScreen
 import com.ledger.app.ui.SalesDashboardScreen
+import com.ledger.app.ui.PlayScreen
+import com.ledger.app.cloudgroup.CloudAuthManager
 import com.ledger.app.ui.GroupSharingScreen
 import com.ledger.app.ui.OnlineGroupDetailScreen
 import com.ledger.app.ui.GroupExpenseReportScreen
@@ -517,6 +519,8 @@ override fun onNewIntent(intent: Intent) {
                 var showCalculateScreen by remember { mutableStateOf(false) }
                 var showWriteScreen by remember { mutableStateOf(false) }
                 var showSalesScreen by remember { mutableStateOf(false) }
+                var showPlayScreen by remember { mutableStateOf(false) }
+                var onlineAccountUserId by remember { mutableStateOf<String?>(null) }
                 var showDailyExpenseScreen by remember {
                     mutableStateOf(
                         mainPagePrefs.getBoolean("show_daily_expense", false)
@@ -574,11 +578,33 @@ fun setDailyExpenseScreenVisible(visible: Boolean) {
                         .apply()
                 }
 
-                BackHandler(enabled = showAttendanceScreen || showStaffAttendanceScreen || showDailyExpenseScreen || showGroupSharingScreen || showCalculateScreen || showWriteScreen || showSalesScreen) {
+                val openPlaySection: () -> Unit = {
+                    val signedInUserId = CloudAuthManager(this@MainActivity).currentUser()?.userId
+                    onlineAccountUserId = signedInUserId
+                    if (signedInUserId.isNullOrBlank()) {
+                        Toast.makeText(
+                            this@MainActivity,
+                            "Connect your Ledger Online account to play.",
+                            Toast.LENGTH_LONG
+                        ).show()
+                        showProfileScreen = true
+                    } else {
+                        showSalesScreen = false
+                        setDailyExpenseScreenVisible(false)
+                        showGroupSharingScreen = false
+                        showCalculateScreen = false
+                        showWriteScreen = false
+                        showPlayScreen = true
+                    }
+                }
+
+                BackHandler(enabled = showAttendanceScreen || showStaffAttendanceScreen || showDailyExpenseScreen || showGroupSharingScreen || showCalculateScreen || showWriteScreen || showSalesScreen || showPlayScreen) {
                     if (showStaffAttendanceScreen) {
                         showStaffAttendanceScreen = false
                     } else if (showAttendanceScreen) {
                         showAttendanceScreen = false
+                    } else if (showPlayScreen) {
+                        showPlayScreen = false
                     } else if (showSalesScreen) {
                         showSalesScreen = false
                     } else if (showWriteScreen) {
@@ -784,6 +810,11 @@ LaunchedEffect(showOnePartyReport, selectedReportParty?.id) {
                             )
                         }
                     )
+                } else if (showPlayScreen) {
+                    PlayScreen(
+                        onBack = { showPlayScreen = false },
+                        currentUserId = onlineAccountUserId.orEmpty()
+                    )
                 } else if (showSalesScreen) {
                     SalesDashboardScreen(
                         onBack = { showSalesScreen = false },
@@ -810,7 +841,8 @@ LaunchedEffect(showOnePartyReport, selectedReportParty?.id) {
                         },
                         onDataChanged = {
                             googleDriveSyncCoordinator.requestAutoSync()
-                        }
+                        },
+                        onPlayClick = openPlaySection
                     )
                 } else if (showReportTypeSelection) {
                     ReportTypeSelectionScreen(
@@ -1120,11 +1152,12 @@ LaunchedEffect(showOnePartyReport, selectedReportParty?.id) {
                         onCalculateClick = { showWriteScreen = false; showCalculateScreen = true },
                         onDataChanged = { googleDriveSyncCoordinator.requestAutoSync() }
                     ,
-onSalesClick = {
+                        onSalesClick = {
                             showWriteScreen = false
                             setDailyExpenseScreenVisible(false)
                             showSalesScreen = true
-                        })
+                        },
+                        onPlayClick = openPlaySection)
                 } else if (showGroupSharingScreen) {
                     GroupSharingScreen(
                         initialGroupId = selectedSharingGroupId,
@@ -1166,11 +1199,12 @@ onSalesClick = {
                         },
                         onWriteClick = { showGroupSharingScreen = false; showWriteScreen = true }
                     ,
-onSalesClick = {
+                        onSalesClick = {
                             showGroupSharingScreen = false
                             setDailyExpenseScreenVisible(false)
                             showSalesScreen = true
-                        })
+                        },
+                        onPlayClick = openPlaySection)
                 } else if (showCalculateScreen) {
                     CalculateScreen(
                         isPremium = premiumBillingState.isPremium,
@@ -1178,11 +1212,12 @@ onSalesClick = {
                         onExpensesClick = { showCalculateScreen = false; setDailyExpenseScreenVisible(true) },
                         onWriteClick = { showCalculateScreen = false; showWriteScreen = true }
                     ,
-onSalesClick = {
+                        onSalesClick = {
                             showCalculateScreen = false
                             setDailyExpenseScreenVisible(false)
                             showSalesScreen = true
-                        })
+                        },
+                        onPlayClick = openPlaySection)
                 } else if (showDailyExpenseScreen) {
                     DailyExpenseScreen(
                         onOpenHomeSidebar = {
@@ -1200,9 +1235,11 @@ onSalesClick = {
                         },
                         onCalculateClick = { setDailyExpenseScreenVisible(false); showCalculateScreen = true },
                         onWriteClick = { setDailyExpenseScreenVisible(false); showWriteScreen = true },
-                        onSalesClick = {
-                            
+                                                onSalesClick = {
+                            setDailyExpenseScreenVisible(false)
+                            showSalesScreen = true
                         },
+                        onPlayClick = openPlaySection,
                         onProfileClick = { showProfileScreen = true },
                         onExpenseDataChanged = {
                             googleDriveSyncCoordinator.requestAutoSync()
@@ -1293,6 +1330,7 @@ onSalesClick = {
                             onDriveConnectionRequired = { connectGoogleDrive() },
                             onAttendanceClick = { showAttendanceScreen = true },
                             onOnlineAccountSessionReady = { userId ->
+                                onlineAccountUserId = userId
                                 attendanceCacheUserId = userId
                                 if (userId.isNullOrBlank()) {
                                     attendanceHasOwnerReportEntries = false
@@ -1395,10 +1433,11 @@ onSalesClick = {
                             googleDriveSyncCoordinator.requestAutoSync()
                         }
                     ,
-onSalesClick = {
+                        onSalesClick = {
                             setDailyExpenseScreenVisible(false)
                             showSalesScreen = true
-                        })
+                        },
+                        onPlayClick = openPlaySection)
                 } else {
                     PartyLedgerScreen(
                         party = selectedParty!!,

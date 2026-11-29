@@ -68,7 +68,8 @@ private val CalculateMuted = Color(0xFF697386)
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CalculateScreen(isPremium: Boolean, onHomeClick: () -> Unit, onExpensesClick: () -> Unit, onWriteClick: () -> Unit = {},
-    onSalesClick: () -> Unit = {}) {
+    onSalesClick: () -> Unit = {},
+    onPlayClick: () -> Unit = {}) {
     var search by remember { mutableStateOf("") }
     var category by remember { mutableStateOf("All") }
     var selected by remember { mutableStateOf<CalcDef?>(null) }
@@ -112,7 +113,7 @@ fun CalculateScreen(isPremium: Boolean, onHomeClick: () -> Unit, onExpensesClick
                 onCalculateClick = { selected = null },
                 onWriteClick = onWriteClick
             ,
-onSalesClick = onSalesClick)
+onSalesClick = onSalesClick, onPlayClick = onPlayClick)
         }
     ) { inset ->
         if (selected == null) {

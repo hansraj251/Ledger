@@ -62,7 +62,8 @@ fun SalesDashboardScreen(
     onGroupSharingClick: () -> Unit = {},
     onCalculateClick: () -> Unit = {},
     onWriteClick: () -> Unit = {},
-    onDataChanged: () -> Unit = {}
+    onDataChanged: () -> Unit = {},
+    onPlayClick: () -> Unit = {}
 ) {
     var showSalesEntries by rememberSaveable { mutableStateOf(false) }
     var showPurchaseEntries by rememberSaveable { mutableStateOf(false) }
@@ -131,7 +132,7 @@ fun SalesDashboardScreen(
                     selectedTab = "sales", isPremium = isPremium,
                     onPartiesClick = onPartiesClick, onExpensesClick = onExpensesClick,
                     onGroupSharingClick = onGroupSharingClick, onCalculateClick = onCalculateClick,
-                    onWriteClick = onWriteClick, onSalesClick = {}
+                    onWriteClick = onWriteClick, onSalesClick = {}, onPlayClick = onPlayClick
                 )
             }
         ) { innerPadding ->

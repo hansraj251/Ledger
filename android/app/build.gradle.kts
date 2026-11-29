@@ -14,8 +14,8 @@ android {
         applicationId = "in.alignos.ledger"
         minSdk = 26
         targetSdk = 37
-        versionCode = 39
-        versionName = "0.8.3"
+        versionCode = 40
+        versionName = "0.8.4"
     }
 
     signingConfigs {
@@ -65,6 +65,7 @@ dependencies {
     implementation(platform("io.github.jan-tennert.supabase:bom:3.5.0"))
     implementation("io.github.jan-tennert.supabase:auth-kt")
     implementation("io.github.jan-tennert.supabase:postgrest-kt")
+    implementation("io.github.jan-tennert.supabase:realtime-kt")
 
     // Ktor Android engine
     implementation("io.ktor:ktor-client-android:3.0.3")

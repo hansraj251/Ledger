@@ -39,6 +39,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.outlined.PointOfSale
+import androidx.compose.material.icons.outlined.SportsEsports
 import androidx.compose.material.icons.outlined.Calculate
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
@@ -283,6 +284,7 @@ fun LedgerBottomNavigation(
     onCalculateClick: () -> Unit = {},
     onWriteClick: () -> Unit = {},
     onSalesClick: () -> Unit = {},
+    onPlayClick: () -> Unit = {},
     openFooterSettings: Boolean = false,
     onFooterSettingsRequestHandled: () -> Unit = {}
 ) {
@@ -306,8 +308,10 @@ fun LedgerBottomNavigation(
                     editor.putBoolean("show_write", prefs.getBoolean("show_write", false))
                     editor.putBoolean("show_calculate", prefs.getBoolean("show_calculate", false))
                     editor.putBoolean("show_sales", prefs.getBoolean("show_sales", false))
+                    editor.putBoolean("show_play", prefs.getBoolean("show_play", true))
                 }
-                editor.putString("footer_order", "home,expenses,write,calculate,sales")
+                editor.putBoolean("show_play", true)
+                editor.putString("footer_order", "home,expenses,write,calculate,sales,play")
                 editor.putBoolean("footer_settings_initialized_v2", true)
                 editor.apply()
             }
@@ -317,12 +321,13 @@ fun LedgerBottomNavigation(
     var showWrite by remember { mutableStateOf(preferences.getBoolean("show_write", true)) }
     var showCalculate by remember { mutableStateOf(preferences.getBoolean("show_calculate", true)) }
     var showSales by remember { mutableStateOf(preferences.getBoolean("show_sales", true)) }
+    var showPlay by remember { mutableStateOf(preferences.getBoolean("show_play", true)) }
     var footerOrder by remember {
         mutableStateOf(
             preferences.getString("footer_order", "home,expenses,write,calculate,sales")
                 .orEmpty().split(",")
-                .filter { it in setOf("home", "expenses", "write", "calculate", "sales") }
-                .let { saved -> (saved + listOf("home", "expenses", "write", "calculate", "sales")).distinct() }
+                .filter { it in setOf("home", "expenses", "write", "calculate", "sales", "play") }
+                .let { saved -> (saved + listOf("home", "expenses", "write", "calculate", "sales", "play")).distinct() }
         )
     }
     var showFooterSettings by remember { mutableStateOf(false) }
@@ -341,6 +346,7 @@ fun LedgerBottomNavigation(
             "write" -> showWrite
             "calculate" -> showCalculate
             "sales" -> showSales
+            "play" -> showPlay
             else -> false
         }
     }
@@ -366,6 +372,7 @@ fun LedgerBottomNavigation(
                     "write" -> "write"
                     "calculate" -> "calculate"
                     "sales" -> "sales"
+                    "play" -> "play"
                     else -> "home"
                 }
             ).coerceAtLeast(0)
@@ -407,28 +414,32 @@ fun LedgerBottomNavigation(
                         "expenses" -> selectedTab == "expenses"
                         "write" -> selectedTab == "write"
                         "calculate" -> selectedTab == "calculate"
-                        else -> selectedTab == "sales"
+                        "sales" -> selectedTab == "sales"
+                        else -> selectedTab == "play"
                     }
                     val label = when (destination) {
                         "home" -> "Home"
                         "expenses" -> "Expense"
                         "write" -> "Write"
                         "calculate" -> "Calculate"
-                        else -> "Sales"
+                        "sales" -> "Sales"
+                        else -> "Play"
                     }
                     val icon = when (destination) {
                         "home" -> Icons.Outlined.Home
                         "expenses" -> Icons.Outlined.AccountBalanceWallet
                         "write" -> Icons.Outlined.EditNote
                         "calculate" -> Icons.Outlined.Calculate
-                        else -> Icons.Outlined.PointOfSale
+                        "sales" -> Icons.Outlined.PointOfSale
+                        else -> Icons.Outlined.SportsEsports
                     }
                     val action = when (destination) {
                         "home" -> onPartiesClick
                         "expenses" -> onExpensesClick
                         "write" -> onWriteClick
                         "calculate" -> onCalculateClick
-                        else -> onSalesClick
+                        "sales" -> onSalesClick
+                        else -> onPlayClick
                     }
 
                     Column(
@@ -494,14 +505,16 @@ fun LedgerBottomNavigation(
                             "expenses" -> "Expense"
                             "write" -> "Write"
                             "calculate" -> "Calculate"
-                            else -> "Sales"
+                            "sales" -> "Sales"
+                            else -> "Play"
                         }
                         val sectionEnabled = when (section) {
                             "home" -> true
                             "expenses" -> showExpense
                             "write" -> showWrite
                             "calculate" -> showCalculate
-                            else -> showSales
+                            "sales" -> showSales
+                            else -> showPlay
                         }
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
@@ -518,6 +531,7 @@ fun LedgerBottomNavigation(
                                             "write" -> { showWrite = enabled; preferences.edit().putBoolean("show_write", enabled).apply() }
                                             "calculate" -> { showCalculate = enabled; preferences.edit().putBoolean("show_calculate", enabled).apply() }
                                             "sales" -> { showSales = enabled; preferences.edit().putBoolean("show_sales", enabled).apply() }
+                                            "play" -> { showPlay = enabled; preferences.edit().putBoolean("show_play", enabled).apply() }
                                         }
                                     }
                                 )
@@ -576,6 +590,7 @@ fun DailyExpenseScreen(
     onCalculateClick: () -> Unit = {},
     onWriteClick: () -> Unit = {},
     onSalesClick: () -> Unit = {},
+    onPlayClick: () -> Unit = {},
     onProfileClick: () -> Unit,
     onExpenseDataChanged: () -> Unit,
     onDriveConnectionRequired: () -> Unit = {},
@@ -1616,7 +1631,8 @@ var isReportLimitReached by remember { mutableStateOf(false) }
                 onGroupSharingClick = onGroupSharingClick,
                 onCalculateClick = onCalculateClick,
                 onWriteClick = onWriteClick,
-                onSalesClick = onSalesClick
+                onSalesClick = onSalesClick,
+                onPlayClick = onPlayClick
             )
         },
         floatingActionButton = {

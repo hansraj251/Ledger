@@ -1,0 +1,68 @@
+{
+  "project_info": {
+    "project_number": "629226729228",
+    "project_id": "ledger-5ee18",
+    "storage_bucket": "ledger-5ee18.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:629226729228:android:2e211f85f47c5d86f46329",
+        "android_client_info": {
+          "package_name": "com.ledger.app"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "629226729228-tlksfhuc90nkumvv5o76dtbndv2i8r80.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCN-FxC82m3r0mXZdxx1e8W-7EKNejKf5g"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "629226729228-lq42j5k9dp0a4jgvo13rsdtui93dohep.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:629226729228:android:b5f3ab53a55f27bff46329",
+        "android_client_info": {
+          "package_name": "in.alignos.ledger"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "629226729228-tlksfhuc90nkumvv5o76dtbndv2i8r80.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCN-FxC82m3r0mXZdxx1e8W-7EKNejKf5g"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "629226729228-lq42j5k9dp0a4jgvo13rsdtui93dohep.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

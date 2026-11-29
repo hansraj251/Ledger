@@ -59,7 +59,8 @@ fun WriteScreen(
     onCalculateClick: () -> Unit,
     onDataChanged: () -> Unit = {}
 ,
-onSalesClick: () -> Unit = {}) {
+onSalesClick: () -> Unit = {},
+    onPlayClick: () -> Unit = {}) {
     val context = LocalContext.current
     val db = remember(context) { LedgerDatabaseProvider.get(context) }
     val scope = rememberCoroutineScope()
@@ -144,7 +145,7 @@ onSalesClick: () -> Unit = {}) {
                     onCalculateClick = onCalculateClick,
                     onWriteClick = {}
                 ,
-onSalesClick = onSalesClick)
+onSalesClick = onSalesClick, onPlayClick = onPlayClick)
             },
             floatingActionButton = {
                 if (!selectionMode) {

@@ -380,7 +380,7 @@ fun PlayScreen(
         }
     }
 
-    BackHandler(enabled = page != "home" && page != "sudoku") {
+    BackHandler(enabled = page != "home" && page != "sudoku" && page != "norse_online") {
         when (page) {
             "random_wait", "invite_wait" -> cancelCurrentWait()
             "join" -> page = "lobby"
@@ -393,10 +393,14 @@ fun PlayScreen(
         }
     }
 
+    BackHandler(enabled = page == "norse_online") {
+        page = "home"
+    }
+
     Scaffold(
         containerColor = PlayBackground,
         topBar = {
-            if (page != "sudoku" && page != "block_puzzle") TopAppBar(
+            if (page != "sudoku" && page != "block_puzzle" && page != "norse_online") TopAppBar(
                 title = {
                     Text(
                         when (page) {
@@ -475,8 +479,8 @@ fun PlayScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
-                .padding(horizontal = if (page == "block_puzzle") 16.dp else 20.dp, vertical = if (page == "sudoku" || page == "block_puzzle") 7.dp else 16.dp),
-            verticalArrangement = Arrangement.spacedBy(if (page == "sudoku" || page == "block_puzzle") 6.dp else 14.dp)
+                .padding(horizontal = if (page == "norse_online") 0.dp else if (page == "block_puzzle") 16.dp else 20.dp, vertical = if (page == "sudoku" || page == "block_puzzle" || page == "norse_online") 0.dp else 16.dp),
+            verticalArrangement = Arrangement.spacedBy(if (page == "sudoku" || page == "block_puzzle" || page == "norse_online") 0.dp else 14.dp)
         ) {
             when (page) {
                 "home" -> {
@@ -606,6 +610,28 @@ fun PlayScreen(
                                 Text("Block Puzzle", color = PlayInk, fontSize = 19.sp, fontWeight = FontWeight.Bold)
                                 Text("Classic block game", color = PlayMuted, fontSize = 12.sp)
                                 Text("Play Game  →", color = PlayBlue, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
+                    Card(
+                        modifier = Modifier.fillMaxWidth().clickable { page = "norse_online" },
+                        colors = CardDefaults.cardColors(containerColor = Color(0xFF17232D)),
+                        border = BorderStroke(1.dp, Color(0xFF6B552F)),
+                        shape = RoundedCornerShape(20.dp)
+                    ) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(18.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(16.dp)
+                        ) {
+                            Surface(shape = RoundedCornerShape(16.dp), color = Color(0xFF3D3323)) {
+                                Text("ᚱ", Modifier.padding(horizontal = 15.dp, vertical = 12.dp),
+                                    color = Color(0xFFE2B45B), fontSize = 28.sp, fontWeight = FontWeight.Bold)
+                            }
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text("Norse Dice Arena", color = Color(0xFFF4F0E7), fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                                Text("Online Viking dice battle · Private & random matches", color = Color(0xFFAFBBC2), fontSize = 12.sp)
+                                Text("Enter the Arena  →", color = Color(0xFFE2B45B), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                             }
                         }
                     }
@@ -836,12 +862,16 @@ fun PlayScreen(
                         }
                     )
                 }
+
+                "norse_online" -> {
+                    NorseDiceOnlineScreen(onBack = { page = "home" })
+                }
             }
 
             if (busy && page != "random_wait") {
                 CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally))
             }
-            if (page != "sudoku" && page != "block_puzzle" && isOnlineConnected == false && !isConnectionChecking) {
+            if (page != "sudoku" && page != "block_puzzle" && page != "norse_online" && isOnlineConnected == false && !isConnectionChecking) {
                 Text(connectionCheckError ?: "Connect your Ledger Online account to play.",
                     color = MaterialTheme.colorScheme.error, fontSize = 13.sp)
             }

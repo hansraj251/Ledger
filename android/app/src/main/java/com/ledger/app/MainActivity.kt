@@ -522,6 +522,7 @@ override fun onNewIntent(intent: Intent) {
                 var showSalesScreen by remember { mutableStateOf(false) }
                 var showPlayScreen by remember { mutableStateOf(false) }
                 var showSupplyScreen by remember { mutableStateOf(false) }
+                var createOrderForSupplierConnectionId by remember { mutableStateOf<String?>(null) }
                 var onlineAccountUserId by remember { mutableStateOf<String?>(null) }
                 var showDailyExpenseScreen by remember {
                     mutableStateOf(
@@ -815,7 +816,15 @@ LaunchedEffect(showOnePartyReport, selectedReportParty?.id) {
                         }
                     )
                 } else if (showSupplyScreen) {
-                    SupplyScreen(onBack = { showSupplyScreen = false })
+                    SupplyScreen(
+                        onBack = { showSupplyScreen = false },
+                        onCreatePurchaseOrder = { connectionId ->
+                            setDailyExpenseScreenVisible(false)
+                            showSupplyScreen = false
+                            showSalesScreen = true
+                            createOrderForSupplierConnectionId = connectionId
+                        }
+                    )
                 } else if (showPlayScreen) {
                     PlayScreen(
                         onBack = { showPlayScreen = false },
@@ -848,7 +857,11 @@ LaunchedEffect(showOnePartyReport, selectedReportParty?.id) {
                         onDataChanged = {
                             googleDriveSyncCoordinator.requestAutoSync()
                         },
-                        onPlayClick = openPlaySection
+                        onPlayClick = openPlaySection,
+                        createOrderForSupplierConnectionId = createOrderForSupplierConnectionId,
+                        onSupplierOrderScreenOpened = {
+                            createOrderForSupplierConnectionId = null
+                        }
                     )
                 } else if (showReportTypeSelection) {
                     ReportTypeSelectionScreen(

@@ -200,10 +200,22 @@ onSalesClick: () -> Unit = {},
     var cloudUser by remember {
         mutableStateOf<CloudAuthenticatedUser?>(null)
     }
+    var onlineSessionResolved by remember { mutableStateOf(false) }
     val supplierOrderRepository = remember { SupplierOrderRepository() }
     var pendingSupplierInvites by remember { mutableStateOf(emptyList<SupplierInviteRecord>()) }
     var pendingOutgoingSupplierInvites by remember { mutableStateOf(emptyList<SupplierInviteRecord>()) }
     var supplierConnectionCount by remember { mutableStateOf(0) }
+    var supplierBuyerCount by remember { mutableStateOf(0) }
+    var supplierSupplierCount by remember { mutableStateOf(0) }
+    var supplierPendingApprovalCount by remember { mutableStateOf(0) }
+    var supplierPendingDeliveryCount by remember { mutableStateOf(0) }
+    var pendingBuyerRequestCount by remember { mutableStateOf(0) }
+    var pendingOutgoingSupplierRequestCount by remember { mutableStateOf(0) }
+    val hasLedgerOnlineAccount = cloudUser != null ||
+        (!onlineSessionResolved && cloudAuthManager.currentUser()?.userId?.isNotBlank() == true)
+    val supplierSummaryPrefs = remember(context) {
+        context.getSharedPreferences("ledger_supplier_home_summary", android.content.Context.MODE_PRIVATE)
+    }
     var showAddSupplierDialog by rememberSaveable { mutableStateOf(false) }
     var newSupplierName by rememberSaveable { mutableStateOf("") }
     var newSupplierEmail by rememberSaveable { mutableStateOf("") }
@@ -391,6 +403,7 @@ onSalesClick: () -> Unit = {},
                     }
 
                     cloudUser = restoredUser
+                    onlineSessionResolved = true
                     // Attendance and Supplier features use the same authenticated
                     // Ledger Online account; load their account-scoped home data only
                     // after the session has been restored.
@@ -399,22 +412,12 @@ onSalesClick: () -> Unit = {},
                         pendingSupplierInvites = emptyList()
                         pendingOutgoingSupplierInvites = emptyList()
                         supplierConnectionCount = 0
-                    } else {
-                        try {
-                            pendingSupplierInvites = withContext(Dispatchers.IO) {
-                                supplierOrderRepository.fetchMySupplierInvites()
-                            }
-                            pendingOutgoingSupplierInvites = withContext(Dispatchers.IO) {
-                                supplierOrderRepository.fetchMyOutgoingSupplierInvites()
-                            }
-                            supplierConnectionCount = withContext(Dispatchers.IO) {
-                                supplierOrderRepository.fetchMySupplierConnections().size
-                            }
-                        } catch (supplierError: CancellationException) {
-                            throw supplierError
-                        } catch (_: Exception) {
-                            // A supplier feature/network issue must not block Home or Online Groups.
-                        }
+                        supplierBuyerCount = 0
+                        supplierSupplierCount = 0
+                        supplierPendingApprovalCount = 0
+                        supplierPendingDeliveryCount = 0
+                        pendingBuyerRequestCount = 0
+                        pendingOutgoingSupplierRequestCount = 0
                     }
 
                     val latestGroups = if (restoredUser != null) {
@@ -452,6 +455,99 @@ onSalesClick: () -> Unit = {},
         } finally {
             isOnlineGroupsLoading = false
             isOnlineConnectionChecking = false
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        // Synchronous local preference reads are intentionally tiny; this lets
+        // Home paint the cached Supply card before session/network refresh completes.
+        val cachedUserId = cloudAuthManager.currentUser()?.userId
+        if (!cachedUserId.isNullOrBlank()) {
+            val cachedKey = "user_${cachedUserId}_"
+            if (supplierSummaryPrefs.contains("${cachedKey}connections")) {
+                supplierConnectionCount = supplierSummaryPrefs.getInt("${cachedKey}connections", 0)
+                supplierBuyerCount = supplierSummaryPrefs.getInt("${cachedKey}buyers", 0)
+                supplierSupplierCount = supplierSummaryPrefs.getInt("${cachedKey}suppliers", 0)
+                supplierPendingApprovalCount = supplierSummaryPrefs.getInt("${cachedKey}approval", 0)
+                supplierPendingDeliveryCount = supplierSummaryPrefs.getInt("${cachedKey}delivery", 0)
+                pendingBuyerRequestCount = supplierSummaryPrefs.getInt("${cachedKey}buyer_requests", 0)
+                pendingOutgoingSupplierRequestCount = supplierSummaryPrefs.getInt("${cachedKey}outgoing_requests", 0)
+            }
+        }
+    }
+
+    LaunchedEffect(cloudUser?.userId, onlineSessionResolved) {
+        val userId = cloudUser?.userId
+        if (userId.isNullOrBlank()) {
+            if (!onlineSessionResolved) return@LaunchedEffect
+            pendingSupplierInvites = emptyList()
+            pendingOutgoingSupplierInvites = emptyList()
+            supplierConnectionCount = 0
+            supplierBuyerCount = 0
+            supplierSupplierCount = 0
+            supplierPendingApprovalCount = 0
+            supplierPendingDeliveryCount = 0
+            pendingBuyerRequestCount = 0
+            pendingOutgoingSupplierRequestCount = 0
+            return@LaunchedEffect
+        }
+
+        // Paint cached values first; refresh the summary independently in the background.
+        val cacheKey = "user_${userId}_"
+        if (supplierSummaryPrefs.contains("${cacheKey}connections")) {
+            supplierConnectionCount = supplierSummaryPrefs.getInt("${cacheKey}connections", 0)
+            supplierBuyerCount = supplierSummaryPrefs.getInt("${cacheKey}buyers", 0)
+            supplierSupplierCount = supplierSummaryPrefs.getInt("${cacheKey}suppliers", 0)
+            supplierPendingApprovalCount = supplierSummaryPrefs.getInt("${cacheKey}approval", 0)
+            supplierPendingDeliveryCount = supplierSummaryPrefs.getInt("${cacheKey}delivery", 0)
+            pendingBuyerRequestCount = supplierSummaryPrefs.getInt("${cacheKey}buyer_requests", 0)
+            pendingOutgoingSupplierRequestCount = supplierSummaryPrefs.getInt("${cacheKey}outgoing_requests", 0)
+        }
+
+        try {
+            val latestConnections = withContext(Dispatchers.IO) {
+                supplierOrderRepository.fetchMySupplierConnections()
+            }
+            val latestIncoming = withContext(Dispatchers.IO) {
+                supplierOrderRepository.fetchMySupplierInvites()
+            }
+            val latestOutgoing = withContext(Dispatchers.IO) {
+                supplierOrderRepository.fetchMyOutgoingSupplierInvites()
+            }
+            val latestOrders = withContext(Dispatchers.IO) {
+                supplierOrderRepository.fetchMyOrders()
+            }
+
+            val buyers = latestConnections.count { it.relationship != "buyer" }
+            val suppliers = latestConnections.count { it.relationship == "buyer" }
+            val approvalCount = latestOrders.count {
+                it.status == "sent" || it.status == "awaiting_sender_approval"
+            }
+            val deliveryCount = latestOrders.count { it.status == "pending_delivery" }
+
+            pendingSupplierInvites = latestIncoming
+            pendingOutgoingSupplierInvites = latestOutgoing
+            supplierConnectionCount = latestConnections.size
+            supplierBuyerCount = buyers
+            supplierSupplierCount = suppliers
+            supplierPendingApprovalCount = approvalCount
+            supplierPendingDeliveryCount = deliveryCount
+            pendingBuyerRequestCount = latestIncoming.size
+            pendingOutgoingSupplierRequestCount = latestOutgoing.size
+
+            supplierSummaryPrefs.edit()
+                .putInt("${cacheKey}connections", latestConnections.size)
+                .putInt("${cacheKey}buyers", buyers)
+                .putInt("${cacheKey}suppliers", suppliers)
+                .putInt("${cacheKey}approval", approvalCount)
+                .putInt("${cacheKey}delivery", deliveryCount)
+                .putInt("${cacheKey}buyer_requests", latestIncoming.size)
+                .putInt("${cacheKey}outgoing_requests", latestOutgoing.size)
+                .apply()
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            // Keep cached values visible when the network is unavailable.
         }
     }
 
@@ -2009,6 +2105,125 @@ item {
                 }
             }
 
+            if (
+                activeHomeFilter == "All" &&
+                hasLedgerOnlineAccount &&
+                (
+                    supplierConnectionCount > 0 ||
+                    pendingBuyerRequestCount > 0 ||
+                    pendingOutgoingSupplierRequestCount > 0
+                )
+            ) {
+                item(key = "supply-home-entry") {
+                    Card(
+                        modifier = Modifier.fillMaxWidth().clickable(onClick = onSupplyClick),
+                        shape = RoundedCornerShape(22.dp),
+                        colors = CardDefaults.cardColors(containerColor = Color(0xFF102A43)),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 5.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(18.dp),
+                            verticalArrangement = Arrangement.spacedBy(13.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = Color(0xFF244B68)
+                                ) {
+                                    Icon(
+                                        Icons.Outlined.Storage,
+                                        contentDescription = null,
+                                        tint = Color(0xFF7DD3FC),
+                                        modifier = Modifier.padding(12.dp).size(25.dp)
+                                    )
+                                }
+                                Spacer(Modifier.width(12.dp))
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    Text(
+                                        "SUPPLY NETWORK",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color(0xFF7DD3FC)
+                                    )
+                                    Text(
+                                        "Buyers & Suppliers",
+                                        style = MaterialTheme.typography.titleLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color.White
+                                    )
+                                    Text(
+                                        "$supplierConnectionCount business connection(s)",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color(0xFFCBD5E1)
+                                    )
+                                }
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                AttendanceSummaryPill(
+                                    "Suppliers", supplierSupplierCount,
+                                    Color(0xFF7DD3FC), Modifier.weight(1f)
+                                )
+                                AttendanceSummaryPill(
+                                    "Buyers", supplierBuyerCount,
+                                    Color(0xFF86EFAC), Modifier.weight(1f)
+                                )
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                AttendanceSummaryPill(
+                                    "For Approval", supplierPendingApprovalCount,
+                                    Color(0xFFFDE68A), Modifier.weight(1f)
+                                )
+                                AttendanceSummaryPill(
+                                    "For Delivery", supplierPendingDeliveryCount,
+                                    Color(0xFFA5B4FC), Modifier.weight(1f)
+                                )
+                            }
+
+                            if (pendingBuyerRequestCount > 0 || pendingOutgoingSupplierRequestCount > 0) {
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = Color(0xFF713F12)
+                                ) {
+                                    Row(
+                                        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            buildString {
+                                                if (pendingBuyerRequestCount > 0) {
+                                                    append("$pendingBuyerRequestCount incoming buyer request(s)")
+                                                }
+                                                if (pendingBuyerRequestCount > 0 && pendingOutgoingSupplierRequestCount > 0) {
+                                                    append(" · ")
+                                                }
+                                                if (pendingOutgoingSupplierRequestCount > 0) {
+                                                    append("$pendingOutgoingSupplierRequestCount outgoing request(s) pending")
+                                                }
+                                            },
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = Color(0xFFFDE68A),
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+
             items(
                 items = visibleGroups,
                 key = { "sharing-group-${it.id}" }
@@ -2270,49 +2485,6 @@ item {
                                     Text("Accept Invitation")
                                 }
                             }
-                        }
-                    }
-                }
-            }
-
-            if (supplierConnectionCount > 0 || pendingSupplierInvites.isNotEmpty() || pendingOutgoingSupplierInvites.isNotEmpty()) {
-                item(key = "supply-home-entry") {
-                    Card(
-                        modifier = Modifier.fillMaxWidth().clickable(onClick = onSupplyClick),
-                        shape = RoundedCornerShape(20.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
-                    ) {
-                        Row(
-                            Modifier.fillMaxWidth().padding(17.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(14.dp)
-                        ) {
-                            Surface(
-                                shape = RoundedCornerShape(15.dp),
-                                color = MaterialTheme.colorScheme.primaryContainer
-                            ) {
-                                Icon(
-                                    Icons.Outlined.Storage,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    modifier = Modifier.padding(13.dp)
-                                )
-                            }
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                Text("Supply", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                                Text(
-                                    buildString {
-                                        append("$supplierConnectionCount connected account(s)")
-                                        val pendingCount = pendingSupplierInvites.size + pendingOutgoingSupplierInvites.size
-                                        if (pendingCount > 0) append(" · $pendingCount pending request(s)")
-                                        append(" · View Supply & Orders")
-                                    },
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            Text("Open", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
@@ -2648,6 +2820,10 @@ item {
                                     pendingOutgoingSupplierInvites = withContext(Dispatchers.IO) {
                                         supplierOrderRepository.fetchMyOutgoingSupplierInvites()
                                     }
+                                    pendingOutgoingSupplierRequestCount = pendingOutgoingSupplierInvites.size
+                                    supplierSummaryPrefs.edit()
+                                        .putInt("user_${cloudUser?.userId.orEmpty()}_outgoing_requests", pendingOutgoingSupplierRequestCount)
+                                        .apply()
                                     newSupplierName = ""
                                     newSupplierEmail = ""
                                     showAddSupplierDialog = false

@@ -66,15 +66,27 @@ fun SalesDashboardScreen(
     onCalculateClick: () -> Unit = {},
     onWriteClick: () -> Unit = {},
     onDataChanged: () -> Unit = {},
-    onPlayClick: () -> Unit = {}
+    onPlayClick: () -> Unit = {},
+    createOrderForSupplierConnectionId: String? = null,
+    onSupplierOrderScreenOpened: () -> Unit = {}
 ) {
     var showSalesEntries by rememberSaveable { mutableStateOf(false) }
     var showPurchaseEntries by rememberSaveable { mutableStateOf(false) }
     var showStockManagement by rememberSaveable { mutableStateOf(false) }
+    var pendingSupplierOrderId by rememberSaveable { mutableStateOf<String?>(null) }
     var showOrdersScreen by rememberSaveable { mutableStateOf(false) }
     val context = androidx.compose.ui.platform.LocalContext.current
     val database = remember(context) { LedgerDatabaseProvider.get(context) }
     var salesEntries by remember { mutableStateOf(emptyList<SalesEntryEntity>()) }
+
+    LaunchedEffect(createOrderForSupplierConnectionId) {
+        val supplierId = createOrderForSupplierConnectionId
+        if (!supplierId.isNullOrBlank()) {
+            pendingSupplierOrderId = supplierId
+            showStockManagement = true
+            onSupplierOrderScreenOpened()
+        }
+    }
 
     LaunchedEffect(showSalesEntries) {
         if (!showSalesEntries) salesEntries = database.salesEntryDao().getAll()
@@ -118,7 +130,12 @@ fun SalesDashboardScreen(
     } else if (showPurchaseEntries) {
         PurchaseEntryScreen(onBack = { showPurchaseEntries = false }, onDataChanged = onDataChanged)
     } else if (showStockManagement) {
-        StockManagementScreen(onBack = { showStockManagement = false }, onDataChanged = onDataChanged)
+        StockManagementScreen(
+            onBack = { showStockManagement = false },
+            onDataChanged = onDataChanged,
+            initialSupplierConnectionId = pendingSupplierOrderId,
+            onInitialSupplierLoaded = { pendingSupplierOrderId = null }
+        )
     } else if (showOrdersScreen) {
         OrdersScreen(onBack = { showOrdersScreen = false })
     } else {

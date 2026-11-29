@@ -3,6 +3,8 @@ package com.ledger.app.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.background
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -20,6 +22,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -43,12 +47,17 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.ledger.app.cloudgroup.CloudAuthManager
 import com.ledger.app.supplier.SupplierConnectionRecord
 import com.ledger.app.supplier.SupplierInviteRecord
 import com.ledger.app.supplier.SupplierOrderItemRecord
@@ -59,19 +68,40 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
+import org.json.JSONArray
+import org.json.JSONObject
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
-fun SupplyScreen(onBack: () -> Unit) {
+fun SupplyScreen(
+    onBack: () -> Unit,
+    onCreatePurchaseOrder: (String) -> Unit = {}
+) {
     val repository = remember { SupplierOrderRepository() }
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val cachePrefs = remember(context) {
+        context.getSharedPreferences("ledger_supplier_screen_cache", android.content.Context.MODE_PRIVATE)
+    }
+    val cacheUserId = remember(context) {
+        CloudAuthManager(context.applicationContext).currentUser()?.userId.orEmpty()
+    }
+    val cachedScreen = remember(cachePrefs, cacheUserId) {
+        readSupplyScreenCache(cachePrefs, cacheUserId)
+    }
 
-    var connections by remember { mutableStateOf(emptyList<SupplierConnectionRecord>()) }
+    var connections by remember { mutableStateOf(cachedScreen?.connections.orEmpty()) }
+    var connectionStats by remember { mutableStateOf(cachedScreen?.stats.orEmpty()) }
+    var cachedBuyerRequestCount by remember { mutableStateOf(cachedScreen?.buyerRequests ?: 0) }
+    var cachedOutgoingRequestCount by remember { mutableStateOf(cachedScreen?.outgoingRequests ?: 0) }
     var incomingInvites by remember { mutableStateOf(emptyList<SupplierInviteRecord>()) }
     var outgoingInvites by remember { mutableStateOf(emptyList<SupplierInviteRecord>()) }
     var orders by remember { mutableStateOf(emptyList<SupplierOrderRecord>()) }
     var orderItems by remember { mutableStateOf<Map<String, List<SupplierOrderItemRecord>>>(emptyMap()) }
-    var isLoading by remember { mutableStateOf(true) }
+    var loadingOrderItemIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var isLoading by remember { mutableStateOf(cachedScreen == null) }
+    var isRefreshing by remember { mutableStateOf(false) }
+    var hasFreshOrders by remember { mutableStateOf(false) }
     var busyOrderId by remember { mutableStateOf<String?>(null) }
     var busyInviteId by remember { mutableStateOf<String?>(null) }
     var busyConnectionId by remember { mutableStateOf<String?>(null) }
@@ -85,32 +115,113 @@ fun SupplyScreen(onBack: () -> Unit) {
     var deletingConnection by remember { mutableStateOf<SupplierConnectionRecord?>(null) }
 
     suspend fun refreshSupply() {
-        isLoading = true
+        isRefreshing = true
+        if (cachedScreen == null && connections.isEmpty() && incomingInvites.isEmpty() && outgoingInvites.isEmpty()) {
+            isLoading = true
+        }
         screenError = null
         try {
             val latestConnections = withContext(Dispatchers.IO) { repository.fetchMySupplierConnections() }
             val latestIncoming = withContext(Dispatchers.IO) { repository.fetchMySupplierInvites() }
             val latestOutgoing = withContext(Dispatchers.IO) { repository.fetchMyOutgoingSupplierInvites() }
             val latestOrders = withContext(Dispatchers.IO) { repository.fetchMyOrders() }
-            val latestItems = linkedMapOf<String, List<SupplierOrderItemRecord>>()
-            latestOrders.forEach { order ->
-                latestItems[order.orderId] = withContext(Dispatchers.IO) {
-                    repository.fetchOrderItems(order.orderId)
-                }
+            val latestStats = latestConnections.associate { connection ->
+                val linkedOrders = latestOrders.filter { it.connectionId == connection.connectionId }
+                connection.connectionId to SupplyConnectionStats(
+                    approval = linkedOrders.count {
+                        it.status == "sent" || it.status == "awaiting_sender_approval"
+                    },
+                    delivery = linkedOrders.count { it.status == "pending_delivery" },
+                    total = linkedOrders.size
+                )
             }
+            val previousOrdersById = orders.associateBy { it.orderId }
+            val changedOrderIds = latestOrders
+                .filter { latest -> previousOrdersById[latest.orderId]?.updatedAt != latest.updatedAt }
+                .map { it.orderId }
+                .toSet()
             connections = latestConnections
+            connectionStats = latestStats
             incomingInvites = latestIncoming
             outgoingInvites = latestOutgoing
+            cachedBuyerRequestCount = latestIncoming.size
+            cachedOutgoingRequestCount = latestOutgoing.size
             orders = latestOrders
-            orderItems = latestItems
+            if (changedOrderIds.isNotEmpty()) {
+                orderItems = orderItems - changedOrderIds
+            }
+            hasFreshOrders = true
+            if (cacheUserId.isNotBlank()) {
+                saveSupplyScreenCache(
+                    cachePrefs, cacheUserId, latestConnections, latestStats,
+                    latestIncoming.size, latestOutgoing.size
+                )
+            }
+            // Keep unchanged loaded lines; changed orders were invalidated above.
+            orderItems = orderItems.filterKeys { id -> latestOrders.any { it.orderId == id } }
+            loadingOrderItemIds = loadingOrderItemIds.intersect(latestOrders.map { it.orderId }.toSet())
         } catch (error: Exception) {
             screenError = error.message ?: "Unable to load Supply."
         } finally {
             isLoading = false
+            isRefreshing = false
+        }
+    }
+
+    fun ensureOrderItemsLoaded(orderId: String) {
+        if (orderItems.containsKey(orderId) || orderId in loadingOrderItemIds) return
+        loadingOrderItemIds = loadingOrderItemIds + orderId
+        scope.launch {
+            try {
+                val loadedLines = withContext(Dispatchers.IO) {
+                    repository.fetchOrderItems(orderId)
+                }
+                orderItems = orderItems + (orderId to loadedLines)
+            } catch (error: Exception) {
+                screenError = error.message ?: "Unable to load order items."
+            } finally {
+                loadingOrderItemIds = loadingOrderItemIds - orderId
+            }
         }
     }
 
     LaunchedEffect(Unit) { refreshSupply() }
+
+    // Preload item lines as soon as a connection's orders are opened. This
+    // prevents an actionable order from briefly displaying a misleading (0).
+    LaunchedEffect(selectedConnectionId, orders) {
+        val connectionId = selectedConnectionId ?: return@LaunchedEffect
+        orders.asSequence()
+            .filter { it.connectionId == connectionId }
+            .forEach { order -> ensureOrderItemsLoaded(order.orderId) }
+    }
+
+    val latestOrdersForPolling by rememberUpdatedState(orders)
+    val latestItemsForPolling by rememberUpdatedState(orderItems)
+    LaunchedEffect(selectedConnectionId) {
+        if (selectedConnectionId != null) {
+            while (true) {
+                delay(10_000)
+                try {
+                    val refreshedOrders = withContext(Dispatchers.IO) {
+                        repository.fetchMyOrders()
+                    }
+                    val oldById = latestOrdersForPolling.associateBy { it.orderId }
+                    val changedIds = refreshedOrders
+                        .filter { refreshed -> oldById[refreshed.orderId]?.updatedAt != refreshed.updatedAt }
+                        .map { it.orderId }
+                        .toSet()
+                    orders = refreshedOrders
+                    if (changedIds.isNotEmpty()) {
+                        orderItems = latestItemsForPolling - changedIds
+                    }
+                } catch (_: Exception) {
+                    // Keep the currently displayed order state; the next poll retries.
+                }
+            }
+        }
+    }
+
     BackHandler {
         if (selectedConnectionId != null) selectedConnectionId = null else onBack()
     }
@@ -121,6 +232,7 @@ fun SupplyScreen(onBack: () -> Unit) {
             screenError = null
             try {
                 action()
+                orderItems = orderItems - order.orderId
                 partialEditingOrderId = null
                 expandedOrderId = null
                 refreshSupply()
@@ -167,14 +279,32 @@ fun SupplyScreen(onBack: () -> Unit) {
                     }
                 },
                 actions = {
-                    IconButton(onClick = { scope.launch { refreshSupply() } }, enabled = !isLoading) {
+                    IconButton(onClick = { scope.launch { refreshSupply() } }, enabled = !isRefreshing) {
                         Icon(Icons.Outlined.Refresh, contentDescription = "Refresh")
                     }
                 }
             )
+        },
+        floatingActionButton = {
+            if (selectedConnection?.relationship == "buyer") {
+                androidx.compose.material3.FloatingActionButton(
+                    onClick = { onCreatePurchaseOrder(selectedConnection.connectionId) },
+                    containerColor = MaterialTheme.colorScheme.primary
+                ) {
+                    Icon(
+                        Icons.Outlined.Add,
+                        contentDescription = "Create Purchase Order"
+                    )
+                }
+            }
         }
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
+            if (isRefreshing && connections.isNotEmpty()) {
+                androidx.compose.material3.LinearProgressIndicator(
+                    modifier = Modifier.fillMaxWidth().height(2.dp)
+                )
+            }
             if (screenError != null) {
                 Text(
                     screenError.orEmpty(),
@@ -182,23 +312,37 @@ fun SupplyScreen(onBack: () -> Unit) {
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
                 )
             }
-            if (isLoading && connections.isEmpty() && incomingInvites.isEmpty() && outgoingInvites.isEmpty() && orders.isEmpty()) {
-                Column(
-                    Modifier.fillMaxWidth().weight(1f),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
-                ) {
-                    CircularProgressIndicator()
-                    Spacer(Modifier.height(10.dp))
-                    Text("Loading Supply...")
-                }
-            } else {
-                LazyColumn(
+            LazyColumn(
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     if (selectedConnectionId == null) {
+                        if (isLoading && connections.isEmpty()) {
+                            item(key = "supply-first-load") {
+                                Card(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(16.dp),
+                                    colors = CardDefaults.cardColors(containerColor = Color(0xFFEFF6FF))
+                                ) {
+                                    Row(
+                                        Modifier.fillMaxWidth().padding(16.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                    ) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(20.dp),
+                                            strokeWidth = 2.dp
+                                        )
+                                        Text(
+                                            "Loading your buyers and suppliers…",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = Color(0xFF1E3A8A)
+                                        )
+                                    }
+                                }
+                            }
+                        }
                         items(incomingInvites, key = { "incoming-${it.inviteId}" }) { invite ->
                             Card(
                                 modifier = Modifier.fillMaxWidth(),
@@ -255,6 +399,23 @@ fun SupplyScreen(onBack: () -> Unit) {
                         }
 
                         items(connections, key = { "supply-connection-${it.connectionId}" }) { connection ->
+                            val stats = connectionStats[connection.connectionId]
+                            val connectionOrders = orders.filter { it.connectionId == connection.connectionId }
+                            val pendingApproval = if (hasFreshOrders) {
+                                connectionOrders.count {
+                                    it.status == "sent" || it.status == "awaiting_sender_approval"
+                                }
+                            } else stats?.approval ?: 0
+                            val pendingDelivery = if (hasFreshOrders) {
+                                connectionOrders.count { it.status == "pending_delivery" }
+                            } else stats?.delivery ?: 0
+                            val totalOrders = if (hasFreshOrders) connectionOrders.size else stats?.total ?: 0
+                            val statusBorderColor = when {
+                                pendingApproval > 0 && pendingDelivery > 0 -> Color(0xFFB91C1C)
+                                pendingApproval > 0 -> Color(0xFFFCA5A5)
+                                pendingDelivery > 0 -> Color(0xFFFDBA74)
+                                else -> Color(0xFFBBF7D0)
+                            }
                             Card(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -265,16 +426,74 @@ fun SupplyScreen(onBack: () -> Unit) {
                                             editingConnection = connection
                                         }
                                     ),
-                                shape = RoundedCornerShape(16.dp),
-                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                                elevation = CardDefaults.cardElevation(1.dp)
+                                shape = RoundedCornerShape(20.dp),
+                                colors = CardDefaults.cardColors(containerColor = Color.White),
+                                border = androidx.compose.foundation.BorderStroke(1.5.dp, statusBorderColor),
+                                elevation = CardDefaults.cardElevation(defaultElevation = 3.dp)
                             ) {
-                                Column(Modifier.fillMaxWidth().padding(15.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                    Text(connection.otherName, fontWeight = FontWeight.SemiBold)
-                                    Text(connection.otherEmail, style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    Text(if (connection.relationship == "buyer") "Supplier" else "Buyer",
-                                        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                                Column(
+                                    Modifier.fillMaxWidth().padding(16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    Row(
+                                        Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                    ) {
+                                        androidx.compose.material3.Surface(
+                                            shape = RoundedCornerShape(14.dp),
+                                            color = Color(0xFFEFF6FF)
+                                        ) {
+                                            Icon(
+                                                Icons.Outlined.Storage,
+                                                contentDescription = null,
+                                                tint = Color(0xFF2563EB),
+                                                modifier = Modifier.padding(11.dp).size(23.dp)
+                                            )
+                                        }
+                                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                            Text(
+                                                if (connection.relationship == "buyer") "SUPPLIER" else "BUYER",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = Color(0xFF64748B)
+                                            )
+                                            Text(
+                                                connection.otherName,
+                                                style = MaterialTheme.typography.titleMedium,
+                                                fontWeight = FontWeight.Bold,
+                                                color = Color(0xFF0F172A)
+                                            )
+                                            Text(
+                                                connection.otherEmail,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = Color(0xFF64748B)
+                                            )
+                                        }
+                                        Text("›", style = MaterialTheme.typography.headlineSmall, color = Color(0xFF64748B))
+                                    }
+                                    Row(
+                                        Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        SupplyMetricTile(
+                                            "For Approval", pendingApproval,
+                                            Color(0xFFDC2626), Modifier.weight(1f)
+                                        )
+                                        SupplyMetricTile(
+                                            "For Delivery", pendingDelivery,
+                                            Color(0xFFEA580C), Modifier.weight(1f)
+                                        )
+                                        SupplyMetricTile(
+                                            "Orders", totalOrders,
+                                            Color(0xFF2563EB), Modifier.weight(1f)
+                                        )
+                                    }
+                                    Text(
+                                        "Tap to view orders  ·  Long press to manage connection",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color(0xFF64748B)
+                                    )
                                 }
                             }
                         }
@@ -293,11 +512,20 @@ fun SupplyScreen(onBack: () -> Unit) {
                                 order = order,
                                 repository = repository,
                                 lines = orderItems[order.orderId].orEmpty(),
+                                itemsLoaded = orderItems.containsKey(order.orderId),
+                                itemsLoading = order.orderId in loadingOrderItemIds,
                                 expanded = expandedOrderId == order.orderId,
                                 editing = partialEditingOrderId == order.orderId,
                                 busy = busyOrderId == order.orderId,
                                 revisedQuantities = revisedQuantities,
-                                onToggleExpanded = { expandedOrderId = if (expandedOrderId == order.orderId) null else order.orderId },
+                                onToggleExpanded = {
+                                    if (expandedOrderId == order.orderId) {
+                                        expandedOrderId = null
+                                    } else {
+                                        expandedOrderId = order.orderId
+                                        ensureOrderItemsLoaded(order.orderId)
+                                    }
+                                },
                                 onStartPartial = { lines ->
                                     expandedOrderId = order.orderId
                                     partialEditingOrderId = order.orderId
@@ -311,26 +539,69 @@ fun SupplyScreen(onBack: () -> Unit) {
                         }
                     }
                 }
-            }
         }
     }
 
     editingConnection?.let { connection ->
+        val editingSupplier = connection.relationship == "buyer"
         AlertDialog(
             onDismissRequest = { if (busyConnectionId == null) editingConnection = null },
-            title = { Text("Edit ${if (connection.relationship == "buyer") "Supplier" else "Buyer"}") },
+            shape = RoundedCornerShape(28.dp),
+            containerColor = Color.White,
+            titleContentColor = Color(0xFF172033),
+            textContentColor = Color(0xFF64748B),
+            tonalElevation = 10.dp,
+            title = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        if (editingSupplier) "SUPPLIER DETAILS" else "BUYER DETAILS",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFF64748B)
+                    )
+                    Text(
+                        if (editingSupplier) "Edit Supplier" else "Edit Buyer",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFF172033)
+                    )
+                }
+            },
             text = {
-                OutlinedTextField(
-                    value = connectionNameDraft,
-                    onValueChange = { connectionNameDraft = it },
-                    modifier = Modifier.fillMaxWidth(),
-                    label = { Text("Name") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(12.dp)
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        "Update the display name used for this business connection.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Color(0xFF64748B)
+                    )
+                    OutlinedTextField(
+                        value = connectionNameDraft,
+                        onValueChange = { connectionNameDraft = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("Business name") },
+                        placeholder = { Text("Enter name") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        textStyle = MaterialTheme.typography.bodyLarge.copy(
+                            color = Color(0xFF172033),
+                            fontWeight = FontWeight.SemiBold
+                        ),
+                        colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = Color(0xFF172033),
+                            unfocusedTextColor = Color(0xFF172033),
+                            focusedContainerColor = Color.White,
+                            unfocusedContainerColor = Color.White,
+                            focusedBorderColor = Color(0xFF2563EB),
+                            unfocusedBorderColor = Color(0xFFCBD5E1),
+                            focusedLabelColor = Color(0xFF2563EB),
+                            unfocusedLabelColor = Color(0xFF64748B),
+                            cursorColor = Color(0xFF2563EB)
+                        )
+                    )
+                }
             },
             confirmButton = {
-                TextButton(
+                androidx.compose.material3.Button(
                     enabled = busyConnectionId == null && connectionNameDraft.trim().isNotEmpty(),
                     onClick = {
                         scope.launch {
@@ -346,17 +617,36 @@ fun SupplyScreen(onBack: () -> Unit) {
                                 busyConnectionId = null
                             }
                         }
+                    },
+                    shape = RoundedCornerShape(12.dp),
+                    colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFF1D4ED8),
+                        contentColor = Color.White,
+                        disabledContainerColor = Color(0xFFCBD5E1),
+                        disabledContentColor = Color.White
+                    )
+                ) {
+                    if (busyConnectionId == connection.connectionId) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            color = Color.White,
+                            strokeWidth = 2.dp
+                        )
+                        Spacer(Modifier.size(8.dp))
                     }
-                ) { Text(if (busyConnectionId == connection.connectionId) "Saving..." else "Save") }
+                    Text(if (busyConnectionId == connection.connectionId) "Saving..." else "Save changes")
+                }
             },
             dismissButton = {
-                Row {
+                Row(verticalAlignment = Alignment.CenterVertically) {
                     TextButton(
                         enabled = busyConnectionId == null,
                         onClick = { editingConnection = null; deletingConnection = connection }
-                    ) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+                    ) {
+                        Text("Delete", color = Color(0xFFDC2626), fontWeight = FontWeight.SemiBold)
+                    }
                     TextButton(onClick = { editingConnection = null }, enabled = busyConnectionId == null) {
-                        Text("Cancel")
+                        Text("Cancel", color = Color(0xFF475569))
                     }
                 }
             }
@@ -398,11 +688,149 @@ fun SupplyScreen(onBack: () -> Unit) {
     }
 }
 
+private data class SupplyConnectionStats(
+    val approval: Int,
+    val delivery: Int,
+    val total: Int
+)
+
+private data class SupplyScreenCache(
+    val connections: List<SupplierConnectionRecord>,
+    val stats: Map<String, SupplyConnectionStats>,
+    val buyerRequests: Int,
+    val outgoingRequests: Int
+)
+
+private fun readSupplyScreenCache(
+    prefs: android.content.SharedPreferences,
+    userId: String
+): SupplyScreenCache? {
+    if (userId.isBlank()) return null
+    return try {
+        val raw = prefs.getString("user_$userId", null) ?: return null
+        val root = JSONObject(raw)
+        val connectionArray = root.optJSONArray("connections") ?: JSONArray()
+        val cachedConnections = buildList<SupplierConnectionRecord> {
+            for (index in 0 until connectionArray.length()) {
+                val item = connectionArray.optJSONObject(index) ?: continue
+                val id = item.optString("id")
+                if (id.isNotBlank()) {
+                    add(
+                        SupplierConnectionRecord(
+                            connectionId = id,
+                            otherUserId = item.optString("otherUserId"),
+                            otherName = item.optString("name"),
+                            otherEmail = item.optString("email"),
+                            relationship = item.optString("relationship"),
+                            createdAt = item.optString("createdAt")
+                        )
+                    )
+                }
+            }
+        }
+        val statsArray = root.optJSONArray("stats") ?: JSONArray()
+        val cachedStats = buildMap {
+            for (index in 0 until statsArray.length()) {
+                val item = statsArray.optJSONObject(index) ?: continue
+                val id = item.optString("id")
+                if (id.isNotBlank()) {
+                    put(
+                        id,
+                        SupplyConnectionStats(
+                            item.optInt("approval"),
+                            item.optInt("delivery"),
+                            item.optInt("total")
+                        )
+                    )
+                }
+            }
+        }
+        SupplyScreenCache(
+            cachedConnections,
+            cachedStats,
+            root.optInt("buyerRequests"),
+            root.optInt("outgoingRequests")
+        )
+    } catch (_: Exception) {
+        null
+    }
+}
+
+private fun saveSupplyScreenCache(
+    prefs: android.content.SharedPreferences,
+    userId: String,
+    connections: List<SupplierConnectionRecord>,
+    stats: Map<String, SupplyConnectionStats>,
+    buyerRequests: Int,
+    outgoingRequests: Int
+) {
+    if (userId.isBlank()) return
+    val root = JSONObject()
+    val connectionArray = JSONArray()
+    connections.forEach { connection ->
+        connectionArray.put(
+            JSONObject()
+                .put("id", connection.connectionId)
+                .put("otherUserId", connection.otherUserId)
+                .put("createdAt", connection.createdAt)
+                .put("relationship", connection.relationship)
+                .put("name", connection.otherName)
+                .put("email", connection.otherEmail)
+        )
+    }
+    val statsArray = JSONArray()
+    stats.forEach { (id, value) ->
+        statsArray.put(
+            JSONObject()
+                .put("id", id)
+                .put("approval", value.approval)
+                .put("delivery", value.delivery)
+                .put("total", value.total)
+        )
+    }
+    root.put("connections", connectionArray)
+    root.put("stats", statsArray)
+    root.put("buyerRequests", buyerRequests)
+    root.put("outgoingRequests", outgoingRequests)
+    prefs.edit().putString("user_$userId", root.toString()).apply()
+}
+
+@Composable
+private fun SupplyMetricTile(
+    label: String,
+    value: Int,
+    tint: Color,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier
+            .clip(RoundedCornerShape(13.dp))
+            .background(Color(0xFFF8FAFC), RoundedCornerShape(13.dp))
+            .padding(horizontal = 10.dp, vertical = 9.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp)
+    ) {
+        Text(
+            value.toString(),
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.ExtraBold,
+            color = tint
+        )
+        Text(
+            label,
+            style = MaterialTheme.typography.labelSmall,
+            color = Color(0xFF64748B),
+            maxLines = 1
+        )
+    }
+}
+
 @Composable
 private fun SupplierPurchaseOrderCard(
     order: SupplierOrderRecord,
     repository: SupplierOrderRepository,
     lines: List<SupplierOrderItemRecord>,
+    itemsLoaded: Boolean,
+    itemsLoading: Boolean,
     expanded: Boolean,
     editing: Boolean,
     busy: Boolean,
@@ -431,12 +859,23 @@ private fun SupplierPurchaseOrderCard(
                     Text(order.createdAt.replace("T", " ").take(16), style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                Text(statusLabel(order.status), style = MaterialTheme.typography.labelSmall,
+                Text(statusLabel(order.status, order.viewerRole), style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
             }
             if (order.note.isNotBlank()) Text("Note: ${order.note}", style = MaterialTheme.typography.bodySmall)
-            OutlinedButton(onClick = onToggleExpanded, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
-                Text(if (expanded) "Hide Items (${lines.size})" else "View Items (${lines.size})")
+            OutlinedButton(
+                onClick = onToggleExpanded,
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Text(
+                    when {
+                        expanded && itemsLoaded -> "Hide Items (${lines.size})"
+                        itemsLoading -> "Loading items…"
+                        itemsLoaded -> "View Items (${lines.size})"
+                        else -> "View Items"
+                    }
+                )
             }
             if (expanded) {
                 lines.forEach { line ->
@@ -468,13 +907,13 @@ private fun SupplierPurchaseOrderCard(
             if (order.viewerRole == "supplier" && order.status == "sent") {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(onClick = { onAction { repository.respondToOrder(order.orderId, "accept") } },
-                        enabled = !busy, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp),
+                        enabled = !busy && !editing, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp),
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 9.dp)) { Text("Accept") }
-                    OutlinedButton(onClick = { onStartPartial(lines) }, enabled = !busy && lines.isNotEmpty(),
+                    OutlinedButton(onClick = { onStartPartial(lines) }, enabled = !busy && !editing && lines.isNotEmpty(),
                         modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp),
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 9.dp)) { Text("Partial") }
                     OutlinedButton(onClick = { onAction { repository.respondToOrder(order.orderId, "reject") } },
-                        enabled = !busy, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp),
+                        enabled = !busy && !editing, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp),
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 9.dp)) { Text("Reject") }
                 }
             }
@@ -487,10 +926,20 @@ private fun SupplierPurchaseOrderCard(
                             val value = revisedQuantities[line.lineId]?.toDoubleOrNull() ?: return@mapNotNull null
                             SupplierRevisedQuantity(line.lineId, value)
                         }
+                        val requestedByLineId = lines.associate { it.lineId to it.requestedQuantity }
+                        val hasActualReduction = revised.any { revisedLine ->
+                            revisedLine.quantity < (requestedByLineId[revisedLine.lineId] ?: Double.NEGATIVE_INFINITY)
+                        }
                         if (revised.size != lines.size || revised.any { it.quantity < 0.0 } ||
-                            revised.any { line -> line.quantity > lines.first { it.lineId == line.lineId }.requestedQuantity } ||
-                            revised.none { it.quantity > 0.0 }) {
-                            onError("Enter valid revised quantities. At least one item must remain above zero.")
+                            revised.any { line -> line.quantity > (requestedByLineId[line.lineId] ?: Double.NEGATIVE_INFINITY) } ||
+                            revised.none { it.quantity > 0.0 } || !hasActualReduction) {
+                            onError(
+                                if (!hasActualReduction) {
+                                    "Reduce at least one item quantity before sending for approval."
+                                } else {
+                                    "Enter valid revised quantities. At least one item must remain above zero."
+                                }
+                            )
                         } else {
                             onAction { repository.respondToOrder(order.orderId, "partial", revised) }
                         }
@@ -530,12 +979,13 @@ private fun SupplierPurchaseOrderCard(
     }
 }
 
-private fun statusLabel(status: String): String = when (status) {
-    "sent" -> "Sent · Awaiting Supplier"
-    "awaiting_sender_approval" -> "Awaiting Your Approval"
-    "pending_delivery" -> "Accepted · Pending Delivery"
-    "rejected" -> "Rejected"
-    "delivered" -> "Delivered"
+private fun statusLabel(status: String, viewerRole: String): String = when (status) {
+    // The same database status is described from the current viewer's perspective.
+    "sent" -> if (viewerRole == "buyer") "Sent · Awaiting Supplier" else "Awaiting Your Response"
+    "awaiting_sender_approval" -> if (viewerRole == "buyer") "Awaiting Your Approval" else "Awaiting Buyer Approval"
+    "pending_delivery" -> if (viewerRole == "buyer") "Accepted · Awaiting Delivery" else "Accepted · Ready to Deliver"
+    "rejected" -> if (viewerRole == "buyer") "Rejected by Supplier" else "You Rejected"
+    "delivered" -> if (viewerRole == "buyer") "Delivered by Supplier" else "You Delivered"
     "cancelled" -> "Cancelled"
     else -> status.replace('_', ' ').replaceFirstChar { it.uppercase() }
 }

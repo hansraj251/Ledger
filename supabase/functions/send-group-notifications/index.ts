@@ -1,4 +1,3 @@
-
 import { createClient } from "npm:@supabase/supabase-js@2";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
@@ -22,19 +21,12 @@ function base64Url(bytes: Uint8Array): string {
 }
 
 function encodeJson(value: unknown): string {
-  return base64Url(
-    new TextEncoder().encode(JSON.stringify(value))
-  );
+  return base64Url(new TextEncoder().encode(JSON.stringify(value)));
 }
 
 async function getGoogleAccessToken(): Promise<string> {
   const now = Math.floor(Date.now() / 1000);
-
-  const header = encodeJson({
-    alg: "RS256",
-    typ: "JWT",
-  });
-
+  const header = encodeJson({ alg: "RS256", typ: "JWT" });
   const claim = encodeJson({
     iss: FCM_CLIENT_EMAIL,
     scope: "https://www.googleapis.com/auth/firebase.messaging",
@@ -42,7 +34,6 @@ async function getGoogleAccessToken(): Promise<string> {
     iat: now,
     exp: now + 3600,
   });
-
   const unsignedToken = `${header}.${claim}`;
 
   const pem = FCM_PRIVATE_KEY
@@ -51,52 +42,35 @@ async function getGoogleAccessToken(): Promise<string> {
     .replace("-----END PRIVATE KEY-----", "")
     .replace(/\s/g, "");
 
-  const binaryKey = Uint8Array.from(
-    atob(pem),
-    (c) => c.charCodeAt(0)
-  );
-
+  const binaryKey = Uint8Array.from(atob(pem), (c) => c.charCodeAt(0));
   const privateKey = await crypto.subtle.importKey(
     "pkcs8",
     binaryKey.buffer,
-    {
-      name: "RSASSA-PKCS1-v1_5",
-      hash: "SHA-256",
-    },
+    { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" },
     false,
-    ["sign"]
+    ["sign"],
   );
 
   const signature = await crypto.subtle.sign(
     "RSASSA-PKCS1-v1_5",
     privateKey,
-    new TextEncoder().encode(unsignedToken)
+    new TextEncoder().encode(unsignedToken),
   );
-
   const jwt = `${unsignedToken}.${base64Url(new Uint8Array(signature))}`;
 
-  const response = await fetch(
-    "https://oauth2.googleapis.com/token",
-    {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/x-www-form-urlencoded",
-      },
-      body: new URLSearchParams({
-        grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
-        assertion: jwt,
-      }),
-    }
-  );
+  const response = await fetch("https://oauth2.googleapis.com/token", {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
+      assertion: jwt,
+    }),
+  });
 
   const result = await response.json();
-
   if (!response.ok || !result.access_token) {
-    throw new Error(
-      `Google OAuth failed: ${JSON.stringify(result)}`
-    );
+    throw new Error(`Google OAuth failed: ${JSON.stringify(result)}`);
   }
-
   return result.access_token;
 }
 
@@ -105,7 +79,7 @@ async function sendFcm(
   token: string,
   title: string,
   body: string,
-  data: Record<string, string>
+  data: Record<string, string>,
 ) {
   const response = await fetch(
     `https://fcm.googleapis.com/v1/projects/${FCM_PROJECT_ID}/messages:send`,
@@ -118,41 +92,109 @@ async function sendFcm(
       body: JSON.stringify({
         message: {
           token,
-          data: {
-            ...data,
-            title,
-            body,
-          },
-          android: {
-            priority: "high",
-          },
+          data: { ...data, title, body },
+          android: { priority: "high" },
         },
       }),
-    }
+    },
   );
 
   const result = await response.json().catch(() => ({}));
-
   if (!response.ok) {
     const errorCode = result?.error?.details?.find(
-      (item: any) =>
-        item["@type"]?.includes("FcmError")
+      (item: any) => item["@type"]?.includes("FcmError"),
     )?.errorCode;
 
     return {
       success: false,
-      invalidToken:
-        response.status === 404 ||
-        errorCode === "UNREGISTERED",
+      invalidToken: response.status === 404 || errorCode === "UNREGISTERED",
       error: JSON.stringify(result),
     };
   }
 
-  return {
-    success: true,
-    invalidToken: false,
-    error: null,
-  };
+  return { success: true, invalidToken: false, error: null };
+}
+
+async function deliverToUser(
+  accessToken: string,
+  event: {
+    id: string;
+    recipient_user_id: string;
+    title: string;
+    body: string;
+    data: Record<string, unknown> | null;
+    attempts: number;
+  },
+  tableName: "notification_outbox" | "supplier_notification_outbox",
+) {
+  const { data: devices, error: tokenError } = await supabase
+    .from("user_fcm_tokens")
+    .select("id, fcm_token")
+    .eq("user_id", event.recipient_user_id)
+    .eq("is_active", true);
+
+  if (tokenError) throw tokenError;
+
+  if (!devices || devices.length === 0) {
+    const retryUpdate = {
+      status: event.attempts >= 8 ? "failed" : "pending",
+      last_error: "No active FCM device tokens found",
+      ...(tableName === "supplier_notification_outbox" ? { locked_at: null } : {}),
+    };
+    await supabase.from(tableName).update(retryUpdate).eq("id", event.id);
+    return false;
+  }
+
+  let allSucceeded = true;
+  const errors: string[] = [];
+
+  for (const device of devices) {
+    const result = await sendFcm(
+      accessToken,
+      device.fcm_token,
+      event.title,
+      event.body,
+      Object.fromEntries(
+        Object.entries(event.data ?? {}).map(([key, value]) => [
+          key,
+          String(value),
+        ]),
+      ),
+    );
+
+    if (result.invalidToken) {
+      await supabase.from("user_fcm_tokens").update({
+        is_active: false,
+        updated_at: new Date().toISOString(),
+      }).eq("id", device.id);
+    }
+
+    if (!result.success) {
+      allSucceeded = false;
+      errors.push(result.error ?? "FCM delivery failed");
+    }
+  }
+
+  const releaseLock = tableName === "supplier_notification_outbox"
+    ? { locked_at: null }
+    : {};
+
+  await supabase.from(tableName).update(
+    allSucceeded
+      ? {
+        status: "sent",
+        processed_at: new Date().toISOString(),
+        last_error: null,
+        ...releaseLock,
+      }
+      : {
+        status: event.attempts >= 8 ? "failed" : "pending",
+        last_error: errors.join(" | ").slice(0, 4000),
+        ...releaseLock,
+      },
+  ).eq("id", event.id);
+
+  return allSucceeded;
 }
 
 Deno.serve(async (req) => {
@@ -170,117 +212,60 @@ Deno.serve(async (req) => {
   try {
     const accessToken = await getGoogleAccessToken();
 
-    const { data: events, error: claimError } =
+    const { data: groupEvents, error: groupClaimError } =
       await supabase.rpc("claim_group_notifications", {
         p_batch_size: 50,
       });
+    if (groupClaimError) throw groupClaimError;
 
-    if (claimError) throw claimError;
+    let groupSent = 0;
+    let groupFailed = 0;
+    for (const event of groupEvents ?? []) {
+      const ok = await deliverToUser(
+        accessToken,
+        event,
+        "notification_outbox",
+      );
+      if (ok) groupSent++;
+      else groupFailed++;
+    }
 
-    let sent = 0;
-    let failed = 0;
+    const { data: supplierEvents, error: supplierClaimError } =
+      await supabase.rpc("claim_supplier_notifications", {
+        p_batch_size: 50,
+      });
+    if (supplierClaimError) throw supplierClaimError;
 
-    for (const event of events ?? []) {
-      const { data: devices, error: tokenError } = await supabase
-        .from("user_fcm_tokens")
-        .select("id, fcm_token")
-        .eq("user_id", event.recipient_user_id)
-        .eq("is_active", true);
-
-      if (tokenError) {
-        throw tokenError;
-      }
-
-      if (!devices || devices.length === 0) {
-        const nextStatus =
-          event.attempts >= 8 ? "failed" : "pending";
-
-        await supabase
-          .from("notification_outbox")
-          .update({
-            status: nextStatus,
-            last_error: "No active FCM device tokens found",
-          })
-          .eq("id", event.id);
-
-        failed++;
-        continue;
-      }
-
-      let allSucceeded = true;
-      const errors: string[] = [];
-
-      for (const device of devices) {
-        const result = await sendFcm(
-          accessToken,
-          device.fcm_token,
-          event.title,
-          event.body,
-          Object.fromEntries(
-            Object.entries(event.data ?? {}).map(
-              ([key, value]) => [key, String(value)]
-            )
-          )
-        );
-
-        if (result.invalidToken) {
-          await supabase
-            .from("user_fcm_tokens")
-            .update({
-              is_active: false,
-              updated_at: new Date().toISOString(),
-            })
-            .eq("id", device.id);
-        }
-
-        if (!result.success) {
-          allSucceeded = false;
-          errors.push(result.error ?? "FCM delivery failed");
-        }
-      }
-
-      if (allSucceeded) {
-        await supabase
-          .from("notification_outbox")
-          .update({
-            status: "sent",
-            processed_at: new Date().toISOString(),
-            last_error: null,
-          })
-          .eq("id", event.id);
-
-        sent++;
-      } else {
-        const nextStatus =
-          event.attempts >= 8 ? "failed" : "pending";
-
-        await supabase
-          .from("notification_outbox")
-          .update({
-            status: nextStatus,
-            last_error: errors.join(" | ").slice(0, 4000),
-          })
-          .eq("id", event.id);
-
-        failed++;
-      }
+    let supplierSent = 0;
+    let supplierFailed = 0;
+    for (const event of supplierEvents ?? []) {
+      const ok = await deliverToUser(
+        accessToken,
+        event,
+        "supplier_notification_outbox",
+      );
+      if (ok) supplierSent++;
+      else supplierFailed++;
     }
 
     return Response.json({
       success: true,
-      processed: events?.length ?? 0,
-      sent,
-      failed,
+      group: {
+        processed: groupEvents?.length ?? 0,
+        sent: groupSent,
+        failed: groupFailed,
+      },
+      supplier: {
+        processed: supplierEvents?.length ?? 0,
+        sent: supplierSent,
+        failed: supplierFailed,
+      },
     });
   } catch (error) {
     console.error("Notification worker error:", error);
-
     return Response.json(
-      {
-        success: false,
-        error: String(error),
-      },
-      { status: 500 }
+      { success: false, error: String(error) },
+      { status: 500 },
     );
   }
 });

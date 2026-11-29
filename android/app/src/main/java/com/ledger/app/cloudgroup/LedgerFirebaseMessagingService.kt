@@ -19,6 +19,7 @@ class LedgerFirebaseMessagingService : FirebaseMessagingService() {
 
     companion object {
         private const val TAG = "LedgerFCM"
+        // Keep the existing channel ID so users retain their current notification settings.
         private const val CHANNEL_ID = "group_notifications"
     }
 
@@ -37,29 +38,58 @@ class LedgerFirebaseMessagingService : FirebaseMessagingService() {
 
         val data = message.data
         val notificationType = data["type"]
+
         val defaultTitle = when (notificationType) {
             "attendance_approval" -> "Attendance approval required"
             "staff_invitation" -> "Attendance invitation"
+            "supplier_invite_received" -> "Supplier connection request"
+            "supplier_invite_accepted" -> "Supplier request accepted"
+            "supplier_invite_rejected" -> "Supplier request rejected"
+            "supplier_invite_cancelled" -> "Supplier request cancelled"
+            "supplier_order_received" -> "New purchase order"
+            "supplier_order_accepted" -> "Purchase order accepted"
+            "supplier_order_rejected" -> "Purchase order rejected"
+            "supplier_order_partial" -> "Partial acceptance needs approval"
+            "supplier_order_revision_approved" -> "Revised order approved"
+            "supplier_order_revision_rejected" -> "Revised order rejected"
+            "supplier_order_delivered" -> "Order marked delivered"
+            "supplier_order_cancelled" -> "Purchase order cancelled"
             else -> "Added to a Group"
         }
+
         val defaultBody = when (notificationType) {
             "attendance_approval" -> "A staff member has submitted attendance for approval."
             "staff_invitation" -> "You have received a staff attendance invitation."
-            else -> "You have been added to a group."
+            "supplier_invite_received" -> "You have received a supplier connection request."
+            "supplier_invite_accepted" -> "Your supplier connection request was accepted."
+            "supplier_invite_rejected" -> "Your supplier connection request was rejected."
+            "supplier_invite_cancelled" -> "A supplier connection request was cancelled."
+            "supplier_order_received" -> "A new purchase order has been sent to you."
+            "supplier_order_accepted" -> "Your purchase order was accepted."
+            "supplier_order_rejected" -> "Your purchase order was rejected."
+            "supplier_order_partial" -> "The supplier proposed reduced quantities. Your approval is required."
+            "supplier_order_revision_approved" -> "The buyer approved your revised quantities."
+            "supplier_order_revision_rejected" -> "The buyer rejected your revised quantities."
+            "supplier_order_delivered" -> "The supplier marked the purchase order as delivered."
+            "supplier_order_cancelled" -> "The supplier cancelled the purchase order."
+            else -> "You have a new group update."
         }
 
         val title = data["title"] ?: defaultTitle
         val body = data["body"] ?: defaultBody
+
         val groupId = data["group_id"]
         val requestId = data["request_id"]
         val revision = data["revision"]
         val staffId = data["staff_id"]
         val workplaceId = data["workplace_id"]
+        val connectionId = data["connection_id"]
+        val orderId = data["order_id"]
 
         Log.d(
             TAG,
             "Notification received. type=$notificationType, groupId=$groupId, " +
-                "requestId=$requestId, staffId=$staffId"
+                "requestId=$requestId, staffId=$staffId, connectionId=$connectionId, orderId=$orderId"
         )
 
         showNotification(
@@ -70,7 +100,9 @@ class LedgerFirebaseMessagingService : FirebaseMessagingService() {
             revision = revision,
             notificationType = notificationType,
             staffId = staffId,
-            workplaceId = workplaceId
+            workplaceId = workplaceId,
+            connectionId = connectionId,
+            orderId = orderId
         )
     }
 
@@ -82,7 +114,9 @@ class LedgerFirebaseMessagingService : FirebaseMessagingService() {
         revision: String?,
         notificationType: String?,
         staffId: String?,
-        workplaceId: String?
+        workplaceId: String?,
+        connectionId: String?,
+        orderId: String?
     ) {
         val manager =
             getSystemService(NOTIFICATION_SERVICE) as NotificationManager
@@ -93,7 +127,7 @@ class LedgerFirebaseMessagingService : FirebaseMessagingService() {
                 "Ledger Notifications",
                 NotificationManager.IMPORTANCE_HIGH
             ).apply {
-                description = "Group, expense and attendance notifications"
+                description = "Group, expense, attendance, supplier and purchase order notifications"
             }
             manager.createNotificationChannel(channel)
         }
@@ -112,6 +146,8 @@ class LedgerFirebaseMessagingService : FirebaseMessagingService() {
             if (!workplaceId.isNullOrBlank()) {
                 putExtra("workplace_id", workplaceId)
             }
+            if (!connectionId.isNullOrBlank()) putExtra("connection_id", connectionId)
+            if (!orderId.isNullOrBlank()) putExtra("order_id", orderId)
         }
 
         val notificationKey = listOfNotNull(
@@ -119,16 +155,17 @@ class LedgerFirebaseMessagingService : FirebaseMessagingService() {
             requestId,
             staffId,
             groupId,
-            workplaceId
+            workplaceId,
+            connectionId,
+            orderId
         ).joinToString(":").ifBlank { System.currentTimeMillis().toString() }
-        val notificationCode = notificationKey.hashCode()
 
+        val notificationCode = notificationKey.hashCode()
         val pendingIntent = PendingIntent.getActivity(
             this,
             notificationCode,
             openAppIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or
-                PendingIntent.FLAG_IMMUTABLE
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
         val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {

@@ -65,7 +65,12 @@ private fun stockQuantity(value: Double): String =
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
-fun StockManagementScreen(onBack: () -> Unit, onDataChanged: () -> Unit = {}) {
+fun StockManagementScreen(
+    onBack: () -> Unit,
+    onDataChanged: () -> Unit = {},
+    initialSupplierConnectionId: String? = null,
+    onInitialSupplierLoaded: () -> Unit = {}
+) {
     val context = LocalContext.current
     val database = remember(context) { LedgerDatabaseProvider.get(context) }
     val itemDao = remember(database) { database.stockItemDao() }
@@ -131,6 +136,40 @@ fun StockManagementScreen(onBack: () -> Unit, onDataChanged: () -> Unit = {}) {
             val quantity = orderQuantities[item.id]?.toDoubleOrNull()
             if (quantity != null && quantity > 0.0) item to quantity else null
         }
+
+    suspend fun sendPurchaseOrderToSupplier(supplier: SupplierConnectionRecord) {
+        supplierBusy = true
+        try {
+            val lines = selectedOrderLines()
+            val senderName = withContext(Dispatchers.IO) {
+                LedgerRepository(database).getProfile()?.name.orEmpty()
+            }
+            val orderItems = lines.map { (item, quantity) ->
+                SupplierOrderDraftItem(
+                    name = item.name,
+                    description = item.description,
+                    unit = item.unit,
+                    quantity = quantity
+                )
+            }
+            supplierRepository.sendPurchaseOrder(
+                connectionId = supplier.connectionId,
+                senderName = senderName,
+                note = orderNote,
+                items = orderItems
+            )
+            Toast.makeText(context, "Purchase Order sent to ${supplier.otherName}.", Toast.LENGTH_LONG).show()
+            orderQuantities = emptyMap()
+            orderNote = ""
+            selectedSupplierConnectionId = null
+            showOrderPreview = false
+            showOrderPage = false
+        } catch (error: Exception) {
+            Toast.makeText(context, error.message ?: "Unable to send Purchase Order.", Toast.LENGTH_LONG).show()
+        } finally {
+            supplierBusy = false
+        }
+    }
 
     fun buildPurchaseOrderPdf(
         lines: List<Pair<StockItemEntity, Double>>,
@@ -493,7 +532,30 @@ fun StockManagementScreen(onBack: () -> Unit, onDataChanged: () -> Unit = {}) {
         movementNote = movement.note; movementError = ""; movementDialog = true
     }
 
-    LaunchedEffect(Unit) { reloadItems() }
+    LaunchedEffect(initialSupplierConnectionId) {
+        reloadItems()
+        val supplierId = initialSupplierConnectionId
+        if (!supplierId.isNullOrBlank()) {
+            try {
+                val availableSuppliers = withContext(Dispatchers.IO) {
+                    supplierRepository.fetchMySupplierConnections()
+                        .filter { it.relationship == "buyer" }
+                }
+                supplierConnections = availableSuppliers
+                if (availableSuppliers.any { it.connectionId == supplierId }) {
+                    selectedSupplierConnectionId = supplierId
+                    showOrderPage = true
+                    showOrderPreview = false
+                } else {
+                    Toast.makeText(context, "Selected supplier connection is no longer available.", Toast.LENGTH_LONG).show()
+                }
+            } catch (error: Exception) {
+                Toast.makeText(context, error.message ?: "Unable to load selected supplier.", Toast.LENGTH_LONG).show()
+            } finally {
+                onInitialSupplierLoaded()
+            }
+        }
+    }
     BackHandler(onBack = {
         when {
             showOrderPreview -> showOrderPreview = false
@@ -636,8 +698,16 @@ fun StockManagementScreen(onBack: () -> Unit, onDataChanged: () -> Unit = {}) {
                                 supplierConnections = withContext(Dispatchers.IO) {
                                     supplierRepository.fetchMySupplierConnections().filter { it.relationship == "buyer" }
                                 }
-                                selectedSupplierConnectionId = null
-                                showSupplierPicker = true
+                                val preselected = supplierConnections.firstOrNull {
+                                    it.connectionId == selectedSupplierConnectionId
+                                }
+                                if (preselected != null) {
+                                    selectedSupplierConnectionId = preselected.connectionId
+                                    sendPurchaseOrderToSupplier(preselected)
+                                } else {
+                                    selectedSupplierConnectionId = null
+                                    showSupplierPicker = true
+                                }
                             } catch (error: Exception) {
                                 Toast.makeText(context, error.message ?: "Unable to load suppliers.", Toast.LENGTH_LONG).show()
                             } finally {
@@ -1139,37 +1209,7 @@ fun StockManagementScreen(onBack: () -> Unit, onDataChanged: () -> Unit = {}) {
                                 selectedSupplierConnectionId = supplier.connectionId
                                 showSupplierPicker = false
                                 scope.launch {
-                                    supplierBusy = true
-                                    try {
-                                        val lines = selectedOrderLines()
-                                        val senderName = withContext(Dispatchers.IO) {
-                                            LedgerRepository(database).getProfile()?.name.orEmpty()
-                                        }
-                                        val orderItems = lines.map { (item, quantity) ->
-                                            SupplierOrderDraftItem(
-                                                name = item.name,
-                                                description = item.description,
-                                                unit = item.unit,
-                                                quantity = quantity
-                                            )
-                                        }
-                                        supplierRepository.sendPurchaseOrder(
-                                            connectionId = supplier.connectionId,
-                                            senderName = senderName,
-                                            note = orderNote,
-                                            items = orderItems
-                                        )
-                                        Toast.makeText(context, "Purchase Order sent to ${supplier.otherName}.", Toast.LENGTH_LONG).show()
-                                        orderQuantities = emptyMap()
-                                        orderNote = ""
-                                        selectedSupplierConnectionId = null
-                                        showOrderPreview = false
-                                        showOrderPage = false
-                                    } catch (error: Exception) {
-                                        Toast.makeText(context, error.message ?: "Unable to send Purchase Order.", Toast.LENGTH_LONG).show()
-                                    } finally {
-                                        supplierBusy = false
-                                    }
+                                    sendPurchaseOrderToSupplier(supplier)
                                 }
                             },
                             modifier = Modifier.fillMaxWidth(),

@@ -88,6 +88,18 @@ class SupplierOrderRepository {
             buildJsonObject {}
         ).decodeList<SupplierInviteRecord>()
 
+    suspend fun fetchMyOutgoingSupplierInvites(): List<SupplierInviteRecord> =
+        supabase.postgrest.rpc(
+            "get_my_outgoing_supplier_invites",
+            buildJsonObject {}
+        ).decodeList<SupplierInviteRecord>()
+
+    suspend fun cancelSupplierInvite(inviteId: String): String =
+        supabase.postgrest.rpc(
+            "cancel_my_supplier_invite",
+            buildJsonObject { put("p_invite_id", inviteId) }
+        ).decodeAs<String>()
+
     suspend fun acceptSupplierInvite(inviteId: String): String =
         supabase.postgrest.rpc(
             "accept_my_supplier_invite",
@@ -105,6 +117,21 @@ class SupplierOrderRepository {
             "get_my_supplier_connections",
             buildJsonObject {}
         ).decodeList<SupplierConnectionRecord>()
+
+    suspend fun renameSupplierConnection(connectionId: String, name: String): String =
+        supabase.postgrest.rpc(
+            "rename_my_supplier_connection",
+            buildJsonObject {
+                put("p_connection_id", connectionId)
+                put("p_name", name.trim())
+            }
+        ).decodeAs<String>()
+
+    suspend fun deleteSupplierConnection(connectionId: String): String =
+        supabase.postgrest.rpc(
+            "delete_my_supplier_connection",
+            buildJsonObject { put("p_connection_id", connectionId) }
+        ).decodeAs<String>()
 
     suspend fun sendPurchaseOrder(
         connectionId: String,

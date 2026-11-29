@@ -108,11 +108,7 @@ fun StockManagementScreen(onBack: () -> Unit, onDataChanged: () -> Unit = {}) {
     var supplierConnections by remember { mutableStateOf(emptyList<SupplierConnectionRecord>()) }
     var selectedSupplierConnectionId by rememberSaveable { mutableStateOf<String?>(null) }
     var showSupplierPicker by rememberSaveable { mutableStateOf(false) }
-    var showAddSupplierDialog by rememberSaveable { mutableStateOf(false) }
-    var newSupplierName by rememberSaveable { mutableStateOf("") }
-    var newSupplierEmail by rememberSaveable { mutableStateOf("") }
     var supplierBusy by remember { mutableStateOf(false) }
-    var supplierDialogError by remember { mutableStateOf<String?>(null) }
 
     val createOrderDocument = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/pdf")
@@ -498,24 +494,6 @@ fun StockManagementScreen(onBack: () -> Unit, onDataChanged: () -> Unit = {}) {
     }
 
     LaunchedEffect(Unit) { reloadItems() }
-    LaunchedEffect(showOrderPage) {
-        if (showOrderPage) {
-            runCatching {
-                withContext(Dispatchers.IO) {
-                    supplierRepository.fetchMySupplierConnections().filter {
-                        it.relationship == "buyer"
-                    }
-                }
-            }.onSuccess { supplierConnections = it }
-                .onFailure {
-                    Toast.makeText(
-                        context,
-                        it.message ?: "Unable to load connected suppliers.",
-                        Toast.LENGTH_LONG
-                    ).show()
-                }
-        }
-    }
     BackHandler(onBack = {
         when {
             showOrderPreview -> showOrderPreview = false
@@ -652,51 +630,22 @@ fun StockManagementScreen(onBack: () -> Unit, onDataChanged: () -> Unit = {}) {
                 ) { Text("Share PDF") }
                 Button(
                     onClick = {
-                        val supplier = supplierConnections.firstOrNull {
-                            it.connectionId == selectedSupplierConnectionId
-                        }
-                        if (supplier == null) {
-                            Toast.makeText(context, "Select an accepted supplier first.", Toast.LENGTH_LONG).show()
-                        } else {
-                            scope.launch {
-                                supplierBusy = true
-                                try {
-                                    val senderName = withContext(Dispatchers.IO) {
-                                        LedgerRepository(database).getProfile()?.name.orEmpty()
-                                    }
-                                    val orderItems = lines.map { (item, quantity) ->
-                                        SupplierOrderDraftItem(
-                                            name = item.name,
-                                            description = item.description,
-                                            unit = item.unit,
-                                            quantity = quantity
-                                        )
-                                    }
-                                    supplierRepository.sendPurchaseOrder(
-                                        connectionId = supplier.connectionId,
-                                        senderName = senderName,
-                                        note = orderNote,
-                                        items = orderItems
-                                    )
-                                    Toast.makeText(context, "Purchase Order sent to ${supplier.otherName}.", Toast.LENGTH_LONG).show()
-                                    orderQuantities = emptyMap()
-                                    orderNote = ""
-                                    selectedSupplierConnectionId = null
-                                    showOrderPreview = false
-                                    showOrderPage = false
-                                } catch (error: Exception) {
-                                    Toast.makeText(
-                                        context,
-                                        error.message ?: "Unable to send Purchase Order.",
-                                        Toast.LENGTH_LONG
-                                    ).show()
-                                } finally {
-                                    supplierBusy = false
+                        scope.launch {
+                            supplierBusy = true
+                            try {
+                                supplierConnections = withContext(Dispatchers.IO) {
+                                    supplierRepository.fetchMySupplierConnections().filter { it.relationship == "buyer" }
                                 }
+                                selectedSupplierConnectionId = null
+                                showSupplierPicker = true
+                            } catch (error: Exception) {
+                                Toast.makeText(context, error.message ?: "Unable to load suppliers.", Toast.LENGTH_LONG).show()
+                            } finally {
+                                supplierBusy = false
                             }
                         }
                     },
-                    enabled = selectedSupplierConnectionId != null && !supplierBusy,
+                    enabled = !supplierBusy,
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(15.dp)
                 ) {
@@ -704,7 +653,7 @@ fun StockManagementScreen(onBack: () -> Unit, onDataChanged: () -> Unit = {}) {
                         CircularProgressIndicator(Modifier.size(17.dp), strokeWidth = 2.dp)
                         Spacer(Modifier.width(8.dp))
                     }
-                    Text(if (supplierBusy) "Sending..." else "Send to Supplier", fontWeight = FontWeight.SemiBold)
+                    Text("Send to Supplier", fontWeight = FontWeight.SemiBold)
                 }
                 OutlinedButton(onClick = { showOrderPreview = false },
                     modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(15.dp)) { Text("Back to Order") }
@@ -719,69 +668,6 @@ fun StockManagementScreen(onBack: () -> Unit, onDataChanged: () -> Unit = {}) {
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    item {
-                        val selectedSupplier = supplierConnections.firstOrNull {
-                            it.connectionId == selectedSupplierConnectionId
-                        }
-                        Card(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(17.dp),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-                        ) {
-                            Column(
-                                Modifier.fillMaxWidth().padding(14.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Text("SUPPLIER", style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                                if (selectedSupplier != null) {
-                                    Text(selectedSupplier.otherName, fontWeight = FontWeight.SemiBold)
-                                    Text(selectedSupplier.otherEmail, style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                } else {
-                                    Text(
-                                        if (supplierConnections.isEmpty())
-                                            "No connected supplier. Add a supplier and wait for acceptance."
-                                        else "Select the supplier for this purchase order.",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    OutlinedButton(
-                                        onClick = { showSupplierPicker = true },
-                                        enabled = supplierConnections.isNotEmpty(),
-                                        modifier = Modifier.weight(1f),
-                                        shape = RoundedCornerShape(12.dp)
-                                    ) { Text(if (selectedSupplier == null) "Select Supplier" else "Change Supplier") }
-                                    Button(
-                                        onClick = {
-                                            supplierDialogError = null
-                                            showAddSupplierDialog = true
-                                        },
-                                        modifier = Modifier.weight(1f),
-                                        shape = RoundedCornerShape(12.dp)
-                                    ) { Text("Add Supplier") }
-                                }
-                                TextButton(
-                                    onClick = {
-                                        scope.launch {
-                                            runCatching {
-                                                withContext(Dispatchers.IO) {
-                                                    supplierRepository.fetchMySupplierConnections()
-                                                        .filter { it.relationship == "buyer" }
-                                                }
-                                            }.onSuccess { supplierConnections = it }
-                                                .onFailure {
-                                                    Toast.makeText(context, it.message ?: "Unable to refresh suppliers.", Toast.LENGTH_LONG).show()
-                                                }
-                                        }
-                                    },
-                                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp)
-                                ) { Text("Refresh supplier list") }
-                            }
-                        }
-                    }
                     item {
                         OutlinedTextField(
                             value = orderSearch, onValueChange = { orderSearch = it },
@@ -1236,81 +1122,6 @@ fun StockManagementScreen(onBack: () -> Unit, onDataChanged: () -> Unit = {}) {
             dismissButton = { TextButton(onClick = { movementDeleteTarget = null }) { Text("Cancel") } })
     }
 
-    if (showAddSupplierDialog) {
-        AlertDialog(
-            onDismissRequest = { if (!supplierBusy) showAddSupplierDialog = false },
-            containerColor = Color.White,
-            title = { Text("Add Supplier", color = Color(0xFF171717), fontWeight = FontWeight.Bold) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("A connection request will be sent to the Ledger account registered with this Gmail.",
-                        color = Color(0xFF555555), style = MaterialTheme.typography.bodySmall)
-                    OutlinedTextField(
-                        value = newSupplierName,
-                        onValueChange = { newSupplierName = it; supplierDialogError = null },
-                        modifier = Modifier.fillMaxWidth(),
-                        label = { Text("Supplier Name") },
-                        singleLine = true,
-                        shape = RoundedCornerShape(12.dp)
-                    )
-                    OutlinedTextField(
-                        value = newSupplierEmail,
-                        onValueChange = { newSupplierEmail = it.trim(); supplierDialogError = null },
-                        modifier = Modifier.fillMaxWidth(),
-                        label = { Text("Supplier Gmail") },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
-                        shape = RoundedCornerShape(12.dp)
-                    )
-                    supplierDialogError?.let {
-                        Text(it, color = MaterialTheme.colorScheme.error,
-                            style = MaterialTheme.typography.bodySmall)
-                    }
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        val cleanName = newSupplierName.trim()
-                        val cleanEmail = newSupplierEmail.trim().lowercase()
-                        if (cleanName.isBlank()) {
-                            supplierDialogError = "Enter supplier name."
-                        } else if (!android.util.Patterns.EMAIL_ADDRESS.matcher(cleanEmail).matches() ||
-                            !cleanEmail.endsWith("@gmail.com")
-                        ) {
-                            supplierDialogError = "Enter a valid Gmail address."
-                        } else {
-                            scope.launch {
-                                supplierBusy = true
-                                supplierDialogError = null
-                                try {
-                                    supplierRepository.createSupplierInvite(cleanName, cleanEmail)
-                                    Toast.makeText(context, "Supplier request sent to $cleanEmail.", Toast.LENGTH_LONG).show()
-                                    newSupplierName = ""
-                                    newSupplierEmail = ""
-                                    showAddSupplierDialog = false
-                                } catch (error: Exception) {
-                                    supplierDialogError = error.message ?: "Unable to send supplier request."
-                                } finally {
-                                    supplierBusy = false
-                                }
-                            }
-                        }
-                    },
-                    enabled = !supplierBusy
-                ) {
-                    if (supplierBusy) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-                    else Text("Send Request")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showAddSupplierDialog = false }, enabled = !supplierBusy) {
-                    Text("Cancel")
-                }
-            }
-        )
-    }
-
     if (showSupplierPicker) {
         AlertDialog(
             onDismissRequest = { showSupplierPicker = false },
@@ -1318,11 +1129,48 @@ fun StockManagementScreen(onBack: () -> Unit, onDataChanged: () -> Unit = {}) {
             title = { Text("Select Supplier", color = Color(0xFF171717), fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (supplierConnections.isEmpty()) {
+                        Text("No connected suppliers yet. Add a supplier from Home using the + button and wait for the request to be accepted.",
+                            color = Color(0xFF555555), style = MaterialTheme.typography.bodySmall)
+                    }
                     supplierConnections.forEach { supplier ->
                         OutlinedButton(
                             onClick = {
                                 selectedSupplierConnectionId = supplier.connectionId
                                 showSupplierPicker = false
+                                scope.launch {
+                                    supplierBusy = true
+                                    try {
+                                        val lines = selectedOrderLines()
+                                        val senderName = withContext(Dispatchers.IO) {
+                                            LedgerRepository(database).getProfile()?.name.orEmpty()
+                                        }
+                                        val orderItems = lines.map { (item, quantity) ->
+                                            SupplierOrderDraftItem(
+                                                name = item.name,
+                                                description = item.description,
+                                                unit = item.unit,
+                                                quantity = quantity
+                                            )
+                                        }
+                                        supplierRepository.sendPurchaseOrder(
+                                            connectionId = supplier.connectionId,
+                                            senderName = senderName,
+                                            note = orderNote,
+                                            items = orderItems
+                                        )
+                                        Toast.makeText(context, "Purchase Order sent to ${supplier.otherName}.", Toast.LENGTH_LONG).show()
+                                        orderQuantities = emptyMap()
+                                        orderNote = ""
+                                        selectedSupplierConnectionId = null
+                                        showOrderPreview = false
+                                        showOrderPage = false
+                                    } catch (error: Exception) {
+                                        Toast.makeText(context, error.message ?: "Unable to send Purchase Order.", Toast.LENGTH_LONG).show()
+                                    } finally {
+                                        supplierBusy = false
+                                    }
+                                }
                             },
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(12.dp)

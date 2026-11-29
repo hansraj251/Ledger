@@ -28,7 +28,6 @@ import androidx.compose.material.icons.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.CloudDone
 import androidx.compose.material.icons.outlined.ContentCopy
-import androidx.compose.material.icons.outlined.SportsEsports
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -113,6 +112,7 @@ fun PlayScreen(
     var connectionCheckTrigger by remember { mutableStateOf(0) }
     var authenticatedUserId by remember { mutableStateOf<String?>(null) }
     var displayName by remember { mutableStateOf<String?>(null) }
+    var isPlayerProfileResolved by remember { mutableStateOf(false) }
     var nameInput by rememberSaveable { mutableStateOf("") }
     var nameMessage by rememberSaveable { mutableStateOf<String?>(null) }
     var showNameDialog by remember { mutableStateOf(false) }
@@ -177,6 +177,7 @@ fun PlayScreen(
 
     LaunchedEffect(currentUserId, connectionCheckTrigger) {
         isConnectionChecking = true
+        isPlayerProfileResolved = false
         connectionCheckError = null
         try {
             val restoredUser = withContext(Dispatchers.IO) {
@@ -196,6 +197,7 @@ fun PlayScreen(
 
                 try {
                     displayName = withContext(Dispatchers.IO) { repository.getProfileName() }
+                    isPlayerProfileResolved = true
                     if (displayName.isNullOrBlank()) {
                         nameInput = ""
                         showNameDialog = true
@@ -378,12 +380,13 @@ fun PlayScreen(
         }
     }
 
-    BackHandler(enabled = page != "home") {
+    BackHandler(enabled = page != "home" && page != "sudoku") {
         when (page) {
             "random_wait", "invite_wait" -> cancelCurrentWait()
             "join" -> page = "lobby"
             "game" -> page = "lobby"
             "leaderboard" -> page = "lobby"
+            "sudoku" -> page = "home"
             "lobby" -> page = "modes"
             "modes" -> returnHome()
             else -> returnHome()
@@ -393,11 +396,13 @@ fun PlayScreen(
     Scaffold(
         containerColor = PlayBackground,
         topBar = {
-            TopAppBar(
+            if (page != "sudoku" && page != "block_puzzle") TopAppBar(
                 title = {
                     Text(
                         when (page) {
                             "game" -> "Tic Tac Toe ${game?.boardSize ?: selectedBoardSize}×${game?.boardSize ?: selectedBoardSize}"
+                            "sudoku" -> "Sudoku"
+                            "block_puzzle" -> "Block Puzzle"
                             "join" -> "Join a Room"
                             "random_wait" -> "Finding Opponent"
                             "invite_wait" -> "Invite Friend"
@@ -417,6 +422,7 @@ fun PlayScreen(
                             "random_wait", "invite_wait" -> cancelCurrentWait()
                             "join" -> page = "lobby"
                             "game", "leaderboard" -> page = "lobby"
+                            "sudoku", "block_puzzle" -> page = "home"
                             "lobby" -> page = "modes"
                             "modes" -> returnHome()
                             else -> onBack()
@@ -426,6 +432,7 @@ fun PlayScreen(
                     }
                 },
                 actions = {
+                    if (page != "sudoku") {
                     val statusText = when {
                         isConnectionChecking -> "Checking"
                         isOnlineConnected == true -> "Online"
@@ -458,6 +465,7 @@ fun PlayScreen(
                             }
                         }
                     }
+                    }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = PlayBackground)
             )
@@ -467,23 +475,72 @@ fun PlayScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
-                .padding(horizontal = 20.dp, vertical = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+                .padding(horizontal = if (page == "block_puzzle") 16.dp else 20.dp, vertical = if (page == "sudoku" || page == "block_puzzle") 7.dp else 16.dp),
+            verticalArrangement = Arrangement.spacedBy(if (page == "sudoku" || page == "block_puzzle") 6.dp else 14.dp)
         ) {
             when (page) {
                 "home" -> {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Surface(shape = RoundedCornerShape(16.dp), color = Color(0xFFEAF2FF)) {
+                    Card(
+                        modifier = Modifier.fillMaxWidth().clickable {
+                            nameInput = displayName.orEmpty()
+                            nameMessage = null
+                            showNameDialog = true
+                        },
+                        colors = CardDefaults.cardColors(containerColor = Color.White),
+                        border = BorderStroke(1.dp, Color(0xFFDCE7F5)),
+                        shape = RoundedCornerShape(20.dp),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+                    ) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = Color(0xFFEAF2FF)
+                            ) {
+                                Box(
+                                    modifier = Modifier.size(52.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        displayName?.firstOrNull()?.uppercaseChar()?.toString() ?: "P",
+                                        color = PlayBlue,
+                                        fontSize = 23.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                Text(
+                                    "PLAYER PROFILE",
+                                    color = PlayBlue,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 1.sp
+                                )
+                                Text(
+                                    displayName?.takeIf { it.isNotBlank() } ?: "Set your player name",
+                                    color = PlayInk,
+                                    fontSize = 17.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    if (displayName.isNullOrBlank()) "Create your gaming identity" else "Your gaming identity · Tap to edit",
+                                    color = PlayMuted,
+                                    fontSize = 12.sp
+                                )
+                            }
                             Icon(
-                                Icons.Outlined.SportsEsports,
-                                contentDescription = null,
-                                modifier = Modifier.padding(14.dp).size(30.dp),
-                                tint = PlayBlue
+                                imageVector = Icons.Outlined.ChevronRight,
+                                contentDescription = "Edit player profile",
+                                tint = PlayBlue,
+                                modifier = Modifier.size(22.dp)
                             )
-                        }
-                        Column {
-                            Text("Play", color = PlayInk, fontSize = 21.sp, fontWeight = FontWeight.Bold)
-                            Text("Online games on Ledger", color = PlayMuted, fontSize = 13.sp)
                         }
                     }
                     Card(
@@ -505,6 +562,50 @@ fun PlayScreen(
                                 Text("Tic Tac Toe", color = PlayInk, fontSize = 19.sp, fontWeight = FontWeight.Bold)
                                 Text("Online multiplayer • 3×3 and 4×4", color = PlayMuted, fontSize = 12.sp)
                                 Text("Open Game  →", color = PlayBlue, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
+                    Card(
+                        modifier = Modifier.fillMaxWidth().clickable { page = "sudoku" },
+                        colors = CardDefaults.cardColors(containerColor = Color.White),
+                        border = BorderStroke(1.dp, Color(0xFFE7EAF0)),
+                        shape = RoundedCornerShape(20.dp)
+                    ) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(18.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(16.dp)
+                        ) {
+                            Surface(shape = RoundedCornerShape(16.dp), color = Color(0xFFEAF8F1)) {
+                                Text("9", Modifier.padding(horizontal = 17.dp, vertical = 12.dp),
+                                    color = Color(0xFF16845B), fontSize = 27.sp, fontWeight = FontWeight.ExtraBold)
+                            }
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text("Sudoku", color = PlayInk, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                                Text("Number logic • Easy to Expert • Offline", color = PlayMuted, fontSize = 12.sp)
+                                Text("Play Puzzle  →", color = PlayBlue, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
+                    Card(
+                        modifier = Modifier.fillMaxWidth().clickable { page = "block_puzzle" },
+                        colors = CardDefaults.cardColors(containerColor = Color.White),
+                        border = BorderStroke(1.dp, Color(0xFFE7EAF0)),
+                        shape = RoundedCornerShape(20.dp)
+                    ) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(18.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(16.dp)
+                        ) {
+                            Surface(shape = RoundedCornerShape(16.dp), color = Color(0xFFFFF3E4)) {
+                                Text("▦", Modifier.padding(horizontal = 13.dp, vertical = 12.dp),
+                                    color = Color(0xFFD88724), fontSize = 27.sp, fontWeight = FontWeight.ExtraBold)
+                            }
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text("Block Puzzle", color = PlayInk, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                                Text("Classic block game", color = PlayMuted, fontSize = 12.sp)
+                                Text("Play Game  →", color = PlayBlue, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                             }
                         }
                     }
@@ -552,39 +653,6 @@ fun PlayScreen(
                         else "Three consecutive symbols win • Winner: 2 points • Loser/Draw: 0 points",
                         color = PlayMuted, fontSize = 13.sp
                     )
-                    Card(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable {
-                                nameInput = displayName.orEmpty()
-                                nameMessage = null
-                                showNameDialog = true
-                            },
-                        colors = CardDefaults.cardColors(containerColor = Color(0xFFF7F9FC)),
-                        shape = RoundedCornerShape(16.dp)
-                    ) {
-                        Row(
-                            Modifier.fillMaxWidth().padding(16.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                Text("Player name", color = PlayMuted, fontSize = 12.sp)
-                                Text(displayName ?: "Not set", color = PlayInk, fontWeight = FontWeight.SemiBold)
-                                Text(
-                                    "Tap to edit",
-                                    color = PlayBlue,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Medium
-                                )
-                            }
-                            Icon(
-                                imageVector = Icons.Outlined.ChevronRight,
-                                contentDescription = null,
-                                tint = PlayBlue,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
-                    }
                     Button(
                         onClick = {
                             scope.launch {
@@ -750,12 +818,30 @@ fun PlayScreen(
                         )
                     }
                 }
+
+                "sudoku" -> {
+                    SudokuGameScreen(onBack = { page = "home" })
+                }
+
+                "block_puzzle" -> {
+                    BlockPuzzleGameScreen(
+                        onBack = { page = "home" },
+                        currentDisplayName = displayName,
+                        isPlayerProfileResolved = isPlayerProfileResolved,
+                        onRequestPlayerName = {
+                            if (isPlayerProfileResolved && displayName.isNullOrBlank()) {
+                                nameInput = ""
+                                showNameDialog = true
+                            }
+                        }
+                    )
+                }
             }
 
             if (busy && page != "random_wait") {
                 CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally))
             }
-            if (isOnlineConnected == false && !isConnectionChecking) {
+            if (page != "sudoku" && page != "block_puzzle" && isOnlineConnected == false && !isConnectionChecking) {
                 Text(connectionCheckError ?: "Connect your Ledger Online account to play.",
                     color = MaterialTheme.colorScheme.error, fontSize = 13.sp)
             }

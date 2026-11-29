@@ -10,11 +10,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Inventory2
+import androidx.compose.material.icons.outlined.ReceiptLong
 import androidx.compose.material.icons.outlined.PointOfSale
 import androidx.compose.material.icons.outlined.ShoppingCart
 import androidx.compose.material3.Card
@@ -68,6 +71,7 @@ fun SalesDashboardScreen(
     var showSalesEntries by rememberSaveable { mutableStateOf(false) }
     var showPurchaseEntries by rememberSaveable { mutableStateOf(false) }
     var showStockManagement by rememberSaveable { mutableStateOf(false) }
+    var showOrdersScreen by rememberSaveable { mutableStateOf(false) }
     val context = androidx.compose.ui.platform.LocalContext.current
     val database = remember(context) { LedgerDatabaseProvider.get(context) }
     var salesEntries by remember { mutableStateOf(emptyList<SalesEntryEntity>()) }
@@ -115,6 +119,8 @@ fun SalesDashboardScreen(
         PurchaseEntryScreen(onBack = { showPurchaseEntries = false }, onDataChanged = onDataChanged)
     } else if (showStockManagement) {
         StockManagementScreen(onBack = { showStockManagement = false }, onDataChanged = onDataChanged)
+    } else if (showOrdersScreen) {
+        OrdersScreen(onBack = { showOrdersScreen = false })
     } else {
         BackHandler(onBack = onBack)
         Scaffold(
@@ -137,7 +143,7 @@ fun SalesDashboardScreen(
             }
         ) { innerPadding ->
             Column(
-                modifier = Modifier.fillMaxSize().padding(innerPadding).padding(horizontal = 18.dp, vertical = 16.dp),
+                modifier = Modifier.fillMaxSize().padding(innerPadding).verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 Card(
@@ -269,6 +275,32 @@ fun SalesDashboardScreen(
                                 Text(lowStockCount.toString(), fontWeight = FontWeight.SemiBold,
                                     color = if (lowStockCount > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
                             }
+                        }
+                    }
+                }
+                Card(
+                    modifier = Modifier.fillMaxWidth().clickable { showOrdersScreen = true },
+                    shape = RoundedCornerShape(18.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(18.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        Icon(
+                            Icons.Outlined.ReceiptLong,
+                            contentDescription = null,
+                            modifier = Modifier.size(30.dp),
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text("Orders", style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold)
+                            Text("Track sent and received purchase orders and their status",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }

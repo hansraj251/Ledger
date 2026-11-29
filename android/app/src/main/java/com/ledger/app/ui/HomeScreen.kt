@@ -9,6 +9,8 @@ import com.ledger.app.cloudgroup.CloudGroupBalanceCalculator
 import com.ledger.app.cloudgroup.CloudSupabaseRemoteDataSource
 import com.ledger.app.attendance.AttendanceOwnerRepository
 import com.ledger.app.attendance.AttendanceInviteRecord
+import com.ledger.app.supplier.SupplierOrderRepository
+import com.ledger.app.supplier.SupplierInviteRecord
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -146,7 +148,8 @@ fun HomeScreen(
     onAttendanceInviteReject: (String) -> Unit = {},
 
 onSalesClick: () -> Unit = {},
-    onPlayClick: () -> Unit = {}) {
+    onPlayClick: () -> Unit = {},
+    onSupplyClick: () -> Unit = {}) {
     var profileName by rememberSaveable {
         mutableStateOf("")
     }
@@ -197,6 +200,10 @@ onSalesClick: () -> Unit = {},
     var cloudUser by remember {
         mutableStateOf<CloudAuthenticatedUser?>(null)
     }
+    val supplierOrderRepository = remember { SupplierOrderRepository() }
+    var pendingSupplierInvites by remember { mutableStateOf(emptyList<SupplierInviteRecord>()) }
+    var supplierConnectionCount by remember { mutableStateOf(0) }
+    var supplierInviteBusyId by remember { mutableStateOf<String?>(null) }
     var onlineGroups by remember {
         mutableStateOf(cachedOnlineGroups.orEmpty())
     }
@@ -379,9 +386,27 @@ onSalesClick: () -> Unit = {},
                     }
 
                     cloudUser = restoredUser
-                    // Attendance must wait until the persisted Ledger Online
-                    // account has been restored from Supabase storage.
+                    // Attendance and Supplier features use the same authenticated
+                    // Ledger Online account; load their account-scoped home data only
+                    // after the session has been restored.
                     onOnlineAccountSessionReady(restoredUser?.userId)
+                    if (restoredUser == null) {
+                        pendingSupplierInvites = emptyList()
+                        supplierConnectionCount = 0
+                    } else {
+                        try {
+                            pendingSupplierInvites = withContext(Dispatchers.IO) {
+                                supplierOrderRepository.fetchMySupplierInvites()
+                            }
+                            supplierConnectionCount = withContext(Dispatchers.IO) {
+                                supplierOrderRepository.fetchMySupplierConnections().size
+                            }
+                        } catch (supplierError: CancellationException) {
+                            throw supplierError
+                        } catch (_: Exception) {
+                            // A supplier feature/network issue must not block Home or Online Groups.
+                        }
+                    }
 
                     val latestGroups = if (restoredUser != null) {
                         withContext(Dispatchers.IO) {
@@ -2236,6 +2261,160 @@ item {
                                     Text("Accept Invitation")
                                 }
                             }
+                        }
+                    }
+                }
+            }
+
+            if (pendingSupplierInvites.isNotEmpty()) {
+                items(
+                    items = pendingSupplierInvites,
+                    key = { "supplier-invite-${it.inviteId}" }
+                ) { invite ->
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(18.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+                    ) {
+                        Column(
+                            Modifier.fillMaxWidth().padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = MaterialTheme.colorScheme.primaryContainer
+                                ) {
+                                    Icon(
+                                        Icons.Outlined.Storage,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        modifier = Modifier.padding(12.dp)
+                                    )
+                                }
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    Text("Supplier Connection Request", fontWeight = FontWeight.Bold,
+                                        style = MaterialTheme.typography.titleMedium)
+                                    Text("From ${invite.buyerName}", style = MaterialTheme.typography.bodyMedium)
+                                    Text(invite.buyerEmail, style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                            Text(
+                                "${invite.buyerName} wants to connect with you as a supplier. Accept to enable Purchase Orders in Supply.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                OutlinedButton(
+                                    onClick = {
+                                        scope.launch {
+                                            supplierInviteBusyId = invite.inviteId
+                                            try {
+                                                withContext(Dispatchers.IO) {
+                                                    supplierOrderRepository.rejectSupplierInvite(invite.inviteId)
+                                                }
+                                                pendingSupplierInvites = withContext(Dispatchers.IO) {
+                                                    supplierOrderRepository.fetchMySupplierInvites()
+                                                }
+                                            } catch (error: Exception) {
+                                                android.widget.Toast.makeText(
+                                                    context,
+                                                    error.message ?: "Unable to reject supplier request.",
+                                                    android.widget.Toast.LENGTH_LONG
+                                                ).show()
+                                            } finally {
+                                                supplierInviteBusyId = null
+                                            }
+                                        }
+                                    },
+                                    enabled = supplierInviteBusyId == null,
+                                    modifier = Modifier.weight(1f),
+                                    shape = RoundedCornerShape(12.dp)
+                                ) { Text("Reject") }
+                                Button(
+                                    onClick = {
+                                        scope.launch {
+                                            supplierInviteBusyId = invite.inviteId
+                                            try {
+                                                withContext(Dispatchers.IO) {
+                                                    supplierOrderRepository.acceptSupplierInvite(invite.inviteId)
+                                                }
+                                                pendingSupplierInvites = withContext(Dispatchers.IO) {
+                                                    supplierOrderRepository.fetchMySupplierInvites()
+                                                }
+                                                supplierConnectionCount = withContext(Dispatchers.IO) {
+                                                    supplierOrderRepository.fetchMySupplierConnections().size
+                                                }
+                                                android.widget.Toast.makeText(
+                                                    context,
+                                                    "Supplier connection accepted.",
+                                                    android.widget.Toast.LENGTH_SHORT
+                                                ).show()
+                                            } catch (error: Exception) {
+                                                android.widget.Toast.makeText(
+                                                    context,
+                                                    error.message ?: "Unable to accept supplier request.",
+                                                    android.widget.Toast.LENGTH_LONG
+                                                ).show()
+                                            } finally {
+                                                supplierInviteBusyId = null
+                                            }
+                                        }
+                                    },
+                                    enabled = supplierInviteBusyId == null,
+                                    modifier = Modifier.weight(1f),
+                                    shape = RoundedCornerShape(12.dp)
+                                ) {
+                                    if (supplierInviteBusyId == invite.inviteId) {
+                                        CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                                        Spacer(Modifier.size(7.dp))
+                                    }
+                                    Text("Accept")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (supplierConnectionCount > 0) {
+                item(key = "supply-home-entry") {
+                    Card(
+                        modifier = Modifier.fillMaxWidth().clickable(onClick = onSupplyClick),
+                        shape = RoundedCornerShape(20.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+                    ) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(17.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(15.dp),
+                                color = MaterialTheme.colorScheme.primaryContainer
+                            ) {
+                                Icon(
+                                    Icons.Outlined.Storage,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.padding(13.dp)
+                                )
+                            }
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Text("Supply", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                Text(
+                                    "$supplierConnectionCount connected supplier/buyer account(s) · View Purchase Orders",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Text("Open", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }

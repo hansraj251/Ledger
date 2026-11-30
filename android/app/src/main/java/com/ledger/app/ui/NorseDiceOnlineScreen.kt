@@ -977,8 +977,8 @@ private fun NorseDiceHowToPlayDialog(onDismiss: () -> Unit) {
                     "Ability costs are paid from your available Favor. Choose an ability you can afford."
                 ))
                 HowToPlaySection("06 · TIMERS & ROUND FLOW", listOf(
-                    "You have 60 seconds to lock and submit your dice and selected ability. When time expires, the current selection is submitted automatically; if no ability was selected, No Favor is used.",
-                    "After the result, you have 45 seconds to continue. If you do not continue in time, you are marked ready automatically.",
+                    "You have 30 seconds to lock and submit your dice and selected ability. When time expires, the current selection is submitted automatically; if no ability was selected, No Favor is used.",
+                    "After the result, you have 20 seconds to continue. If you do not continue in time, you are marked ready automatically.",
                     "The next round begins when both players are ready or the continue timer expires."
                 ))
                 HowToPlaySection("07 · READ THE RESULT", listOf(

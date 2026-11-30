@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -43,6 +44,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import com.ledger.app.play.norsedice.NorseDiceAbility
 import com.ledger.app.play.norsedice.NorseDiceOnlineMatch
 import com.ledger.app.play.norsedice.NorseDiceOnlineRepository
@@ -83,6 +85,7 @@ fun NorseDiceOnlineScreen(
     var existingMatch by remember { mutableStateOf<NorseDiceOnlineMatch?>(null) }
     var checkingExistingMatch by remember { mutableStateOf(true) }
     var showForfeitConfirmation by remember { mutableStateOf(false) }
+    var showHowToPlay by remember { mutableStateOf(false) }
     var timerNowMillis by remember { mutableStateOf(System.currentTimeMillis()) }
 
     // Recover an unfinished room/match when the player reopens Online Arena.
@@ -143,16 +146,27 @@ fun NorseDiceOnlineScreen(
     }
 
     // Render both countdowns from the server's absolute deadlines.
-    LaunchedEffect(match?.id, match?.currentRound, match?.roundDeadlineAt, match?.continueDeadlineAt) {
-        while (match != null) {
+    LaunchedEffect(match?.id, match?.currentRound, match?.roundDeadlineAt, match?.continueDeadlineAt, existingMatch?.id, existingMatch?.roundDeadlineAt, existingMatch?.continueDeadlineAt) {
+        while (match != null || existingMatch?.status == "active") {
             timerNowMillis = System.currentTimeMillis()
             delay(1_000)
         }
     }
 
     val current = match
-    val roundSecondsLeft = current?.roundDeadlineAt?.let { it.secondsRemaining(timerNowMillis) }
     val continueSecondsLeft = current?.continueDeadlineAt?.let { it.secondsRemaining(timerNowMillis) }
+    val headerMatch = current ?: existingMatch
+    val headerResolution = current?.lastResolution
+    val headerResolvedRound = headerResolution?.get("round_number")?.jsonPrimitive?.contentOrNull?.toIntOrNull()
+    val headerResolutionOutcome = headerResolution?.get("outcome")?.jsonPrimitive?.contentOrNull
+    val headerIsContinuePhase = current?.let {
+        it.status == "active" && headerResolvedRound == it.currentRound && headerResolutionOutcome == "ongoing"
+    } == true
+    val headerSecondsLeft = when {
+        headerMatch?.status != "active" -> null
+        headerIsContinuePhase -> continueSecondsLeft
+        else -> headerMatch.roundDeadlineAt?.let { it.secondsRemaining(timerNowMillis) }
+    }
     Column(
         Modifier.fillMaxSize()
             .background(OnlineBg)
@@ -168,13 +182,19 @@ fun NorseDiceOnlineScreen(
             Column {
                 Text("NORSE DICE ONLINE", color = OnlineGold, fontSize = 11.sp,
                     fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
-                Text("Online Arena", color = OnlineText, fontSize = 23.sp, fontWeight = FontWeight.ExtraBold)
+                if (headerSecondsLeft != null) {
+                    Text(
+                        "%02d:%02d".format(headerSecondsLeft.coerceAtLeast(0) / 60, headerSecondsLeft.coerceAtLeast(0) % 60),
+                        color = if (headerSecondsLeft <= 10) OnlineRed else OnlineText,
+                        fontSize = 23.sp,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                }
             }
             Row(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                val headerMatch = current ?: existingMatch
                 if (headerMatch?.status == "active") {
                     Surface(color = OnlinePanelAlt, shape = RoundedCornerShape(10.dp)) {
                         Text("ROUND ${headerMatch.currentRound}", color = OnlineGold, fontSize = 10.sp,
@@ -187,6 +207,22 @@ fun NorseDiceOnlineScreen(
                         border = BorderStroke(1.dp, OnlineRed)
                     ) {
                         Text("EXIT", color = OnlineRed, fontWeight = FontWeight.Bold)
+                    }
+                } else if (current == null) {
+                    Surface(
+                        modifier = Modifier.clickable { showHowToPlay = true },
+                        color = OnlinePanelAlt,
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, OnlineGold)
+                    ) {
+                        Text(
+                            "HOW TO PLAY",
+                            color = OnlineGold,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            letterSpacing = 0.6.sp,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                        )
                     }
                 }
             }
@@ -377,7 +413,6 @@ fun NorseDiceOnlineScreen(
                         myContinue = current.myContinue,
                         opponentContinue = current.opponentContinue,
                         busy = busy,
-                        secondsUntilAutoContinue = continueSecondsLeft,
                         matchFinished = false,
                         winnerIsMe = false,
                         onContinue = { runAction { repository.continueRound(current.id) } },
@@ -391,11 +426,6 @@ fun NorseDiceOnlineScreen(
                         border = BorderStroke(1.dp, Color(0xFF344652))
                     ) {
                         Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            NorseTimerLine(
-                                label = if (current.myFinalized) "AUTO-SUBMIT DEADLINE" else "TIME LEFT TO LOCK & SUBMIT",
-                                secondsLeft = roundSecondsLeft,
-                                detail = if (current.myFinalized) "Waiting for your rival" else "Unsubmitted dice will be locked automatically"
-                            )
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                 Text("YOUR DICE", color = OnlineText, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                                 Text("${current.myRerollsUsed}/2 REROLLS", color = OnlineGold, fontSize = 11.sp, fontWeight = FontWeight.Bold)
@@ -528,6 +558,10 @@ fun NorseDiceOnlineScreen(
             letterSpacing = 1.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp))
     }
 
+    if (showHowToPlay) {
+        NorseDiceHowToPlayDialog(onDismiss = { showHowToPlay = false })
+    }
+
     if (showForfeitConfirmation) {
         AlertDialog(
             onDismissRequest = { if (!busy) showForfeitConfirmation = false },
@@ -577,34 +611,6 @@ fun NorseDiceOnlineScreen(
     }
 }
 
-@Composable
-private fun NorseTimerLine(label: String, secondsLeft: Int?, detail: String) {
-    val seconds = (secondsLeft ?: 0).coerceAtLeast(0)
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        color = Color(0xFF172630),
-        shape = RoundedCornerShape(12.dp),
-        border = BorderStroke(1.dp, OnlineGold.copy(alpha = 0.55f))
-    ) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.weight(1f)) {
-                Text(label, color = OnlineGold, fontSize = 9.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.sp)
-                Text(detail, color = OnlineMuted, fontSize = 10.sp)
-            }
-            Text(
-                "%02d:%02d".format(seconds / 60, seconds % 60),
-                color = if (seconds <= 10) OnlineRed else OnlineText,
-                fontSize = 21.sp,
-                fontWeight = FontWeight.ExtraBold
-            )
-        }
-    }
-}
-
 private fun String.secondsRemaining(nowMillis: Long): Int {
     val deadlineMillis = runCatching { OffsetDateTime.parse(this).toInstant().toEpochMilli() }.getOrNull()
         ?: return 0
@@ -618,7 +624,6 @@ private fun RoundResultCard(
     myContinue: Boolean,
     opponentContinue: Boolean,
     busy: Boolean,
-    secondsUntilAutoContinue: Int? = null,
     matchFinished: Boolean,
     winnerIsMe: Boolean,
     onContinue: () -> Unit,
@@ -667,11 +672,6 @@ private fun RoundResultCard(
                     colors = ButtonDefaults.buttonColors(containerColor = OnlineGold, contentColor = Color(0xFF1A2025))
                 ) { Text("BACK TO ONLINE ARENA") }
             } else {
-                NorseTimerLine(
-                    label = "AUTO-CONTINUE IN",
-                    secondsLeft = secondsUntilAutoContinue,
-                    detail = if (myContinue) "You are ready · waiting for the rival or timeout" else "Next round starts automatically"
-                )
                 when {
                     myContinue -> Text(
                         if (opponentContinue) "Both players are ready. Starting the next round…"
@@ -717,7 +717,7 @@ private fun RoundResultDetails(
 
     Column(
         Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(5.dp)
     ) {
         Text("YOUR DICE", color = OnlineGold, fontSize = 11.sp, fontWeight = FontWeight.Bold)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -774,7 +774,7 @@ private fun OnlineRevealedDiceTile(symbol: NorseDiceSymbol, modifier: Modifier =
 @Composable
 private fun ResultStatCell(label: String, value: String, modifier: Modifier = Modifier) {
     Row(
-        modifier = modifier.padding(vertical = 3.dp),
+        modifier = modifier.padding(vertical = 1.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -791,7 +791,7 @@ private fun ResultStatCell(label: String, value: String, modifier: Modifier = Mo
 
 @Composable
 private fun ResultDetailLine(label: String, value: String) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 1.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
         Text(label, color = OnlineMuted, fontSize = 10.sp)
         Text(value, color = OnlineText, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
     }
@@ -827,10 +827,16 @@ private fun MatchStatusCards(match: NorseDiceOnlineMatch) {
 private fun OnlineStatusCard(title: String, health: Int, favor: Int, modifier: Modifier) {
     Card(modifier, colors = CardDefaults.cardColors(containerColor = OnlinePanel),
         shape = RoundedCornerShape(14.dp), border = BorderStroke(1.dp, Color(0xFF344652))) {
-        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(title, color = OnlineGold, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 11.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(title, color = OnlineGold, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                Text("◆ $favor Favor", color = OnlineGold, fontSize = 11.sp)
+            }
+            Spacer(Modifier.weight(1f))
             Text("$health HP", color = OnlineText, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
-            Text("◆ $favor Favor", color = OnlineGold, fontSize = 11.sp)
         }
     }
 }
@@ -872,12 +878,18 @@ private fun OnlineAbilityChoice(
         shape = RoundedCornerShape(10.dp),
         border = BorderStroke(if (selected) 2.dp else 1.dp, if (selected) OnlineGold else Color(0xFF40515C))
     ) {
-        Row(Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(title, color = OnlineText, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                Text(detail, color = OnlineMuted, fontSize = 10.sp)
+        Row(Modifier.fillMaxWidth().padding(horizontal = 9.dp, vertical = 7.dp), verticalAlignment = Alignment.Top) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(title, color = OnlineText, fontSize = 12.sp, lineHeight = 13.sp, fontWeight = FontWeight.Bold)
+                    Text(if (cost == 0) "FREE" else "$cost ◆", color = OnlineGold, fontSize = 11.sp, lineHeight = 12.sp, fontWeight = FontWeight.Bold)
+                }
+                Text(detail, color = OnlineMuted, fontSize = 10.sp, lineHeight = 11.sp)
             }
-            Text(if (cost == 0) "FREE" else "$cost ◆", color = OnlineGold, fontSize = 11.sp, fontWeight = FontWeight.Bold)
         }
     }
 }
@@ -889,4 +901,138 @@ private fun NorseDiceSymbol.onlineGlyph(): String = when (this) {
     NorseDiceSymbol.WARD -> "◈"
     NorseDiceSymbol.RAIDER -> "🪙"
     NorseDiceSymbol.RUNE -> "ᚱ"
+}
+
+
+@Composable
+private fun NorseDiceHowToPlayDialog(onDismiss: () -> Unit) {
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            modifier = Modifier.fillMaxWidth().heightIn(max = 680.dp),
+            color = Color(0xFF121D25),
+            shape = RoundedCornerShape(24.dp),
+            border = BorderStroke(1.dp, OnlineGold),
+            shadowElevation = 24.dp
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(15.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text("NORSE DICE", color = OnlineGold, fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
+                        Text("HOW TO PLAY", color = OnlineText, fontSize = 21.sp,
+                            fontWeight = FontWeight.ExtraBold)
+                    }
+                    TextButton(onClick = onDismiss) {
+                        Text("CLOSE", color = OnlineGold, fontWeight = FontWeight.Bold)
+                    }
+                }
+                Text(
+                    "Build your dice selection, manage Favor and Health, then outplay your rival round by round.",
+                    color = OnlineMuted, fontSize = 12.sp, lineHeight = 17.sp
+                )
+
+                HowToPlaySection("01 · START A MATCH", listOf(
+                    "Random Match finds another available player and starts when matched.",
+                    "Create a Private Room to get a six-character code, or join a friend's room with their code."
+                ))
+                HowToPlaySection("02 · YOUR DICE", listOf(
+                    "Each player rolls 5 dice. The six faces are Blade, Arrow, Guard, Ward, Raider and Rune.",
+                    "Select the dice you want to keep. Unselected, unlocked dice are rerolled.",
+                    "You can reroll up to 2 times in a round. Selected dice stay; locked dice cannot be rerolled."
+                ))
+                HowToPlaySection("03 · WHAT THE DICE DO", listOf(
+                    "Blade: attack. Guard: blocks incoming Blade attacks.",
+                    "Arrow: attack. Ward: blocks incoming Arrow attacks.",
+                    "Rune: earns Favor. Raider: steals Favor from the rival.",
+                    "The round result shows your attacks, defence, blocked attacks, damage, healing and Favor changes."
+                ))
+                HowToPlaySection("04 · GOD FAVOR ABILITIES", listOf(
+                    "No Favor · FREE — use no ability and keep your Favor tokens.",
+                    "Stonewall · 3 Favor — block 2 additional Blade attacks.",
+                    "Storm Volley · 4 Favor — launch 2 additional Arrow attacks.",
+                    "Raven's Bargain · 3 Favor — steal up to 2 Favor from your rival.",
+                    "Hearth Renewal · 4 Favor — restore up to 2 Health."
+                ))
+                HowToPlaySection("05 · HEALTH & FAVOR", listOf(
+                    "Each player starts with 18 HP. Maximum Health is 18.",
+                    "You start with 0 Favor. Favor is capped at 8.",
+                    "Ability costs are paid from your available Favor. Choose an ability you can afford."
+                ))
+                HowToPlaySection("06 · TIMERS & ROUND FLOW", listOf(
+                    "You have 60 seconds to lock and submit your dice and selected ability. When time expires, the current selection is submitted automatically; if no ability was selected, No Favor is used.",
+                    "After the result, you have 45 seconds to continue. If you do not continue in time, you are marked ready automatically.",
+                    "The next round begins when both players are ready or the continue timer expires."
+                ))
+                HowToPlaySection("07 · READ THE RESULT", listOf(
+                    "Your dice and your rival's dice are revealed after the round.",
+                    "Check Attack, Defence and Blocked counts, then review damage received, healing applied and Favor gained or spent.",
+                    "At the end of the match, the result is shown as Victory, Defeat or Draw."
+                ))
+                Surface(
+                    color = Color(0xFF202F39),
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, Color(0xFF3A4B55))
+                ) {
+                    Text(
+                        "TIP  ·  Use Guard against Blade pressure, Ward against Arrow pressure, and save Favor for the ability that best fits the round.",
+                        modifier = Modifier.padding(12.dp), color = OnlineGold,
+                        fontSize = 11.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold
+                    )
+                }
+                Button(
+                    onClick = onDismiss,
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = OnlineGold,
+                        contentColor = Color(0xFF1A2025)
+                    ),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Text("GOT IT", fontWeight = FontWeight.ExtraBold)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HowToPlaySection(title: String, items: List<String>) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(7.dp)
+    ) {
+        Text(title, color = OnlineGold, fontSize = 12.sp,
+            fontWeight = FontWeight.ExtraBold, letterSpacing = 0.5.sp)
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            color = Color(0xFF1B2934),
+            shape = RoundedCornerShape(13.dp),
+            border = BorderStroke(1.dp, Color(0xFF30424D))
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(7.dp)
+            ) {
+                items.forEach { item ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        Text("•", color = OnlineGold, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        Text(item, color = OnlineMuted, fontSize = 11.sp, lineHeight = 16.sp)
+                    }
+                }
+            }
+        }
+    }
 }

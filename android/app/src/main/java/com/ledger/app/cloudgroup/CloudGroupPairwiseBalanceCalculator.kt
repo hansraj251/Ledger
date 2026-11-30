@@ -24,10 +24,9 @@ object CloudGroupPairwiseBalanceCalculator {
         settlements: List<CloudGroupSettlementTransaction> = emptyList()
     ): CloudGroupPairwiseBalanceResult {
 
-        val joinedIds = members
-            .filter { it.status == "joined" }
-            .map { it.id }
-            .toSet()
+        // Historical expenses and settlements may reference archived members.
+        // New expense/settlement creation is still restricted to joined members.
+        val joinedIds = members.map { it.id }.toSet()
 
         val debts = mutableMapOf<Pair<String, String>, Long>()
         val unallocated = mutableSetOf<String>()

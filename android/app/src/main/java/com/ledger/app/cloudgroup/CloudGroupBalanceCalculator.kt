@@ -22,10 +22,9 @@ object CloudGroupBalanceCalculator {
         settlements: List<CloudGroupSettlement>
     ): Map<String, CloudGroupMemberBalance> {
 
-        val memberIds = members
-            .filter { it.status == "joined" }
-            .map { it.id }
-            .toSet()
+        // Include archived/removed member rows for historical records.
+        // New expense selection remains restricted to joined members elsewhere.
+        val memberIds = members.map { it.id }.toSet()
 
         val shares = memberIds.associateWith { 0L }.toMutableMap()
         val paid = memberIds.associateWith { 0L }.toMutableMap()

@@ -12,6 +12,7 @@ class GoogleDriveSyncCoordinator(
     private val authorization: GoogleDriveAuthorization,
     private val backup: GoogleDriveBackup,
     private val database: SupportSQLiteDatabase,
+    private val supabaseBackup: SupabaseLedgerBackup? = null,
     private val onAuthorizationRequired: ((IntentSender) -> Unit)? = null,
     private val onSyncStarted: (() -> Unit)? = null,
     private val onSyncSuccess: (() -> Unit)? = null,
@@ -24,6 +25,8 @@ class GoogleDriveSyncCoordinator(
         private const val COMPLETED_GENERATION = "completed_generation_"
         private const val LAST_SYNCED_DRIVE_MODIFIED_TIME = "last_synced_drive_modified_time_"
         private const val REMOTE_DECISION_PENDING = "remote_decision_pending_"
+        private const val SUPABASE_PENDING = "supabase_pending_generation_"
+        private const val SUPABASE_COMPLETED = "supabase_completed_generation_"
     }
 
     private val applicationContext = context.applicationContext
@@ -34,6 +37,10 @@ class GoogleDriveSyncCoordinator(
     private var activeAccountId: String? = null
     private var running = false
     private var paused = false
+    private var supabaseActiveUserId: String? = null
+    private var supabasePendingGeneration = 0L
+    private var supabaseCompletedGeneration = 0L
+    private var supabaseSyncQueued = false
 
     private fun pendingKey(id: String) = PENDING_GENERATION + id
     private fun completedKey(id: String) = COMPLETED_GENERATION + id
@@ -67,6 +74,10 @@ class GoogleDriveSyncCoordinator(
     fun pause() { synchronized(lock) { paused = true } }
 
     fun resume() {
+        if (BackupDestinationStore.get(applicationContext) == BackupDestinationStore.LEDGER_ONLINE) {
+            resumeSupabaseSync()
+            return
+        }
         synchronized(lock) { if (running) return; paused = true; running = true }
         authorization.authorize()
             .addOnSuccessListener { auth ->
@@ -248,6 +259,10 @@ class GoogleDriveSyncCoordinator(
     fun resumeAfterRemoteRestoreFailure() = finishStartupCheck(startPendingSync = false)
 
     private fun requestSync(manual: Boolean) {
+        if (BackupDestinationStore.get(applicationContext) == BackupDestinationStore.LEDGER_ONLINE) {
+            requestSupabaseSync()
+            return
+        }
         val id = DriveAccountBinding.currentAccountId(applicationContext)
         if (id.isNullOrBlank()) {
             onSyncFailure?.invoke(IllegalStateException("Verify Google Drive account before syncing."))
@@ -279,6 +294,97 @@ class GoogleDriveSyncCoordinator(
             resume()
         } else if (shouldStart) {
             startSync(manual)
+        }
+    }
+
+    private fun activateSupabaseUser(userId: String) {
+        synchronized(lock) {
+            if (supabaseActiveUserId == userId) return
+            supabaseActiveUserId = userId
+            supabasePendingGeneration = prefs.getLong(SUPABASE_PENDING + userId, 0L)
+            supabaseCompletedGeneration = prefs.getLong(SUPABASE_COMPLETED + userId, 0L)
+            supabaseSyncQueued = false
+            running = false
+        }
+    }
+
+    fun markSupabaseBackupCompleted(userId: String) {
+        activateSupabaseUser(userId)
+        synchronized(lock) {
+            val current = supabasePendingGeneration
+            supabaseCompletedGeneration = current
+            check(prefs.edit().putLong(SUPABASE_PENDING + userId, current)
+                .putLong(SUPABASE_COMPLETED + userId, current).commit()) {
+                "Ledger Online backup completion state could not be saved."
+            }
+        }
+    }
+
+    private fun resumeSupabaseSync() {
+        val user = com.ledger.app.cloudgroup.CloudAuthManager(applicationContext).currentUser()
+        if (user == null) {
+            onSyncFailure?.invoke(IllegalStateException("Sign in to Ledger Online before syncing backups."))
+            return
+        }
+        activateSupabaseUser(user.userId)
+        val hasPending = synchronized(lock) { supabasePendingGeneration > supabaseCompletedGeneration }
+        if (hasPending) startSupabaseUpload(user.userId)
+    }
+
+    private fun requestSupabaseSync() {
+        val user = com.ledger.app.cloudgroup.CloudAuthManager(applicationContext).currentUser()
+        if (user == null) {
+            onSyncFailure?.invoke(IllegalStateException("Sign in to Ledger Online before syncing backups."))
+            return
+        }
+        activateSupabaseUser(user.userId)
+        val saved = synchronized(lock) {
+            supabasePendingGeneration += 1L
+            prefs.edit().putLong(SUPABASE_PENDING + user.userId, supabasePendingGeneration).commit()
+        }
+        if (!saved) {
+            onSyncFailure?.invoke(IllegalStateException("Pending Ledger Online backup state could not be saved."))
+            return
+        }
+        startSupabaseUpload(user.userId)
+    }
+
+    private fun startSupabaseUpload(userId: String) {
+        val manager = supabaseBackup
+        if (manager == null) {
+            onSyncFailure?.invoke(IllegalStateException("Ledger Online backup is not configured."))
+            return
+        }
+        val generationToUpload: Long
+        synchronized(lock) {
+            if (paused) return
+            if (running) {
+                supabaseSyncQueued = true
+                return
+            }
+            running = true
+            generationToUpload = supabasePendingGeneration
+        }
+        onSyncStarted?.invoke()
+        manager.upload(database, userId, overwrite = true) { result ->
+            var runAgain = false
+            synchronized(lock) {
+                running = false
+                if (result.isSuccess) {
+                    supabaseCompletedGeneration = generationToUpload
+                    prefs.edit().putLong(SUPABASE_COMPLETED + userId, generationToUpload).commit()
+                }
+                if (result.isSuccess && !paused &&
+                    (supabaseSyncQueued || supabasePendingGeneration > supabaseCompletedGeneration)) {
+                    supabaseSyncQueued = false
+                    runAgain = true
+                } else {
+                    supabaseSyncQueued = false
+                }
+            }
+            result.onSuccess { onSyncSuccess?.invoke() }
+                .onFailure { onSyncFailure?.invoke(it) }
+            if (runAgain) startSupabaseUpload(userId)
         }
     }
 

@@ -37,6 +37,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Cloud
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.CloudUpload
+import androidx.compose.material.icons.outlined.Restore
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Phone
 
@@ -73,6 +77,8 @@ import com.ledger.app.backup.GoogleDriveBackup
 import com.ledger.app.backup.GoogleDriveBackupCopies
 import com.ledger.app.backup.GoogleDriveRestore
 import com.ledger.app.backup.GoogleDriveSyncCoordinator
+import com.ledger.app.backup.BackupDestinationStore
+import com.ledger.app.backup.SupabaseLedgerBackup
 import com.ledger.app.data.LedgerDatabaseProvider
 import com.ledger.app.data.LedgerRepository
 import com.ledger.app.data.PartyEntity
@@ -139,6 +145,7 @@ override fun onNewIntent(intent: Intent) {
     private lateinit var googleDriveBackup: GoogleDriveBackup
     private lateinit var googleDriveRestore: GoogleDriveRestore
     private lateinit var googleDriveSyncCoordinator: GoogleDriveSyncCoordinator
+    private lateinit var supabaseLedgerBackup: SupabaseLedgerBackup
     private lateinit var premiumBillingManager: PremiumBillingManager
 
     private lateinit var appUpdateManager: AppUpdateManager
@@ -235,12 +242,15 @@ override fun onNewIntent(intent: Intent) {
         ledgerSqliteDatabase =
             database.openHelper.writableDatabase
 
+        supabaseLedgerBackup = SupabaseLedgerBackup(applicationContext)
+
         googleDriveSyncCoordinator =
             GoogleDriveSyncCoordinator(
                 context = applicationContext,
                 authorization = googleDriveAuthorization,
                 backup = googleDriveBackup,
                 database = ledgerSqliteDatabase,
+                supabaseBackup = supabaseLedgerBackup,
                 onAuthorizationRequired = { intentSender ->
                     try {
                         startIntentSenderForResult(
@@ -273,7 +283,11 @@ override fun onNewIntent(intent: Intent) {
                     runOnUiThread {
                         Toast.makeText(
                             this,
-                            "Backup synced to Google Drive.",
+                            if (BackupDestinationStore.get(applicationContext) == BackupDestinationStore.LEDGER_ONLINE) {
+                                "Backup synced to Ledger Online."
+                            } else {
+                                "Backup synced to Google Drive."
+                            },
                             Toast.LENGTH_SHORT
                         ).show()
                     }
@@ -1005,6 +1019,81 @@ LaunchedEffect(showOnePartyReport, selectedReportParty?.id) {
                     )
                 } else if (showProfileScreen) {
                     ProfileScreen(
+                        onBackupDestinationChanged = { destination, onApplied ->
+                            if (destination == BackupDestinationStore.PERSONAL_DRIVE) {
+                                try {
+                                    BackupDestinationStore.set(applicationContext, destination)
+                                    Toast.makeText(this, "Backup destination set to Personal Drive.", Toast.LENGTH_SHORT).show()
+                                    onApplied(true)
+                                    googleDriveSyncCoordinator.resume()
+                                } catch (error: Exception) {
+                                    onApplied(false)
+                                    Toast.makeText(this, error.message ?: "Could not change backup destination.", Toast.LENGTH_LONG).show()
+                                }
+                            } else {
+                                val user = CloudAuthManager(applicationContext).currentUser()
+                                if (user == null) {
+                                    Toast.makeText(this, "Sign in to Ledger Online before selecting this backup destination.", Toast.LENGTH_LONG).show()
+                                } else {
+                                    Toast.makeText(this, "Uploading the first full Ledger Online backup...", Toast.LENGTH_LONG).show()
+                                    supabaseLedgerBackup.upload(
+                                        database = ledgerSqliteDatabase,
+                                        userId = user.userId,
+                                        overwrite = false
+                                    ) { result ->
+                                        result.onSuccess {
+                                            try {
+                                                BackupDestinationStore.set(applicationContext, BackupDestinationStore.LEDGER_ONLINE)
+                                                googleDriveSyncCoordinator.onAuthorizationCancelled()
+                                                googleDriveSyncCoordinator.markSupabaseBackupCompleted(user.userId)
+                                                onApplied(true)
+                                                Toast.makeText(this, "Ledger Online backup created. Automatic sync enabled.", Toast.LENGTH_LONG).show()
+                                            } catch (error: Exception) {
+                                                onApplied(false)
+                                                Toast.makeText(this, error.message ?: "Backup destination could not be saved.", Toast.LENGTH_LONG).show()
+                                            }
+                                        }.onFailure { error ->
+                                            onApplied(false)
+                                            Toast.makeText(this, "First Ledger Online backup was not created: ${error.message ?: "Unknown error"}. Existing cloud backup, if any, was not overwritten. Use Restore from Ledger Online if this is your existing account backup.", Toast.LENGTH_LONG).show()
+                                        }
+                                    }
+                                }
+                            }
+                        },
+                        onRestoreFromSupabase = {
+                            val user = CloudAuthManager(applicationContext).currentUser()
+                            if (user == null) {
+                                Toast.makeText(this, "Sign in to Ledger Online before restoring.", Toast.LENGTH_LONG).show()
+                            } else {
+                                googleDriveSyncCoordinator.pause()
+                                Toast.makeText(this, "Downloading Ledger Online backup...", Toast.LENGTH_SHORT).show()
+                                supabaseLedgerBackup.download(user.userId) { result ->
+                                    result.onSuccess { file ->
+                                        try {
+                                            installValidatedDatabase(file)
+                                            BackupDestinationStore.set(applicationContext, BackupDestinationStore.LEDGER_ONLINE)
+                                            googleDriveSyncCoordinator.onAuthorizationCancelled()
+                                            googleDriveSyncCoordinator.markSupabaseBackupCompleted(user.userId)
+                                            Toast.makeText(this, "Ledger Online backup restored. Restarting Ledger...", Toast.LENGTH_LONG).show()
+                                            window.decorView.postDelayed({
+                                                val launchIntent = packageManager.getLaunchIntentForPackage(packageName)
+                                                finishAffinity()
+                                                if (launchIntent != null) {
+                                                    launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+                                                    startActivity(launchIntent)
+                                                }
+                                            }, 500)
+                                        } catch (error: Exception) {
+                                            googleDriveSyncCoordinator.onAuthorizationCancelled()
+                                            Toast.makeText(this, "Restore failed: ${error.message ?: "Unable to install backup"}", Toast.LENGTH_LONG).show()
+                                        }
+                                    }.onFailure { error ->
+                                        googleDriveSyncCoordinator.onAuthorizationCancelled()
+                                        Toast.makeText(this, "Ledger Online restore failed: ${error.message ?: "Unknown error"}", Toast.LENGTH_LONG).show()
+                                    }
+                                }
+                            }
+                        },
                         onChangeDriveEmail = { onUpdated -> connectGoogleDrive(onUpdated) },
                         onConnectDrive = {
                             showProfileScreen = false
@@ -2880,6 +2969,8 @@ private fun InitialGoogleDriveSetupScreen(
 
 @androidx.compose.runtime.Composable
 private fun ProfileScreen(
+    onBackupDestinationChanged: (String, (Boolean) -> Unit) -> Unit,
+    onRestoreFromSupabase: () -> Unit,
     onBack: () -> Unit,
     onProfileSaved: () -> Unit,
     onChangeDriveEmail: ((String) -> Unit) -> Unit,
@@ -3630,6 +3721,66 @@ var showLocalRestoreConfirmation by androidx.compose.runtime.remember {
 
             item {
                 com.ledger.app.cloudgroup.CloudAccountCard()
+            }
+
+            item {
+                val backupDestinationContext = androidx.compose.ui.platform.LocalContext.current
+                var selectedBackupDestination by androidx.compose.runtime.remember {
+                    androidx.compose.runtime.mutableStateOf(BackupDestinationStore.get(backupDestinationContext))
+                }
+                androidx.compose.material3.Card(
+                    modifier = androidx.compose.ui.Modifier.fillMaxWidth(),
+                    shape = androidx.compose.material3.MaterialTheme.shapes.large,
+                    colors = androidx.compose.material3.CardDefaults.cardColors(containerColor = androidx.compose.ui.graphics.Color.White),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, androidx.compose.ui.graphics.Color(0xFFE0E0E0))
+                ) {
+                    androidx.compose.foundation.layout.Column(
+                        modifier = androidx.compose.ui.Modifier.fillMaxWidth().padding(18.dp),
+                        verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp)
+                    ) {
+                        androidx.compose.material3.Text("Backup Destination", style = androidx.compose.material3.MaterialTheme.typography.titleMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                        androidx.compose.material3.Text("Choose where your local Ledger database is backed up.", style = androidx.compose.material3.MaterialTheme.typography.bodySmall, color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant)
+                        androidx.compose.material3.OutlinedButton(
+                            onClick = {
+                                onBackupDestinationChanged(BackupDestinationStore.PERSONAL_DRIVE) { applied ->
+                                    if (applied) selectedBackupDestination = BackupDestinationStore.PERSONAL_DRIVE
+                                }
+                            },
+                            modifier = androidx.compose.ui.Modifier.fillMaxWidth(),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, if (selectedBackupDestination == BackupDestinationStore.PERSONAL_DRIVE) androidx.compose.ui.graphics.Color(0xFF2E7D32) else androidx.compose.ui.graphics.Color(0xFFE0E0E0))
+                        ) {
+                            androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Outlined.Cloud, contentDescription = null)
+                            androidx.compose.foundation.layout.Spacer(androidx.compose.ui.Modifier.width(8.dp))
+                            androidx.compose.material3.Text("Sync to Personal Drive")
+                            if (selectedBackupDestination == BackupDestinationStore.PERSONAL_DRIVE) {
+                                androidx.compose.foundation.layout.Spacer(androidx.compose.ui.Modifier.weight(1f))
+                                androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Outlined.CheckCircle, contentDescription = "Selected", tint = androidx.compose.ui.graphics.Color(0xFF2E7D32))
+                            }
+                        }
+                        androidx.compose.material3.OutlinedButton(
+                            onClick = {
+                                onBackupDestinationChanged(BackupDestinationStore.LEDGER_ONLINE) { applied ->
+                                    if (applied) selectedBackupDestination = BackupDestinationStore.LEDGER_ONLINE
+                                }
+                            },
+                            modifier = androidx.compose.ui.Modifier.fillMaxWidth(),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, if (selectedBackupDestination == BackupDestinationStore.LEDGER_ONLINE) androidx.compose.ui.graphics.Color(0xFF2E7D32) else androidx.compose.ui.graphics.Color(0xFFE0E0E0))
+                        ) {
+                            androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Outlined.CloudUpload, contentDescription = null)
+                            androidx.compose.foundation.layout.Spacer(androidx.compose.ui.Modifier.width(8.dp))
+                            androidx.compose.material3.Text("Sync to Ledger Online")
+                            if (selectedBackupDestination == BackupDestinationStore.LEDGER_ONLINE) {
+                                androidx.compose.foundation.layout.Spacer(androidx.compose.ui.Modifier.weight(1f))
+                                androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Outlined.CheckCircle, contentDescription = "Selected", tint = androidx.compose.ui.graphics.Color(0xFF2E7D32))
+                            }
+                        }
+                        androidx.compose.material3.OutlinedButton(onClick = onRestoreFromSupabase, modifier = androidx.compose.ui.Modifier.fillMaxWidth()) {
+                            androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Outlined.Restore, contentDescription = null)
+                            androidx.compose.foundation.layout.Spacer(androidx.compose.ui.Modifier.width(8.dp))
+                            androidx.compose.material3.Text("Restore from Ledger Online")
+                        }
+                    }
+                }
             }
 
             item {

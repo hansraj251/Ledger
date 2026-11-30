@@ -603,6 +603,7 @@ fun DailyExpenseScreen(
     onWriteClick: () -> Unit = {},
     onSalesClick: () -> Unit = {},
     onPlayClick: () -> Unit = {},
+    onChatClick: () -> Unit = {},
     onProfileClick: () -> Unit,
     onExpenseDataChanged: () -> Unit,
     onDriveConnectionRequired: () -> Unit = {},
@@ -1644,7 +1645,8 @@ var isReportLimitReached by remember { mutableStateOf(false) }
                 onCalculateClick = onCalculateClick,
                 onWriteClick = onWriteClick,
                 onSalesClick = onSalesClick,
-                onPlayClick = onPlayClick
+                onPlayClick = onPlayClick,
+                onChatClick = onChatClick
             )
         },
         floatingActionButton = {

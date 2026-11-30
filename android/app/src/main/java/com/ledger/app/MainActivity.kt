@@ -597,6 +597,20 @@ fun setDailyExpenseScreenVisible(visible: Boolean) {
                         .apply()
                 }
 
+                val openChatSection: () -> Unit = {
+                    setDailyExpenseScreenVisible(false)
+                    showAttendanceScreen = false
+                    showStaffAttendanceScreen = false
+                    showGroupSharingScreen = false
+                    showCalculateScreen = false
+                    showWriteScreen = false
+                    showSalesScreen = false
+                    showPlayScreen = false
+                    showSupplyScreen = false
+                    showProfileScreen = false
+                    showChatScreen = true
+                }
+
                 val openPlaySection: () -> Unit = {
                     // Play home and offline games are accessible without Ledger Online.
                     // Online authentication is checked only when an online game is selected.
@@ -881,6 +895,7 @@ LaunchedEffect(showOnePartyReport, selectedReportParty?.id) {
                             googleDriveSyncCoordinator.requestAutoSync()
                         },
                         onPlayClick = openPlaySection,
+                        onChatClick = openChatSection,
                         createOrderForSupplierConnectionId = createOrderForSupplierConnectionId,
                         onSupplierOrderScreenOpened = {
                             createOrderForSupplierConnectionId = null
@@ -1027,7 +1042,44 @@ LaunchedEffect(showOnePartyReport, selectedReportParty?.id) {
                         onBack = { showAttendanceScreen = false }
                     )
                 } else if (showChatScreen) {
-                    ChatScreen(onBack = { showChatScreen = false })
+                    ChatScreen(
+                        onBack = {
+                            showChatScreen = false
+                            setDailyExpenseScreenVisible(false)
+                        },
+                        onExpensesClick = {
+                            showChatScreen = false
+                            setDailyExpenseScreenVisible(true)
+                        },
+                        onGroupSharingClick = {
+                            showChatScreen = false
+                            setDailyExpenseScreenVisible(false)
+                            showGroupSharingScreen = true
+                        },
+                        onCalculateClick = {
+                            showChatScreen = false
+                            setDailyExpenseScreenVisible(false)
+                            showCalculateScreen = true
+                        },
+                        onWriteClick = {
+                            showChatScreen = false
+                            setDailyExpenseScreenVisible(false)
+                            showWriteScreen = true
+                        },
+                        onSalesClick = {
+                            showChatScreen = false
+                            setDailyExpenseScreenVisible(false)
+                            showSalesScreen = true
+                        },
+                        onPlayClick = {
+                            showChatScreen = false
+                            openPlaySection()
+                        },
+                        onMenuClick = {},
+                        isPremium = premiumBillingState.isPremium,
+                        isLedgerOnline = !onlineAccountUserId.isNullOrBlank(),
+                        isOnlineChecking = attendanceAuthBusy
+                    )
                 } else if (showProfileScreen) {
                     ProfileScreen(
                         onBackupDestinationChanged = { destination, onApplied ->
@@ -1250,7 +1302,8 @@ LaunchedEffect(showOnePartyReport, selectedReportParty?.id) {
                             setDailyExpenseScreenVisible(false)
                             showSalesScreen = true
                         },
-                        onPlayClick = openPlaySection)
+                        onPlayClick = openPlaySection,
+                        onChatClick = openChatSection)
                 } else if (showGroupSharingScreen) {
                     GroupSharingScreen(
                         initialGroupId = selectedSharingGroupId,
@@ -1297,7 +1350,8 @@ LaunchedEffect(showOnePartyReport, selectedReportParty?.id) {
                             setDailyExpenseScreenVisible(false)
                             showSalesScreen = true
                         },
-                        onPlayClick = openPlaySection)
+                        onPlayClick = openPlaySection,
+                        onChatClick = openChatSection)
                 } else if (showCalculateScreen) {
                     CalculateScreen(
                         isPremium = premiumBillingState.isPremium,
@@ -1310,7 +1364,8 @@ LaunchedEffect(showOnePartyReport, selectedReportParty?.id) {
                             setDailyExpenseScreenVisible(false)
                             showSalesScreen = true
                         },
-                        onPlayClick = openPlaySection)
+                        onPlayClick = openPlaySection,
+                        onChatClick = openChatSection)
                 } else if (showDailyExpenseScreen) {
                     DailyExpenseScreen(
                         onOpenHomeSidebar = {
@@ -1333,6 +1388,7 @@ LaunchedEffect(showOnePartyReport, selectedReportParty?.id) {
                             showSalesScreen = true
                         },
                         onPlayClick = openPlaySection,
+                        onChatClick = openChatSection,
                         onProfileClick = { showProfileScreen = true },
                         onExpenseDataChanged = {
                             googleDriveSyncCoordinator.requestAutoSync()
@@ -1532,10 +1588,7 @@ LaunchedEffect(showOnePartyReport, selectedReportParty?.id) {
                         },
                         onPlayClick = openPlaySection,
                         onSupplyClick = { showSupplyScreen = true },
-                        onChatClick = {
-                            setDailyExpenseScreenVisible(false)
-                            showChatScreen = true
-                        })
+                        onChatClick = openChatSection)
                 } else {
                     PartyLedgerScreen(
                         party = selectedParty!!,

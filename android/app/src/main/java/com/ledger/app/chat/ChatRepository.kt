@@ -1,5 +1,8 @@
 package com.ledger.app.chat
 
+import android.content.Context
+import android.net.Uri
+import android.content.Context.MODE_PRIVATE
 import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.postgrest.postgrest
 import io.github.jan.supabase.postgrest.rpc
@@ -7,7 +10,12 @@ import io.github.jan.supabase.realtime.PostgresAction
 import io.github.jan.supabase.realtime.channel
 import io.github.jan.supabase.realtime.postgresChangeFlow
 import io.github.jan.supabase.realtime.realtime
+import io.github.jan.supabase.storage.storage
 import com.ledger.app.cloudgroup.CloudSupabaseClient
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -18,6 +26,7 @@ import kotlinx.serialization.json.put
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 
+@Serializable
 data class ChatConversation(
     val id: String,
     val type: String,
@@ -25,11 +34,32 @@ data class ChatConversation(
     val category: String,
     val requestStatus: String,
     val lastMessage: String,
-    val updatedAt: String
+    val updatedAt: String,
+    val peerUserId: String = "",
+    val isBlockedByMe: Boolean = false,
+    val isBlockedByPeer: Boolean = false
 )
 
-data class ChatPerson(val userId: String, val email: String, val displayName: String)
+data class ChatPerson(val userId: String, val email: String, val displayName: String, val avatarUrl: String = "")
 
+data class ChatLinkedContact(
+    val userId: String,
+    val email: String,
+    val displayName: String,
+    val sources: String,
+    val avatarUrl: String = ""
+)
+
+data class ChatUserProfile(
+    val userId: String,
+    val email: String,
+    val name: String,
+    val avatarUrl: String,
+    val status: String,
+    val about: String
+)
+
+@Serializable
 data class ChatMessage(val id: String, val senderId: String, val body: String, val createdAt: String)
 
 data class ChatGroupMember(
@@ -37,7 +67,8 @@ data class ChatGroupMember(
     val email: String,
     val displayName: String,
     val status: String,
-    val isOwner: Boolean
+    val isOwner: Boolean,
+    val avatarUrl: String = ""
 )
 
 data class ChatGroupDetails(
@@ -50,8 +81,47 @@ data class ChatGroupDetails(
     val isOwner: Boolean get() = ownerId == currentUserId
 }
 
-class ChatRepository {
+class ChatRepository(context: Context) {
+    private val appContext = context.applicationContext
     private val client = CloudSupabaseClient.client
+    private val cachePrefs = context.applicationContext.getSharedPreferences("ledger_chat_local_cache", MODE_PRIVATE)
+    private val cacheJson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+
+    private fun inboxCacheKey(userId: String) = "inbox_$userId"
+    private fun messagesCacheKey(userId: String, conversationId: String) = "messages_${userId}_$conversationId"
+
+    suspend fun cachedInbox(): List<ChatConversation> {
+        requireUser()
+        val userId = currentUserId() ?: return emptyList()
+        val raw = cachePrefs.getString(inboxCacheKey(userId), null) ?: return emptyList()
+        return runCatching { cacheJson.decodeFromString<List<ChatConversation>>(raw) }.getOrDefault(emptyList())
+    }
+
+    fun cachedMessages(conversationId: String): List<ChatMessage> {
+        val userId = currentUserId() ?: return emptyList()
+        val raw = cachePrefs.getString(messagesCacheKey(userId, conversationId), null) ?: return emptyList()
+        return runCatching { cacheJson.decodeFromString<List<ChatMessage>>(raw) }.getOrDefault(emptyList())
+    }
+
+    private fun saveInboxCache(userId: String, items: List<ChatConversation>) {
+        runCatching { cachePrefs.edit().putString(inboxCacheKey(userId), cacheJson.encodeToString(items)).apply() }
+    }
+
+    private fun saveMessagesCache(userId: String, conversationId: String, items: List<ChatMessage>) {
+        runCatching { cachePrefs.edit().putString(messagesCacheKey(userId, conversationId), cacheJson.encodeToString(items)).apply() }
+    }
+
+    private fun clearMessagesCache(conversationId: String) {
+        val userId = currentUserId() ?: return
+        cachePrefs.edit().remove(messagesCacheKey(userId, conversationId)).apply()
+    }
+
+    private fun removeConversationFromCache(conversationId: String) {
+        val userId = currentUserId() ?: return
+        val inbox = runCatching { cacheJson.decodeFromString<List<ChatConversation>>(cachePrefs.getString(inboxCacheKey(userId), "[]") ?: "[]") }.getOrDefault(emptyList())
+        saveInboxCache(userId, inbox.filterNot { it.id == conversationId })
+        clearMessagesCache(conversationId)
+    }
 
     private suspend fun requireUser() {
         if (client.auth.currentUserOrNull() == null) client.auth.loadFromStorage()
@@ -63,11 +133,58 @@ class ChatRepository {
     suspend fun inbox(): List<ChatConversation> {
         requireUser()
         val rows = client.postgrest.rpc("chat_get_inbox", buildJsonObject {}).decodeAs<JsonArray>()
-        return rows.map { e ->
+        val items = rows.map { e ->
             val j = e.jsonObject
             ChatConversation(j.str("id"), j.str("type"), j.str("title"), j.str("category"),
-                j.str("request_status"), j.str("last_message"), j.str("updated_at"))
+                j.str("request_status"), j.str("last_message"), j.str("updated_at"),
+                j.str("peer_user_id"), j.bool("is_blocked_by_me"), j.bool("is_blocked_by_peer"))
         }
+        currentUserId()?.let { saveInboxCache(it, items) }
+        return items
+    }
+
+    suspend fun myProfile(): ChatUserProfile {
+        requireUser()
+        val row = client.postgrest.rpc("chat_get_my_profile", buildJsonObject {}).decodeAs<JsonObject>()
+        return ChatUserProfile(
+            userId = row.str("user_id"),
+            email = row.str("email"),
+            name = row.str("name"),
+            avatarUrl = row.str("avatar_url"),
+            status = row.str("status"),
+            about = row.str("about")
+        )
+    }
+
+    suspend fun updateMyProfile(name: String, status: String, about: String, avatarUrl: String) {
+        requireUser()
+        client.postgrest.rpc("chat_update_my_profile", buildJsonObject {
+            put("p_name", name.trim())
+            put("p_status", status.trim())
+            put("p_about", about.trim())
+            put("p_avatar_url", avatarUrl.trim())
+        }).decodeAs<Boolean>()
+    }
+
+    suspend fun uploadMyAvatar(uri: Uri): String {
+        requireUser()
+        val userId = currentUserId() ?: error("Ledger Online account is not connected.")
+        val bytes = appContext.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+            ?: error("Selected photo could not be opened.")
+        require(bytes.isNotEmpty() && bytes.size <= 8 * 1024 * 1024) { "Choose an image smaller than 8 MB." }
+        val mime = appContext.contentResolver.getType(uri).orEmpty().lowercase()
+        require(mime in setOf("image/jpeg", "image/png", "image/webp")) { "Choose a JPG, PNG or WebP image." }
+        val extension = when (mime) {
+            "image/png" -> "png"
+            "image/webp" -> "webp"
+            else -> "jpg"
+        }
+        val path = "$userId/avatar-${System.currentTimeMillis()}.$extension"
+        client.storage.from("chat-avatars").upload(path, bytes) {
+            upsert = false
+            contentType = io.ktor.http.ContentType.parse(mime)
+        }
+        return client.storage.from("chat-avatars").publicUrl(path)
     }
 
     suspend fun searchUsers(email: String): List<ChatPerson> {
@@ -75,15 +192,72 @@ class ChatRepository {
         val rows = client.postgrest.rpc("chat_search_users", buildJsonObject {
             put("p_email", email.trim().lowercase())
         }).decodeAs<JsonArray>()
-        return rows.map { e -> val j=e.jsonObject; ChatPerson(j.str("user_id"),j.str("email"),j.str("display_name")) }
+        val people = rows.map { e -> val j=e.jsonObject; ChatPerson(j.str("user_id"),j.str("email"),j.str("display_name")) }
+        val profiles = userProfiles(people.map { it.userId })
+        return people.map { it.copy(avatarUrl = profiles[it.userId]?.avatarUrl.orEmpty()) }
     }
 
-    /** Always resolves the server's membership state; never assumes a new search result is accepted. */
+    /** Returns public profile metadata only for users connected to the current account. */
+    suspend fun userProfiles(userIds: List<String>): Map<String, ChatUserProfile> {
+        requireUser()
+        val ids = userIds.filter { it.isNotBlank() }.distinct()
+        if (ids.isEmpty()) return emptyMap()
+        val rows = client.postgrest.rpc("chat_get_user_profiles", buildJsonObject {
+            put("p_user_ids", JsonArray(ids.map { kotlinx.serialization.json.JsonPrimitive(it) }))
+        }).decodeAs<JsonArray>()
+        return rows.mapNotNull { element ->
+            val row = element.jsonObject
+            val id = row.str("user_id")
+            if (id.isBlank()) null else id to ChatUserProfile(
+                userId = id,
+                email = row.str("email"),
+                name = row.str("name"),
+                avatarUrl = row.str("avatar_url"),
+                status = row.str("status"),
+                about = row.str("about")
+            )
+        }.toMap()
+    }
+
+    /**
+     * Returns contacts linked through Online Groups, Attendance and Supplier.
+     * The server resolves records by authenticated user ID and returns the
+     * names already stored by those features.
+     */
+    suspend fun linkedContacts(): List<ChatLinkedContact> {
+        requireUser()
+        val contacts = client.postgrest.rpc("chat_get_linked_contacts", buildJsonObject {})
+            .decodeAs<JsonArray>()
+            .mapNotNull { element ->
+                val row = element.jsonObject
+                val userId = row.str("user_id")
+                if (userId.isBlank()) null else ChatLinkedContact(
+                    userId = userId,
+                    email = row.str("email"),
+                    displayName = row.str("display_name"),
+                    sources = row.str("sources")
+                )
+            }
+        val profiles = userProfiles(contacts.map { it.userId })
+        return contacts.map { it.copy(avatarUrl = profiles[it.userId]?.avatarUrl.orEmpty()) }
+    }
+
+    /** Saves a private contact label visible only to the signed-in account. */
+    suspend fun setContactName(userId: String, name: String) {
+        requireUser()
+        client.postgrest.rpc("chat_set_contact_name", buildJsonObject {
+            put("p_user_id", userId)
+            put("p_name", name.trim())
+        }).decodeAs<Boolean>()
+    }
+
+    /** Opens or reuses a direct chat; the server immediately accepts both participants. */
     suspend fun openDirect(userId: String): ChatConversation {
         requireUser()
         val result = client.postgrest.rpc("chat_open_direct", buildJsonObject { put("p_user_id", userId) }).decodeAs<JsonObject>()
         val id = result.str("conversation_id")
-        return inbox().firstOrNull { it.id == id } ?: error("Chat request could not be found in your inbox. Refresh and try again.")
+        client.postgrest.rpc("chat_restore_hidden_direct", buildJsonObject { put("p_conversation_id", id) }).decodeAs<Boolean>()
+        return inbox().firstOrNull { it.id == id } ?: error("Chat could not be found in your inbox. Refresh and try again.")
     }
 
     suspend fun createGroup(name: String, memberIds: List<String>): String {
@@ -97,8 +271,10 @@ class ChatRepository {
 
     suspend fun messages(conversationId: String): List<ChatMessage> {
         requireUser()
-        return client.postgrest.rpc("chat_get_messages", buildJsonObject { put("p_conversation_id", conversationId) })
+        val items = client.postgrest.rpc("chat_get_messages", buildJsonObject { put("p_conversation_id", conversationId) })
             .decodeAs<JsonArray>().map { e -> val j=e.jsonObject; ChatMessage(j.str("id"),j.str("sender_id"),j.str("body"),j.str("created_at")) }
+        currentUserId()?.let { saveMessagesCache(it, conversationId, items) }
+        return items
     }
 
     suspend fun send(conversationId: String, body: String) {
@@ -106,6 +282,48 @@ class ChatRepository {
         client.postgrest.rpc("chat_send_message", buildJsonObject {
             put("p_conversation_id", conversationId); put("p_body", body.trim())
         }).decodeAs<JsonObject>()
+    }
+
+
+    suspend fun clearChat(conversationId: String) {
+        requireUser()
+        client.postgrest.rpc("chat_clear_conversation", buildJsonObject {
+            put("p_conversation_id", conversationId)
+        }).decodeAs<Boolean>()
+        clearMessagesCache(conversationId)
+    }
+
+    suspend fun deleteContact(conversationId: String) {
+        requireUser()
+        client.postgrest.rpc("chat_delete_contact", buildJsonObject {
+            put("p_conversation_id", conversationId)
+        }).decodeAs<Boolean>()
+        removeConversationFromCache(conversationId)
+    }
+
+    /** Hides and clears this chat only for the current user, preserving the saved contact. */
+    suspend fun deleteChat(conversationId: String) {
+        requireUser()
+        client.postgrest.rpc("chat_delete_chat", buildJsonObject {
+            put("p_conversation_id", conversationId)
+        }).decodeAs<Boolean>()
+        removeConversationFromCache(conversationId)
+    }
+
+    suspend fun renameGroup(conversationId: String, name: String) {
+        requireUser()
+        client.postgrest.rpc("chat_rename_group", buildJsonObject {
+            put("p_conversation_id", conversationId)
+            put("p_name", name.trim())
+        }).decodeAs<Boolean>()
+    }
+
+    suspend fun deleteGroup(conversationId: String) {
+        requireUser()
+        client.postgrest.rpc("chat_delete_group", buildJsonObject {
+            put("p_conversation_id", conversationId)
+        }).decodeAs<Boolean>()
+        removeConversationFromCache(conversationId)
     }
 
     suspend fun acceptRequest(conversationId: String) {
@@ -155,12 +373,14 @@ class ChatRepository {
                 isOwner = m["is_owner"]?.jsonPrimitive?.contentOrNull?.toBooleanStrictOrNull() ?: false
             )
         }
+        val memberProfiles = runCatching { userProfiles(members.map { it.userId }) }.getOrDefault(emptyMap())
+        val membersWithAvatars = members.map { it.copy(avatarUrl = memberProfiles[it.userId]?.avatarUrl.orEmpty()) }
         return ChatGroupDetails(
             conversationId = j.str("conversation_id"),
             title = j.str("title"),
             ownerId = j.str("owner_id"),
             currentUserId = j.str("current_user_id"),
-            members = members
+            members = membersWithAvatars
         )
     }
 
@@ -237,4 +457,5 @@ class ChatRepository {
     }
 
     private fun JsonObject.str(key: String): String = this[key]?.jsonPrimitive?.contentOrNull ?: ""
+    private fun JsonObject.bool(key: String): Boolean = this[key]?.jsonPrimitive?.contentOrNull?.toBooleanStrictOrNull() ?: false
 }

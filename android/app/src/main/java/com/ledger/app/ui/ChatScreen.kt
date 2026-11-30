@@ -1,10 +1,13 @@
 package com.ledger.app.ui
 
-import android.content.Intent
-import android.net.Uri
+import android.util.Patterns
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -13,11 +16,23 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.outlined.GroupAdd
 import androidx.compose.material.icons.outlined.PersonAdd
+import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.GroupAdd
+import androidx.compose.material.icons.outlined.CloudDone
+import androidx.compose.material.icons.outlined.ChatBubbleOutline
+import androidx.compose.material.icons.outlined.Groups
+import androidx.compose.material.icons.outlined.WorkOutline
+import androidx.compose.material.icons.outlined.PersonOutline
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.activity.compose.BackHandler
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -25,58 +40,116 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import com.ledger.app.chat.ChatConversation
 import com.ledger.app.chat.ChatGroupDetails
+import com.ledger.app.chat.ChatGroupMember
 import com.ledger.app.chat.ChatMessage
 import com.ledger.app.chat.ChatPerson
+import com.ledger.app.chat.ChatLinkedContact
+import com.ledger.app.chat.ChatUserProfile
 import com.ledger.app.chat.ChatRepository
+import com.ledger.app.cloudgroup.CloudAuthManager
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import coil.compose.AsyncImage
 
 private val ChatCardShape = RoundedCornerShape(20.dp)
-private val ChatBubbleShape = RoundedCornerShape(20.dp)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ChatScreen(onBack: () -> Unit) {
+fun ChatScreen(
+    onBack: () -> Unit,
+    onExpensesClick: () -> Unit = {},
+    onGroupSharingClick: () -> Unit = {},
+    onCalculateClick: () -> Unit = {},
+    onWriteClick: () -> Unit = {},
+    onSalesClick: () -> Unit = {},
+    onPlayClick: () -> Unit = {},
+    onMenuClick: () -> Unit = {},
+    isPremium: Boolean = false,
+    isLedgerOnline: Boolean = false,
+    isOnlineChecking: Boolean = false
+) {
     val context = LocalContext.current
-    val repository = remember { ChatRepository() }
+    val repository = remember(context) { ChatRepository(context) }
+    val cloudAuthManager = remember(context) { CloudAuthManager(context) }
     val scope = rememberCoroutineScope()
     var conversations by remember { mutableStateOf<List<ChatConversation>>(emptyList()) }
     var selected by remember { mutableStateOf<ChatConversation?>(null) }
+    var contactsOpen by remember { mutableStateOf(false) }
+    var openedFromContacts by remember { mutableStateOf(false) }
+    var contacts by remember { mutableStateOf<List<ChatLinkedContact>>(emptyList()) }
+    var contactsLoading by remember { mutableStateOf(false) }
+    var contactsError by remember { mutableStateOf<String?>(null) }
     var messages by remember { mutableStateOf<List<ChatMessage>>(emptyList()) }
     var peerHasReadLatest by remember { mutableStateOf(false) }
     var tab by remember { mutableStateOf("All") }
     var searchEmail by remember { mutableStateOf("") }
+    var searchName by remember { mutableStateOf("") }
+    var searchChecking by remember { mutableStateOf(false) }
+    var searchChecked by remember { mutableStateOf(false) }
+    var inboxSearch by remember { mutableStateOf("") }
     var results by remember { mutableStateOf<List<ChatPerson>>(emptyList()) }
     var searchOpen by remember { mutableStateOf(false) }
     var groupOpen by remember { mutableStateOf(false) }
     var groupName by remember { mutableStateOf("") }
-    var groupSearchEmail by remember { mutableStateOf("") }
-    var groupSearchResults by remember { mutableStateOf<List<ChatPerson>>(emptyList()) }
-    var createGroupMembers by remember { mutableStateOf<List<ChatPerson>>(emptyList()) }
     var messageText by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    var blockedOpen by remember { mutableStateOf(false) }
-    var blockedUsers by remember { mutableStateOf<List<ChatPerson>>(emptyList()) }
-    var confirmBlock by remember { mutableStateOf(false) }
     var groupManageOpen by remember { mutableStateOf(false) }
+    var groupAddMembersOpen by remember { mutableStateOf(false) }
     var groupDetails by remember { mutableStateOf<ChatGroupDetails?>(null) }
+    var groupEditName by remember { mutableStateOf("") }
     var manageSearchEmail by remember { mutableStateOf("") }
     var manageSearchResults by remember { mutableStateOf<List<ChatPerson>>(emptyList()) }
+    var manageSearchChecked by remember { mutableStateOf(false) }
     var confirmLeaveGroup by remember { mutableStateOf(false) }
+    var removeMemberTarget by remember { mutableStateOf<ChatGroupMember?>(null) }
+    var confirmDeleteGroup by remember { mutableStateOf(false) }
+    var confirmDeleteChat by remember { mutableStateOf(false) }
+    var confirmClearChat by remember { mutableStateOf(false) }
     var transferTarget by remember { mutableStateOf<ChatPerson?>(null) }
-    var categoryMenu by remember { mutableStateOf(false) }
-    val tabs = listOf("All", "Personal", "Groups", "Work", "Requests")
+    var profileOpen by remember { mutableStateOf(false) }
+    var profileName by remember { mutableStateOf("") }
+    var peerProfile by remember { mutableStateOf<ChatUserProfile?>(null) }
+    var peerProfileLoading by remember { mutableStateOf(false) }
+    var profilesByUserId by remember { mutableStateOf<Map<String, ChatUserProfile>>(emptyMap()) }
+    var profileSaving by remember { mutableStateOf(false) }
+    var myProfileOpen by remember { mutableStateOf(false) }
+    var myProfile by remember { mutableStateOf<ChatUserProfile?>(null) }
+    var myProfileName by remember { mutableStateOf("") }
+    var myProfileStatus by remember { mutableStateOf("") }
+    var myProfileAbout by remember { mutableStateOf("") }
+    var myProfileAvatar by remember { mutableStateOf("") }
+    var myProfileSaving by remember { mutableStateOf(false) }
+    var myAvatarUploading by remember { mutableStateOf(false) }
+    val chatDrawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
+    val avatarPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) scope.launch {
+            myAvatarUploading = true
+            try {
+                myProfileAvatar = repository.uploadMyAvatar(uri)
+            } catch (e: Exception) { error = e.message ?: "Profile photo could not be uploaded." }
+            finally { myAvatarUploading = false }
+        }
+    }
+    var chatOnline by remember { mutableStateOf(isLedgerOnline) }
+    var chatOnlineChecking by remember { mutableStateOf(false) }
+    var chatOnlineRetry by remember { mutableStateOf(false) }
+    val tabs = listOf("All", "Groups", "Work", "Personal")
 
     fun refresh() {
         scope.launch {
             try {
                 conversations = repository.inbox()
+                val directUserIds = conversations.filter { it.type == "direct" }.map { it.peerUserId }
+                runCatching { repository.userProfiles(directUserIds) }.onSuccess { profilesByUserId = it }
                 error = null
             } catch (e: Exception) {
                 error = e.message ?: "Unable to load chats."
@@ -84,31 +157,166 @@ fun ChatScreen(onBack: () -> Unit) {
         }
     }
 
-    fun loadMessages(item: ChatConversation) {
+    fun loadContacts() {
+        scope.launch {
+            contactsLoading = true
+            contactsError = null
+            try {
+                val latestInbox = repository.inbox()
+                conversations = latestInbox
+                val linked = try {
+                    repository.linkedContacts()
+                } catch (e: Exception) {
+                    contactsError = e.message ?: "Linked contacts could not be loaded."
+                    emptyList()
+                }
+                val merged = linked.associateBy { it.userId }.toMutableMap()
+                latestInbox
+                    .filter { it.type == "direct" && it.requestStatus == "accepted" && it.peerUserId.isNotBlank() }
+                    .forEach { conversation ->
+                        if (conversation.peerUserId !in merged) {
+                            merged[conversation.peerUserId] = ChatLinkedContact(
+                                userId = conversation.peerUserId,
+                                email = "",
+                                displayName = conversation.title.ifBlank { "Ledger contact" },
+                                sources = "Chat"
+                            )
+                        }
+                    }
+                contacts = merged.values.sortedBy { it.displayName.lowercase() }
+            } catch (e: Exception) {
+                contactsError = e.message ?: "Contacts could not be loaded."
+            } finally {
+                contactsLoading = false
+            }
+        }
+    }
+
+    fun loadMessages(item: ChatConversation, fromContacts: Boolean = false) {
+        openedFromContacts = fromContacts
+        contactsOpen = false
         scope.launch {
             selected = item
             busy = true
             error = null
-            messages = emptyList()
+            messages = repository.cachedMessages(item.id)
             peerHasReadLatest = false
             messageText = ""
             try {
-                messages = repository.messages(item.id)
-                if (item.type == "direct" && item.requestStatus == "accepted") {
-                    peerHasReadLatest = repository.peerHasReadLatest(item.id)
+                if (item.type == "direct" && item.peerUserId.isNotBlank()) {
+                    runCatching { repository.userProfiles(listOf(item.peerUserId)) }
+                        .onSuccess { profilesByUserId = profilesByUserId + it }
+                }
+                if (item.type == "group" && item.requestStatus != "accepted") {
+                    messages = emptyList()
+                } else {
+                    messages = repository.messages(item.id)
+                    if (item.type == "direct" && item.requestStatus == "accepted") {
+                        peerHasReadLatest = runCatching { repository.peerHasReadLatest(item.id) }.getOrDefault(false)
+                    }
                 }
             } catch (e: Exception) {
-                error = e.message ?: "Unable to load messages."
+                // Do not publish a late conversation error after the user has
+                // already navigated back to the inbox.
+                if (selected?.id == item.id) {
+                    error = e.message ?: "Unable to load messages."
+                }
             } finally {
                 busy = false
             }
         }
     }
 
-    LaunchedEffect(Unit) { refresh() }
+    fun closeConversation() {
+        // Clear conversation-scoped errors before returning to the inbox.
+        // Otherwise an error hidden inside the conversation can flash in the inbox
+        // during Android's predictive/edge-back transition.
+        error = null
+        selected = null
+        peerHasReadLatest = false
+        val returnToContacts = openedFromContacts
+        openedFromContacts = false
+        contactsOpen = returnToContacts
+        refresh()
+    }
+
+    BackHandler(enabled = contactsOpen && selected == null) {
+        contactsOpen = false
+    }
+
+    BackHandler(enabled = selected != null) {
+        closeConversation()
+    }
+
+    BackHandler(enabled = profileOpen) {
+        profileOpen = false
+    }
+
+    fun checkLedgerOnlineConnection() {
+        if (chatOnlineChecking) return
+        scope.launch {
+            chatOnlineChecking = true
+            chatOnlineRetry = false
+            try {
+                val user = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    cloudAuthManager.restoreSession()
+                }
+                chatOnline = user != null
+                chatOnlineRetry = user == null
+            } catch (_: Exception) {
+                chatOnlineRetry = true
+                chatOnline = false
+            } finally {
+                chatOnlineChecking = false
+            }
+        }
+    }
+
+    LaunchedEffect(contactsOpen) {
+        if (contactsOpen && selected == null) loadContacts()
+    }
+
+    LaunchedEffect(Unit) {
+        try {
+            val cached = repository.cachedInbox()
+            if (cached.isNotEmpty()) conversations = cached
+        } catch (_: Exception) { }
+        refresh()
+        runCatching { repository.myProfile() }.onSuccess { profile ->
+            myProfile = profile
+            myProfileName = profile.name
+            myProfileStatus = profile.status
+            myProfileAbout = profile.about
+            myProfileAvatar = profile.avatarUrl
+        }
+        checkLedgerOnlineConnection()
+    }
+
+    LaunchedEffect(searchOpen, searchEmail) {
+        val email = searchEmail.trim()
+        results = emptyList()
+        searchChecked = false
+        if (!searchOpen || !Patterns.EMAIL_ADDRESS.matcher(email).matches()) {
+            searchChecking = false
+            return@LaunchedEffect
+        }
+        delay(450)
+        searchChecking = true
+        try {
+            results = repository.searchUsers(email)
+            searchChecked = true
+        } catch (e: Exception) {
+            error = e.message ?: "Unable to check this email."
+        } finally {
+            searchChecking = false
+        }
+    }
 
     LaunchedEffect(selected?.id) {
         if (selected == null) {
+            // Prevent stale conversation-only banners from appearing in the inbox
+            // when returning with the system edge-back gesture.
+            error = null
             try {
                 repository.observeInboxMessageInserts().collect { conversations = repository.inbox() }
             } catch (_: kotlinx.coroutines.CancellationException) {
@@ -125,112 +333,124 @@ fun ChatScreen(onBack: () -> Unit) {
             if (chat.type == "direct" && chat.requestStatus == "accepted") {
                 launch {
                     while (isActive) {
-                        try { peerHasReadLatest = repository.peerHasReadLatest(chat.id) } catch (_: Exception) { }
+                        try { peerHasReadLatest = runCatching { repository.peerHasReadLatest(chat.id) }.getOrDefault(false) } catch (_: Exception) { }
                         delay(5_000)
                     }
                 }
             }
             try {
+                if (chat.type == "group" && chat.requestStatus != "accepted") return@LaunchedEffect
                 repository.observeConversationMessages(chat.id).collect {
                     messages = repository.messages(chat.id)
                     if (chat.type == "direct" && chat.requestStatus == "accepted") {
-                        peerHasReadLatest = repository.peerHasReadLatest(chat.id)
+                        peerHasReadLatest = runCatching { repository.peerHasReadLatest(chat.id) }.getOrDefault(false)
                     }
                     conversations = repository.inbox()
                 }
             } catch (_: kotlinx.coroutines.CancellationException) {
                 throw kotlinx.coroutines.CancellationException()
             } catch (e: Exception) {
-                error = e.message ?: "Realtime connection unavailable. Use refresh to reload."
+                if (selected?.id == chat.id) {
+                    error = e.message ?: "Realtime connection unavailable. Use refresh to reload."
+                }
             }
         }
 
         Scaffold(
             containerColor = MaterialTheme.colorScheme.background,
             topBar = {
-                TopAppBar(
-                    title = {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(11.dp)) {
-                            ChatAvatar(chat.title, isGroup = chat.type == "group", size = 42)
-                            Column {
-                                Text(chat.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
-                                Text(if (chat.type == "group") "Group conversation" else "Direct conversation", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                        }
-                    },
-                    navigationIcon = {
-                        IconButton(onClick = { selected = null; refresh() }) {
-                            Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
-                        }
-                    },
-                    actions = {
-                        if (chat.type == "group" && chat.requestStatus == "accepted") {
-                            TextButton(onClick = {
-                                scope.launch {
-                                    try { groupDetails = repository.groupDetails(chat.id); groupManageOpen = true }
-                                    catch (e: Exception) { error = e.message ?: "Unable to load group details." }
-                                }
-                            }) { Text("Members") }
-                        }
+                ChatConversationHeader(
+                    title = chat.title,
+                    isGroup = chat.type == "group",
+                    canOpenIdentity = chat.type == "direct" || chat.requestStatus == "accepted",
+                    isPendingInvitation = chat.type == "group" && chat.requestStatus == "pending",
+                    avatarUrl = if (chat.type == "direct") profilesByUserId[chat.peerUserId]?.avatarUrl.orEmpty() else "",
+                    onBack = { closeConversation() },
+                    onIdentityClick = {
                         if (chat.type == "direct") {
-                            if (chat.requestStatus == "accepted") {
-                                Box {
-                                    TextButton(onClick = { categoryMenu = true }) { Text(chat.category.replaceFirstChar { it.uppercase() }) }
-                                    DropdownMenu(expanded = categoryMenu, onDismissRequest = { categoryMenu = false }) {
-                                        listOf("personal", "work").forEach { category ->
-                                            DropdownMenuItem(text = { Text(category.replaceFirstChar { it.uppercase() }) }, onClick = {
-                                                categoryMenu = false
-                                                scope.launch { try { repository.setCategory(chat.id, category); refresh() } catch (e: Exception) { error = e.message } }
-                                            })
-                                        }
-                                    }
+                            profileName = chat.title
+                            peerProfile = null
+                            profileOpen = true
+                            peerProfileLoading = true
+                            scope.launch {
+                                try {
+                                    peerProfile = repository.userProfiles(listOf(chat.peerUserId))[chat.peerUserId]
+                                } catch (e: Exception) {
+                                    error = e.message ?: "Contact profile could not be loaded."
+                                } finally {
+                                    peerProfileLoading = false
                                 }
                             }
-                            TextButton(onClick = { confirmBlock = true }) { Text("Block", color = MaterialTheme.colorScheme.error) }
+                        } else if (chat.requestStatus == "accepted") {
+                            scope.launch {
+                                error = null
+                                try {
+                                    groupDetails = repository.groupDetails(chat.id)
+                                    groupEditName = chat.title
+                                    groupManageOpen = true
+                                } catch (e: Exception) {
+                                    error = e.message ?: "Unable to load group details."
+                                }
+                            }
                         }
-                    },
-                    colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface)
+                    }
                 )
             },
             bottomBar = {
-                if (chat.requestStatus == "accepted") {
-                    Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 3.dp) {
-                        Row(
-                            Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 14.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.Bottom,
-                            horizontalArrangement = Arrangement.spacedBy(9.dp)
+                Column {
+                    if (chat.requestStatus == "accepted" && !chat.isBlockedByMe && !chat.isBlockedByPeer) {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth().navigationBarsPadding().imePadding(),
+                            color = Color.White,
+                            tonalElevation = 3.dp
                         ) {
-                            OutlinedTextField(
-                                value = messageText,
-                                onValueChange = { messageText = it },
-                                modifier = Modifier.weight(1f),
-                                placeholder = { Text("Write a message…") },
-                                maxLines = 4,
-                                shape = RoundedCornerShape(24.dp),
-                                colors = OutlinedTextFieldDefaults.colors(
-                                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-                                    focusedContainerColor = MaterialTheme.colorScheme.surface
+                            Row(
+                                Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 7.dp, bottom = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(9.dp)
+                            ) {
+                                OutlinedTextField(
+                                    value = messageText,
+                                    onValueChange = { messageText = it },
+                                    modifier = Modifier.weight(1f).height(50.dp),
+                                    placeholder = { Text("Write a message…") },
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(22.dp),
+                                    colors = OutlinedTextFieldDefaults.colors(
+                                        unfocusedContainerColor = Color(0xFFF7F8FA),
+                                        focusedContainerColor = Color.White
+                                    )
                                 )
-                            )
-                            FilledIconButton(
-                                onClick = {
-                                    val body = messageText.trim()
-                                    scope.launch {
-                                        busy = true
-                                        try {
-                                            repository.send(chat.id, body)
-                                            messageText = ""
-                                            messages = repository.messages(chat.id)
-                                            if (chat.type == "direct") peerHasReadLatest = repository.peerHasReadLatest(chat.id)
-                                            conversations = repository.inbox()
-                                        } catch (e: Exception) { error = e.message ?: "Message could not be sent." }
-                                        finally { busy = false }
-                                    }
-                                },
-                                enabled = messageText.isNotBlank() && !busy,
-                                modifier = Modifier.size(52.dp),
-                                shape = CircleShape
-                            ) { Text("↑", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold) }
+                                FilledIconButton(
+                                    onClick = {
+                                        val body = messageText.trim()
+                                        scope.launch {
+                                            busy = true
+                                            try {
+                                                repository.send(chat.id, body)
+                                                messageText = ""
+                                                messages = repository.messages(chat.id)
+                                                if (chat.type == "direct") peerHasReadLatest = runCatching { repository.peerHasReadLatest(chat.id) }.getOrDefault(false)
+                                                conversations = repository.inbox()
+                                            } catch (e: Exception) {
+                                                if (selected?.id == chat.id) {
+                                                    error = e.message ?: "Message could not be sent."
+                                                }
+                                            }
+                                            finally { busy = false }
+                                        }
+                                    },
+                                    enabled = messageText.isNotBlank() && !busy,
+                                    modifier = Modifier.size(50.dp),
+                                    shape = CircleShape,
+                                    colors = IconButtonDefaults.filledIconButtonColors(
+                                        containerColor = Color(0xFF175CD3),
+                                        contentColor = Color.White,
+                                        disabledContainerColor = Color(0xFFE4E7EC),
+                                        disabledContentColor = Color(0xFF98A2B3)
+                                    )
+                                ) { Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send message", modifier = Modifier.size(21.dp)) }
+                            }
                         }
                     }
                 }
@@ -264,11 +484,12 @@ fun ChatScreen(onBack: () -> Unit) {
                         }
                     }
                 }
-                error?.let { ChatInlineMessage(it, isError = true) }
+                error?.takeUnless { it.contains("messaging is unavailable for this conversation", ignoreCase = true) }
+                    ?.let { ChatInlineMessage(it, isError = true) }
                 if (messages.isEmpty() && !busy && chat.requestStatus == "accepted") {
                     Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            ChatAvatar(chat.title, isGroup = chat.type == "group", size = 68)
+                            ChatAvatar(chat.title, isGroup = chat.type == "group", size = 68, avatarUrl = profilesByUserId[chat.peerUserId]?.avatarUrl.orEmpty())
                             Text("Start the conversation", style = MaterialTheme.typography.titleMedium)
                             Text("Send a message to get things moving.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                         }
@@ -305,136 +526,700 @@ fun ChatScreen(onBack: () -> Unit) {
             }
         }
 
-        if (confirmBlock) {
-            AlertDialog(onDismissRequest = { confirmBlock = false }, title = { Text("Block ${chat.title}?") },
-                text = { Text("This will prevent further chat between both accounts until you unblock this user.") },
-                confirmButton = { TextButton(onClick = {
-                    confirmBlock = false
-                    scope.launch { try { repository.blockConversation(chat.id); selected = null; messages = emptyList(); peerHasReadLatest = false; messageText = ""; conversations = repository.inbox() } catch (e: Exception) { error = e.message } }
-                }) { Text("Block", color = MaterialTheme.colorScheme.error) } },
-                dismissButton = { TextButton(onClick = { confirmBlock = false }) { Text("Cancel") } })
-        }
         if (groupManageOpen && groupDetails != null) {
             val details = groupDetails!!
-            AlertDialog(
-                onDismissRequest = { groupManageOpen = false },
-                title = { Text("${details.title} · Members") },
-                text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("Owner: ${details.members.firstOrNull { it.userId == details.ownerId }?.displayName ?: "Group owner"}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        LazyColumn(Modifier.heightIn(max = 260.dp)) {
+            Dialog(onDismissRequest = { groupManageOpen = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp),
+                    shape = RoundedCornerShape(28.dp),
+                    color = Color.White,
+                    shadowElevation = 20.dp
+                ) {
+                    Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            ChatAvatar(details.title, isGroup = true, size = 50)
+                            Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                                Text("Group settings", fontWeight = FontWeight.Bold, color = Color(0xFF182230), style = MaterialTheme.typography.titleLarge)
+                                Text("Manage group details and members", color = Color(0xFF667085), style = MaterialTheme.typography.bodySmall)
+                            }
+                            IconButton(onClick = { groupManageOpen = false }) { Text("✕", color = Color(0xFF667085)) }
+                        }
+                        if (details.isOwner) {
+                            OutlinedTextField(
+                                value = groupEditName,
+                                onValueChange = { groupEditName = it },
+                                label = { Text("Group name") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(14.dp)
+                            )
+                            Button(
+                                enabled = groupEditName.isNotBlank() && groupEditName.trim() != details.title && !busy,
+                                onClick = {
+                                    scope.launch {
+                                        busy = true
+                                        try {
+                                            repository.renameGroup(chat.id, groupEditName)
+                                            val updated = repository.inbox()
+                                            conversations = updated
+                                            selected = updated.firstOrNull { it.id == chat.id }
+                                            groupDetails = repository.groupDetails(chat.id)
+                                            groupEditName = groupDetails?.title ?: groupEditName
+                                        } catch (e: Exception) { error = e.message ?: "Group name could not be updated." }
+                                        finally { busy = false }
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(14.dp)
+                            ) { Text(if (busy) "Saving…" else "Save group name") }
+                        } else {
+                            Text(details.title, fontWeight = FontWeight.SemiBold, color = Color(0xFF182230), style = MaterialTheme.typography.titleMedium)
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Members (${details.members.size})", fontWeight = FontWeight.SemiBold, color = Color(0xFF182230), modifier = Modifier.weight(1f))
+                            if (details.isOwner) {
+                                OutlinedButton(onClick = { error = null; manageSearchEmail = ""; manageSearchResults = emptyList(); manageSearchChecked = false; groupAddMembersOpen = true }, shape = RoundedCornerShape(13.dp)) {
+                                    Icon(Icons.Outlined.GroupAdd, contentDescription = null, modifier = Modifier.size(17.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Add members")
+                                }
+                            }
+                        }
+                        LazyColumn(Modifier.heightIn(max = 250.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             items(details.members, key = { it.userId }) { member ->
-                                ListItem(
-                                    leadingContent = { ChatAvatar(member.displayName.ifBlank { member.email }, size = 38) },
-                                    headlineContent = { Text(member.displayName.ifBlank { member.email }, fontWeight = FontWeight.SemiBold) },
-                                    supportingContent = { Text(if (member.isOwner) "Owner" else member.status.replaceFirstChar { it.uppercase() }) },
-                                    trailingContent = {
+                                Surface(color = Color(0xFFF8FAFC), shape = RoundedCornerShape(14.dp)) {
+                                    Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        ChatAvatar(member.displayName.ifBlank { member.email }, size = 38, avatarUrl = member.avatarUrl)
+                                        Column(Modifier.weight(1f).padding(start = 9.dp)) {
+                                            Text(member.displayName.ifBlank { member.email }, fontWeight = FontWeight.SemiBold, color = Color(0xFF182230), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text(if (member.isOwner) "Owner" else if (member.status == "pending") "Invitation pending" else "Member", color = Color(0xFF667085), style = MaterialTheme.typography.labelSmall)
+                                        }
                                         if (details.isOwner && member.userId != details.currentUserId) {
-                                            Row {
-                                                if (member.status == "accepted") TextButton(onClick = { transferTarget = ChatPerson(member.userId, member.email, member.displayName) }) { Text("Transfer") }
-                                                TextButton(onClick = {
-                                                    scope.launch {
-                                                        try { repository.removeGroupMember(chat.id, member.userId); groupDetails = repository.groupDetails(chat.id); refresh() }
-                                                        catch (e: Exception) { error = e.message }
-                                                    }
-                                                }) { Text("Remove", color = MaterialTheme.colorScheme.error) }
+                                            if (member.status == "accepted") {
+                                                IconButton(onClick = { transferTarget = ChatPerson(member.userId, member.email, member.displayName) }) {
+                                                    Icon(Icons.Outlined.SwapHoriz, contentDescription = "Transfer ownership", tint = Color(0xFF475467))
+                                                }
+                                            }
+                                            IconButton(onClick = { removeMemberTarget = member }) {
+                                                Icon(Icons.Outlined.Delete, contentDescription = "Remove member", tint = Color(0xFFB42318))
                                             }
                                         }
                                     }
-                                )
+                                }
                             }
                         }
+                        error?.let { Text(it, color = Color(0xFFB42318), style = MaterialTheme.typography.bodySmall) }
                         if (details.isOwner) {
-                            OutlinedTextField(value = manageSearchEmail, onValueChange = { manageSearchEmail = it }, label = { Text("Invite by exact email") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email), singleLine = true)
-                            TextButton(enabled = manageSearchEmail.contains("@") && !busy, onClick = {
-                                scope.launch { try { manageSearchResults = repository.searchUsers(manageSearchEmail) } catch (e: Exception) { error = e.message } }
-                            }) { Text("Search members") }
-                            manageSearchResults.filter { candidate -> details.members.none { it.userId == candidate.userId } }.forEach { person ->
-                                TextButton(onClick = {
-                                    scope.launch {
-                                        try { repository.addGroupMembers(chat.id, listOf(person.userId)); manageSearchResults = emptyList(); manageSearchEmail = ""; groupDetails = repository.groupDetails(chat.id); refresh() }
-                                        catch (e: Exception) { error = e.message }
-                                    }
-                                }) { Text("Invite ${person.displayName.ifBlank { person.email }}") }
+                            OutlinedButton(onClick = { confirmDeleteGroup = true }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFB42318))) {
+                                Icon(Icons.Outlined.Delete, contentDescription = null)
+                                Spacer(Modifier.width(7.dp))
+                                Text("Delete group")
                             }
                         } else {
-                            Text("You can leave this group at any time.", style = MaterialTheme.typography.bodySmall)
+                            OutlinedButton(onClick = { confirmLeaveGroup = true }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) { Text("Leave group") }
                         }
-                        if (!details.isOwner) TextButton(onClick = { confirmLeaveGroup = true }) { Text("Leave group", color = MaterialTheme.colorScheme.error) }
-                        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                        TextButton(onClick = { groupManageOpen = false }, modifier = Modifier.align(Alignment.End)) { Text("Close") }
                     }
-                },
-                confirmButton = { TextButton(onClick = { groupManageOpen = false }) { Text("Done") } }
-            )
+                }
+            }
         }
+
+        if (groupAddMembersOpen && groupDetails != null) {
+            Dialog(onDismissRequest = { groupAddMembersOpen = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+                Surface(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp), shape = RoundedCornerShape(26.dp), color = Color.White, shadowElevation = 18.dp) {
+                    Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text("Add group members", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = Color(0xFF182230))
+                        Text("Find an existing Ledger account by its exact email. The person will receive a group invitation.", style = MaterialTheme.typography.bodySmall, color = Color(0xFF667085))
+                        OutlinedTextField(value = manageSearchEmail, onValueChange = { manageSearchEmail = it.trim(); manageSearchResults = emptyList(); manageSearchChecked = false }, label = { Text("Gmail / Email address") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email), singleLine = true, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp))
+                        Button(enabled = Patterns.EMAIL_ADDRESS.matcher(manageSearchEmail.trim()).matches() && !busy, onClick = {
+                            scope.launch {
+                                busy = true
+                                try { manageSearchResults = repository.searchUsers(manageSearchEmail); manageSearchChecked = true }
+                                catch (e: Exception) { error = e.message ?: "Account search failed." }
+                                finally { busy = false }
+                            }
+                        }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) { Text(if (busy) "Checking…" else "Find account") }
+                        manageSearchResults.filter { candidate -> groupDetails?.members?.none { it.userId == candidate.userId } == true }.forEach { person ->
+                            Surface(color = Color(0xFFF7F9FC), shape = RoundedCornerShape(15.dp), modifier = Modifier.fillMaxWidth()) {
+                                Row(Modifier.padding(11.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    ChatAvatar(person.displayName.ifBlank { person.email }, size = 40, avatarUrl = person.avatarUrl)
+                                    Column(Modifier.weight(1f).padding(start = 9.dp)) {
+                                        Text(person.displayName.ifBlank { person.email }, fontWeight = FontWeight.SemiBold, color = Color(0xFF182230))
+                                        Text(person.email, style = MaterialTheme.typography.bodySmall, color = Color(0xFF667085))
+                                    }
+                                    TextButton(onClick = {
+                                        scope.launch {
+                                            busy = true
+                                            try {
+                                                repository.addGroupMembers(chat.id, listOf(person.userId))
+                                                groupDetails = repository.groupDetails(chat.id)
+                                                manageSearchResults = emptyList()
+                                                manageSearchEmail = ""
+                                                manageSearchChecked = false
+                                                error = null
+                                                groupAddMembersOpen = false
+                                                refresh()
+                                            } catch (e: Exception) { error = e.message ?: "Invitation could not be sent." }
+                                            finally { busy = false }
+                                        }
+                                    }, enabled = !busy) { Text("Invite") }
+                                }
+                            }
+                        }
+                        if (manageSearchChecked && manageSearchResults.isEmpty()) {
+                            Text("No existing Ledger account was found for this email.", color = Color(0xFF667085), style = MaterialTheme.typography.bodySmall)
+                        } else if (manageSearchEmail.isNotBlank() && !Patterns.EMAIL_ADDRESS.matcher(manageSearchEmail.trim()).matches()) {
+                            Text("Enter a valid email address.", color = Color(0xFF667085), style = MaterialTheme.typography.bodySmall)
+                        }
+                        error?.let { Text(it, color = Color(0xFFB42318), style = MaterialTheme.typography.bodySmall) }
+                        TextButton(onClick = { groupAddMembersOpen = false }, modifier = Modifier.align(Alignment.End)) { Text("Close") }
+                    }
+                }
+            }
+        }
+        if (removeMemberTarget != null) {
+            val member = removeMemberTarget!!
+            Dialog(onDismissRequest = { removeMemberTarget = null }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 26.dp),
+                    shape = RoundedCornerShape(26.dp),
+                    color = Color.White,
+                    shadowElevation = 20.dp
+                ) {
+                    Column(Modifier.padding(22.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text("Remove member?", color = Color(0xFF182230), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
+                        Text("${member.displayName.ifBlank { member.email }} will be removed from this group.", color = Color(0xFF667085), style = MaterialTheme.typography.bodyMedium)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+                            TextButton(onClick = { removeMemberTarget = null }) { Text("Cancel", color = Color(0xFF475467)) }
+                            Button(
+                                onClick = {
+                                    removeMemberTarget = null
+                                    scope.launch {
+                                        try {
+                                            repository.removeGroupMember(chat.id, member.userId)
+                                            groupDetails = repository.groupDetails(chat.id)
+                                            refresh()
+                                        } catch (e: Exception) { error = e.message ?: "Member could not be removed." }
+                                    }
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFB42318)),
+                                shape = RoundedCornerShape(13.dp)
+                            ) { Text("Remove") }
+                        }
+                    }
+                }
+            }
+        }
+
         if (transferTarget != null) {
             val target = transferTarget!!
-            AlertDialog(onDismissRequest = { transferTarget = null }, title = { Text("Transfer group ownership?") },
-                text = { Text("${target.displayName.ifBlank { target.email }} will become the group owner. You will remain a member.") },
-                confirmButton = { TextButton(onClick = {
-                    transferTarget = null
-                    scope.launch { try { repository.transferGroupOwnership(chat.id, target.userId); groupDetails = repository.groupDetails(chat.id); refresh() } catch (e: Exception) { error = e.message } }
-                }) { Text("Transfer") } }, dismissButton = { TextButton(onClick = { transferTarget = null }) { Text("Cancel") } })
+            Dialog(onDismissRequest = { transferTarget = null }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+                Surface(modifier = Modifier.fillMaxWidth().padding(horizontal = 26.dp), shape = RoundedCornerShape(26.dp), color = Color.White, shadowElevation = 20.dp) {
+                    Column(Modifier.padding(22.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text("Transfer group ownership?", color = Color(0xFF182230), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
+                        Text("${target.displayName.ifBlank { target.email }} will become the group owner. You will remain a member.", color = Color(0xFF667085), style = MaterialTheme.typography.bodyMedium)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                            TextButton(onClick = { transferTarget = null }) { Text("Cancel", color = Color(0xFF475467)) }
+                            Button(onClick = {
+                                transferTarget = null
+                                scope.launch { try { repository.transferGroupOwnership(chat.id, target.userId); groupDetails = repository.groupDetails(chat.id); refresh() } catch (e: Exception) { error = e.message } }
+                            }, shape = RoundedCornerShape(13.dp)) { Text("Transfer") }
+                        }
+                    }
+                }
+            }
+        }
+        if (confirmDeleteGroup) {
+            Dialog(onDismissRequest = { confirmDeleteGroup = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+                Surface(modifier = Modifier.fillMaxWidth().padding(horizontal = 26.dp), shape = RoundedCornerShape(26.dp), color = Color.White, shadowElevation = 20.dp) {
+                    Column(Modifier.padding(22.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text("Delete group?", color = Color(0xFF182230), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
+                        Text("This permanently deletes the group and its messages for every member. This cannot be undone.", color = Color(0xFF667085), style = MaterialTheme.typography.bodyMedium)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                            TextButton(onClick = { confirmDeleteGroup = false }) { Text("Cancel", color = Color(0xFF475467)) }
+                            Button(onClick = {
+                                confirmDeleteGroup = false
+                                scope.launch {
+                                    try {
+                                        repository.deleteGroup(chat.id)
+                                        groupManageOpen = false
+                                        groupDetails = null
+                                        selected = null
+                                        messages = emptyList()
+                                        refresh()
+                                    } catch (e: Exception) { error = e.message ?: "Group could not be deleted." }
+                                }
+                            }, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFB42318)), shape = RoundedCornerShape(13.dp)) { Text("Delete group") }
+                        }
+                    }
+                }
+            }
         }
         if (confirmLeaveGroup) {
-            AlertDialog(onDismissRequest = { confirmLeaveGroup = false }, title = { Text("Leave group?") },
-                text = { Text("You will no longer see this group or its messages.") },
-                confirmButton = { TextButton(onClick = {
-                    confirmLeaveGroup = false
-                    scope.launch { try { repository.leaveGroup(chat.id); groupManageOpen = false; selected = null; messages = emptyList(); refresh() } catch (e: Exception) { error = e.message } }
-                }) { Text("Leave") } }, dismissButton = { TextButton(onClick = { confirmLeaveGroup = false }) { Text("Cancel") } })
+            Dialog(onDismissRequest = { confirmLeaveGroup = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+                Surface(modifier = Modifier.fillMaxWidth().padding(horizontal = 26.dp), shape = RoundedCornerShape(26.dp), color = Color.White, shadowElevation = 20.dp) {
+                    Column(Modifier.padding(22.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text("Leave group?", color = Color(0xFF182230), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
+                        Text("You will no longer see this group or its messages.", color = Color(0xFF667085), style = MaterialTheme.typography.bodyMedium)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                            TextButton(onClick = { confirmLeaveGroup = false }) { Text("Cancel", color = Color(0xFF475467)) }
+                            Button(onClick = {
+                                confirmLeaveGroup = false
+                                scope.launch { try { repository.leaveGroup(chat.id); groupManageOpen = false; selected = null; messages = emptyList(); refresh() } catch (e: Exception) { error = e.message } }
+                            }, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFB42318)), shape = RoundedCornerShape(13.dp)) { Text("Leave group") }
+                        }
+                    }
+                }
+            }
+        }
+        if (profileOpen && chat.type == "direct") {
+            Scaffold(
+                modifier = Modifier.fillMaxSize(),
+                containerColor = Color(0xFFF4F7FB),
+                topBar = {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth().statusBarsPadding(),
+                        color = Color.White,
+                        shadowElevation = 2.dp
+                    ) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            IconButton(onClick = { profileOpen = false }, modifier = Modifier.size(44.dp)) {
+                                Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
+                            }
+                            Column(Modifier.weight(1f).padding(start = 6.dp)) {
+                                Text("Contact Profile", fontWeight = FontWeight.Bold, color = Color(0xFF182230), style = MaterialTheme.typography.titleLarge)
+                                Text("Contact details and chat controls", color = Color(0xFF667085), style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                    }
+                }
+            ) { profilePadding ->
+                Column(
+                    Modifier.fillMaxSize().padding(profilePadding).verticalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp, vertical = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(26.dp),
+                        color = Color.White,
+                        shadowElevation = 2.dp
+                    ) {
+                        Column(
+                            Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 22.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.BottomEnd) {
+                                ChatProfileAvatar(peerProfile?.avatarUrl.orEmpty(), chat.title, 116)
+                                Surface(shape = CircleShape, color = Color(0xFFEAF2FF), modifier = Modifier.size(30.dp)) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(Icons.Outlined.PersonOutline, contentDescription = null, tint = Color(0xFF175CD3), modifier = Modifier.size(17.dp))
+                                    }
+                                }
+                            }
+                            Text(peerProfile?.name?.ifBlank { chat.title } ?: chat.title, fontWeight = FontWeight.Bold, color = Color(0xFF182230), style = MaterialTheme.typography.headlineSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            if (peerProfile?.name.orEmpty().isNotBlank() && peerProfile?.name != chat.title) {
+                                Text("Saved as: ${chat.title}", color = Color(0xFF667085), style = MaterialTheme.typography.labelSmall)
+                            }
+                            Text(peerProfile?.email.orEmpty(), color = Color(0xFF667085), style = MaterialTheme.typography.bodySmall)
+                            if (peerProfileLoading) {
+                                CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                            }
+                            if (peerProfile?.status.orEmpty().isNotBlank()) {
+                                Surface(shape = RoundedCornerShape(50), color = Color(0xFFEAF7EF)) {
+                                    Text(peerProfile?.status.orEmpty(), modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp), color = Color(0xFF16803D), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                                }
+                            }
+                            if (peerProfile?.about.orEmpty().isNotBlank()) {
+                                Text(peerProfile?.about.orEmpty(), color = Color(0xFF475467), style = MaterialTheme.typography.bodyMedium, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                            }
+                            Text("LEDGER CONTACT", color = Color(0xFF98A2B3), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                        }
+                    }
+
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(22.dp),
+                        color = Color.White
+                    ) {
+                        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Text("Contact details", color = Color(0xFF182230), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                            OutlinedTextField(
+                                value = profileName,
+                                onValueChange = { profileName = it },
+                                label = { Text("Saved contact name") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(14.dp)
+                            )
+                            Text("Chat category", style = MaterialTheme.typography.labelMedium, color = Color(0xFF667085))
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                listOf("personal", "work").forEach { category ->
+                                    FilterChip(
+                                        selected = chat.category == category,
+                                        onClick = {
+                                            scope.launch {
+                                                try {
+                                                    repository.setCategory(chat.id, category)
+                                                    val updated = repository.inbox()
+                                                    conversations = updated
+                                                    selected = updated.firstOrNull { it.id == chat.id } ?: chat.copy(category = category)
+                                                } catch (e: Exception) { error = e.message ?: "Unable to update category." }
+                                            }
+                                        },
+                                        label = { Text(category.replaceFirstChar { it.uppercase() }) }
+                                    )
+                                }
+                            }
+                            if (chat.isBlockedByMe) {
+                                Text("This contact is blocked by you.", color = Color(0xFFB42318), style = MaterialTheme.typography.bodySmall)
+                            } else if (chat.isBlockedByPeer) {
+                                Text("This contact has blocked you.", color = Color(0xFFB42318), style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    }
+
+                    Text("Chat actions", color = Color(0xFF182230), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Button(
+                            onClick = {
+                                scope.launch {
+                                    profileSaving = true
+                                    try {
+                                        if (chat.peerUserId.isBlank()) throw IllegalStateException("Contact details are unavailable. Refresh the inbox.")
+                                        repository.setContactName(chat.peerUserId, profileName)
+                                        val updated = repository.inbox()
+                                        conversations = updated
+                                        selected = updated.firstOrNull { it.id == chat.id } ?: chat
+                                    } catch (e: Exception) { error = e.message ?: "Name could not be saved." }
+                                    finally { profileSaving = false }
+                                }
+                            },
+                            enabled = !profileSaving && profileName.isNotBlank() && profileName.length <= 60,
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(14.dp)
+                        ) { Text(if (profileSaving) "Saving…" else "Save name") }
+                        OutlinedButton(
+                            onClick = {
+                                scope.launch {
+                                    profileSaving = true
+                                    try {
+                                        if (chat.peerUserId.isBlank()) throw IllegalStateException("Contact details are unavailable. Refresh the inbox.")
+                                        else if (chat.isBlockedByMe) repository.unblockUser(chat.peerUserId)
+                                        else repository.blockConversation(chat.id)
+                                        val updated = repository.inbox()
+                                        conversations = updated
+                                        selected = updated.firstOrNull { it.id == chat.id } ?: chat.copy(isBlockedByMe = !chat.isBlockedByMe)
+                                    } catch (e: Exception) { error = e.message ?: "Block status could not be updated." }
+                                    finally { profileSaving = false }
+                                }
+                            },
+                            enabled = !profileSaving,
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = if (chat.isBlockedByMe) Color(0xFF16803D) else Color(0xFFB42318))
+                        ) { Text(if (chat.isBlockedByMe) "Unblock" else "Block") }
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OutlinedButton(
+                            onClick = { confirmClearChat = true },
+                            enabled = !profileSaving && chat.requestStatus == "accepted",
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(14.dp)
+                        ) {
+                            Icon(Icons.Outlined.Delete, contentDescription = null, modifier = Modifier.size(17.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Clear chat")
+                        }
+                        Button(
+                            onClick = { confirmDeleteChat = true },
+                            enabled = !profileSaving && chat.requestStatus == "accepted",
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFB42318))
+                        ) {
+                            Icon(Icons.Outlined.Delete, contentDescription = null, modifier = Modifier.size(17.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Delete chat")
+                        }
+                    }
+                    error?.let { ChatInlineMessage(it, isError = true) }
+                    Spacer(Modifier.height(18.dp))
+                }
+            }
+        }
+        if (confirmClearChat) {
+            AlertDialog(
+                onDismissRequest = { confirmClearChat = false },
+                title = { Text("Clear this chat?") },
+                text = { Text("Messages will be cleared from your account only. The other participant will still see their chat history.") },
+                confirmButton = {
+                    TextButton(onClick = {
+                        confirmClearChat = false
+                        scope.launch {
+                            profileSaving = true
+                            try {
+                                repository.clearChat(chat.id)
+                                messages = emptyList()
+                                conversations = repository.inbox()
+                                profileOpen = false
+                            } catch (e: Exception) { error = e.message ?: "Chat could not be cleared." }
+                            finally { profileSaving = false }
+                        }
+                    }) { Text("Clear", color = Color(0xFFB42318)) }
+                },
+                dismissButton = { TextButton(onClick = { confirmClearChat = false }) { Text("Cancel") } }
+            )
+        }
+        if (confirmDeleteChat) {
+            AlertDialog(
+                onDismissRequest = { confirmDeleteChat = false },
+                title = { Text("Delete chat?") },
+                text = { Text("This clears your chat history and removes the conversation from the Chat section. The contact will remain in Contacts, and the other person’s history will not be deleted.") },
+                confirmButton = {
+                    TextButton(onClick = {
+                        confirmDeleteChat = false
+                        scope.launch {
+                            profileSaving = true
+                            try {
+                                repository.deleteChat(chat.id)
+                                messages = emptyList()
+                                profileOpen = false
+                                closeConversation()
+                            } catch (e: Exception) { error = e.message ?: "Chat could not be deleted." }
+                            finally { profileSaving = false }
+                        }
+                    }) { Text("Delete chat", color = Color(0xFFB42318)) }
+                },
+                dismissButton = { TextButton(onClick = { confirmDeleteChat = false }) { Text("Cancel") } }
+            )
         }
         return
     }
 
     val filtered = conversations.filter { c ->
-        when (tab) {
-            "Personal" -> c.type == "direct" && c.category == "personal" && c.requestStatus != "pending"
-            "Work" -> c.type == "direct" && c.category == "work" && c.requestStatus != "pending"
+        val matchesSearch = inboxSearch.isBlank() || c.title.contains(inboxSearch, ignoreCase = true) || c.lastMessage.contains(inboxSearch, ignoreCase = true)
+        matchesSearch && when (tab) {
             "Groups" -> c.type == "group"
-            "Requests" -> c.type == "direct" && c.requestStatus == "pending"
+            "Work" -> c.type == "direct" && c.category.equals("work", ignoreCase = true)
+            "Personal" -> c.type == "direct" && !c.category.equals("work", ignoreCase = true)
             else -> true
         }
     }
 
+    ModalNavigationDrawer(
+        drawerState = chatDrawerState,
+        drawerContent = {
+            ModalDrawerSheet(
+                modifier = Modifier.width(316.dp),
+                drawerContainerColor = Color.White,
+                drawerContentColor = Color(0xFF182230)
+            ) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 18.dp)) {
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
+                            .clickable {
+                                scope.launch { chatDrawerState.close() }
+                                scope.launch {
+                                    runCatching { repository.myProfile() }.onSuccess { profile ->
+                                        myProfile = profile
+                                        myProfileName = profile.name
+                                        myProfileStatus = profile.status
+                                        myProfileAbout = profile.about
+                                        myProfileAvatar = profile.avatarUrl
+                                    }.onFailure { error = it.message ?: "Profile could not be loaded." }
+                                    myProfileOpen = true
+                                }
+                            }
+                            .padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        ChatProfileAvatar(myProfileAvatar, myProfileName.ifBlank { "Ledger user" }, 54)
+                        Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                            Text(myProfileName.ifBlank { myProfile?.email?.substringBefore('@') ?: "Your profile" }, fontWeight = FontWeight.Bold, color = Color(0xFF182230), maxLines = 1)
+                            Text(myProfileStatus.ifBlank { "Set your status" }, color = Color(0xFF667085), style = MaterialTheme.typography.bodySmall, maxLines = 1)
+                            Text("View and edit profile", color = Color(0xFF175CD3), style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                    HorizontalDivider(Modifier.padding(vertical = 12.dp), color = Color(0xFFEAECF0))
+                    Text("CHATS", modifier = Modifier.padding(start = 12.dp, bottom = 8.dp), color = Color(0xFF98A2B3), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                    NavigationDrawerItem(
+                        label = { Text("All conversations") }, selected = tab == "All",
+                        onClick = { tab = "All"; scope.launch { chatDrawerState.close() } },
+                        icon = { Icon(Icons.Outlined.ChatBubbleOutline, null) },
+                        colors = NavigationDrawerItemDefaults.colors(unselectedContainerColor = Color.Transparent, selectedContainerColor = Color(0xFFEAF2FF), selectedTextColor = Color(0xFF175CD3), selectedIconColor = Color(0xFF175CD3))
+                    )
+                    NavigationDrawerItem(
+                        label = { Text("Groups") }, selected = tab == "Groups",
+                        onClick = { tab = "Groups"; scope.launch { chatDrawerState.close() } },
+                        icon = { Icon(Icons.Outlined.Groups, null) },
+                        colors = NavigationDrawerItemDefaults.colors(unselectedContainerColor = Color.Transparent, selectedContainerColor = Color(0xFFEAF2FF), selectedTextColor = Color(0xFF175CD3), selectedIconColor = Color(0xFF175CD3))
+                    )
+                    NavigationDrawerItem(
+                        label = { Text("Work") }, selected = tab == "Work",
+                        onClick = { tab = "Work"; scope.launch { chatDrawerState.close() } },
+                        icon = { Icon(Icons.Outlined.WorkOutline, null) },
+                        colors = NavigationDrawerItemDefaults.colors(unselectedContainerColor = Color.Transparent, selectedContainerColor = Color(0xFFEAF2FF), selectedTextColor = Color(0xFF175CD3), selectedIconColor = Color(0xFF175CD3))
+                    )
+                    NavigationDrawerItem(
+                        label = { Text("Personal") }, selected = tab == "Personal",
+                        onClick = { tab = "Personal"; scope.launch { chatDrawerState.close() } },
+                        icon = { Icon(Icons.Outlined.PersonOutline, null) },
+                        colors = NavigationDrawerItemDefaults.colors(unselectedContainerColor = Color.Transparent, selectedContainerColor = Color(0xFFEAF2FF), selectedTextColor = Color(0xFF175CD3), selectedIconColor = Color(0xFF175CD3))
+                    )
+                    HorizontalDivider(Modifier.padding(vertical = 10.dp), color = Color(0xFFEAECF0))
+                    NavigationDrawerItem(
+                        label = { Text("Contacts") }, selected = contactsOpen,
+                        onClick = { contactsOpen = true; scope.launch { chatDrawerState.close() } },
+                        icon = { Icon(Icons.Outlined.PersonOutline, null) },
+                        colors = NavigationDrawerItemDefaults.colors(unselectedContainerColor = Color.Transparent)
+                    )
+                    NavigationDrawerItem(
+                        label = { Text("Create a group") }, selected = false,
+                        onClick = { groupOpen = true; scope.launch { chatDrawerState.close() } },
+                        icon = { Icon(Icons.Outlined.GroupAdd, null) },
+                        colors = NavigationDrawerItemDefaults.colors(unselectedContainerColor = Color.Transparent)
+                    )
+                    NavigationDrawerItem(
+                        label = { Text("Refresh conversations") }, selected = false,
+                        onClick = { refresh(); scope.launch { chatDrawerState.close() } },
+                        icon = { Icon(Icons.Outlined.Refresh, null) },
+                        colors = NavigationDrawerItemDefaults.colors(unselectedContainerColor = Color.Transparent)
+                    )
+                }
+            }
+        }
+    ) {
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        Text("Messages", style = MaterialTheme.typography.titleLarge)
-                        Text("Stay connected with your people", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (contactsOpen) {
+                Surface(Modifier.fillMaxWidth().statusBarsPadding(), color = Color.Transparent) {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = { contactsOpen = false }) {
+                            Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
+                        }
+                        Text("Contacts", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = Color(0xFF182230))
+                        Spacer(Modifier.weight(1f))
+                        IconButton(onClick = { loadContacts() }) {
+                            Icon(Icons.Outlined.Refresh, contentDescription = "Refresh contacts")
+                        }
                     }
-                },
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back") } },
-                actions = {
-                    IconButton(onClick = { refresh() }) { Icon(Icons.Outlined.Refresh, contentDescription = "Refresh") }
-                    TextButton(onClick = { scope.launch { try { blockedUsers = repository.blockedUsers(); blockedOpen = true } catch (e: Exception) { error = e.message } } }) { Text("Blocked") }
-                    IconButton(onClick = { searchOpen = true }) { Icon(Icons.Outlined.PersonAdd, contentDescription = "Find user") }
-                    IconButton(onClick = { groupOpen = true }) { Icon(Icons.Outlined.GroupAdd, contentDescription = "Create group") }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface)
+                }
+            } else {
+                ChatHeader(
+                    searchValue = inboxSearch,
+                    onSearchChange = { inboxSearch = it },
+                    onMenuClick = { scope.launch { chatDrawerState.open() } },
+                    isLedgerOnline = chatOnline,
+                    isOnlineChecking = chatOnlineChecking,
+                    onCheckOnlineClick = { checkLedgerOnlineConnection() },
+                    showRetry = chatOnlineRetry
+                )
+            }
+        },
+        bottomBar = {
+            LedgerBottomNavigation(
+                selectedTab = "chat",
+                isPremium = isPremium,
+                onPartiesClick = onBack,
+                onExpensesClick = onExpensesClick,
+                onGroupSharingClick = onGroupSharingClick,
+                onCalculateClick = onCalculateClick,
+                onWriteClick = onWriteClick,
+                onSalesClick = onSalesClick,
+                onPlayClick = onPlayClick,
+                onChatClick = {}
             )
-        }
-    ) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding)) {
-            Surface(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-                shape = RoundedCornerShape(22.dp),
-                color = MaterialTheme.colorScheme.primaryContainer
-            ) {
-                Row(Modifier.padding(horizontal = 18.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("Your conversations", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
-                        Text("Private chats and group discussions, all in one place.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f))
-                    }
-                    Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surface.copy(alpha = 0.75f), modifier = Modifier.size(48.dp)) {
-                        Box(contentAlignment = Alignment.Center) { Text(conversations.size.toString(), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold) }
+        },
+        floatingActionButton = {
+            if (!contactsOpen) {
+                Surface(
+                    modifier = Modifier.size(58.dp).clip(CircleShape).clickable { contactsOpen = true },
+                    shape = CircleShape,
+                    color = Color(0xFFFFC247),
+                    shadowElevation = 7.dp
+                ) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Outlined.PersonAdd, contentDescription = "Contacts", tint = Color(0xFF302000), modifier = Modifier.size(25.dp))
                     }
                 }
             }
-
+        }
+    ) { padding ->
+        if (contactsOpen) {
+            Column(Modifier.fillMaxSize().padding(padding)) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Button(onClick = { searchOpen = true }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(14.dp)) {
+                        Icon(Icons.Outlined.PersonAdd, contentDescription = null)
+                        Spacer(Modifier.width(7.dp))
+                        Text("Add People")
+                    }
+                    OutlinedButton(onClick = { groupOpen = true }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(14.dp)) {
+                        Icon(Icons.Outlined.GroupAdd, contentDescription = null)
+                        Spacer(Modifier.width(7.dp))
+                        Text("Group")
+                    }
+                }
+                contactsError?.let { ChatInlineMessage(it, isError = true) }
+                when {
+                    contactsLoading && contacts.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator()
+                    }
+                    contacts.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(28.dp)) {
+                            Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer, modifier = Modifier.size(72.dp)) {
+                                Box(contentAlignment = Alignment.Center) { Icon(Icons.Outlined.PersonOutline, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(32.dp)) }
+                            }
+                            Text("No contacts yet", style = MaterialTheme.typography.titleMedium)
+                            Text("Add a Ledger account or connect people through Online Groups, Attendance or Supplier.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                    else -> LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 4.dp, bottom = 20.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items(contacts, key = { it.userId }) { contact ->
+                            Surface(
+                                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(17.dp)).clickable {
+                                    scope.launch {
+                                        busy = true
+                                        try {
+                                            val existing = conversations.firstOrNull { it.type == "direct" && it.peerUserId == contact.userId && it.requestStatus == "accepted" }
+                                            val item = existing ?: repository.openDirect(contact.userId)
+                                            loadMessages(item, fromContacts = true)
+                                        } catch (e: Exception) {
+                                            contactsError = e.message ?: "Chat could not be opened."
+                                        } finally {
+                                            busy = false
+                                        }
+                                    }
+                                },
+                                color = Color.White,
+                                shape = RoundedCornerShape(17.dp),
+                                shadowElevation = 1.dp
+                            ) {
+                                Row(Modifier.fillMaxWidth().padding(horizontal = 13.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    ChatAvatar(contact.displayName.ifBlank { contact.email }, size = 48, avatarUrl = contact.avatarUrl)
+                                    Column(Modifier.weight(1f).padding(start = 11.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                        Text(contact.displayName.ifBlank { contact.email.substringBefore('@').ifBlank { "Ledger contact" } }, fontWeight = FontWeight.SemiBold, color = Color(0xFF182230), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        if (contact.email.isNotBlank()) Text(contact.email, style = MaterialTheme.typography.bodySmall, color = Color(0xFF667085), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(contact.sources.ifBlank { "Chat" }, style = MaterialTheme.typography.labelSmall, color = Color(0xFF175CD3), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
+                                    Icon(Icons.Outlined.ChatBubbleOutline, contentDescription = "Open chat", tint = Color(0xFF175CD3))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
+        Column(Modifier.fillMaxSize().padding(padding)) {
             ScrollableTabRow(
                 selectedTabIndex = tabs.indexOf(tab),
                 edgePadding = 14.dp,
@@ -453,11 +1238,11 @@ fun ChatScreen(onBack: () -> Unit) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(28.dp)) {
                         Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer, modifier = Modifier.size(72.dp)) {
-                            Box(contentAlignment = Alignment.Center) { Text(if (tab == "Requests") "✉" else "✦", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.primary) }
+                            Box(contentAlignment = Alignment.Center) { Text(if (tab == "Groups") "▦" else "✦", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.primary) }
                         }
-                        Text(if (tab == "Requests") "No message requests" else "No conversations yet", style = MaterialTheme.typography.titleMedium)
-                        Text(if (tab == "Requests") "New chat requests will appear here." else "Start a direct chat or create a group to begin.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        if (tab != "Requests") Button(onClick = { searchOpen = true }) { Text("Find people") }
+                        Text(if (tab == "Groups") "No groups yet" else "No conversations yet", style = MaterialTheme.typography.titleMedium)
+                        Text(if (tab == "Groups") "Create a group to start a shared conversation." else "Start a direct chat or create a group to begin.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Button(onClick = { contactsOpen = true }) { Text("Open Contacts") }
                     }
                 }
             } else {
@@ -467,7 +1252,50 @@ fun ChatScreen(onBack: () -> Unit) {
                     verticalArrangement = Arrangement.spacedBy(9.dp)
                 ) {
                     items(filtered, key = { it.id }) { item ->
-                        ChatConversationCard(item = item, onClick = { loadMessages(item) })
+                        ChatConversationCard(item = item, avatarUrl = profilesByUserId[item.peerUserId]?.avatarUrl.orEmpty(), onClick = { loadMessages(item) })
+                    }
+                }
+            }
+        }
+        }
+    }
+    }
+
+    if (myProfileOpen) {
+        Dialog(onDismissRequest = { if (!myProfileSaving && !myAvatarUploading) myProfileOpen = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+            Surface(Modifier.fillMaxWidth().padding(horizontal = 20.dp), shape = RoundedCornerShape(28.dp), color = Color.White, shadowElevation = 20.dp) {
+                Column(Modifier.fillMaxWidth().padding(22.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("My profile", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = Color(0xFF182230))
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        ChatProfileAvatar(myProfileAvatar, myProfileName.ifBlank { "You" }, 76)
+                        Column(Modifier.weight(1f)) {
+                            Text(myProfile?.email.orEmpty(), style = MaterialTheme.typography.bodySmall, color = Color(0xFF667085), maxLines = 1)
+                            OutlinedButton(onClick = { avatarPicker.launch("image/*") }, enabled = !myAvatarUploading) {
+                                if (myAvatarUploading) CircularProgressIndicator(Modifier.size(15.dp), strokeWidth = 2.dp) else Text("Change photo")
+                            }
+                        }
+                    }
+                    OutlinedTextField(value = myProfileName, onValueChange = { myProfileName = it }, label = { Text("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp))
+                    OutlinedTextField(value = myProfileStatus, onValueChange = { myProfileStatus = it.take(80) }, label = { Text("Status") }, placeholder = { Text("Available, Busy, At work…") }, singleLine = true, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp))
+                    OutlinedTextField(value = myProfileAbout, onValueChange = { myProfileAbout = it.take(160) }, label = { Text("About") }, placeholder = { Text("A little about you") }, modifier = Modifier.fillMaxWidth(), minLines = 2, maxLines = 3, shape = RoundedCornerShape(14.dp))
+                    Text("Your name is shown to other people in direct chats and group member lists.", style = MaterialTheme.typography.bodySmall, color = Color(0xFF667085))
+                    error?.let { Text(it, color = Color(0xFFB42318), style = MaterialTheme.typography.bodySmall) }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OutlinedButton(onClick = { myProfileOpen = false }, modifier = Modifier.weight(1f), enabled = !myProfileSaving && !myAvatarUploading) { Text("Cancel") }
+                        Button(onClick = {
+                            scope.launch {
+                                myProfileSaving = true
+                                try {
+                                    repository.updateMyProfile(myProfileName, myProfileStatus, myProfileAbout, myProfileAvatar)
+                                    myProfile = repository.myProfile()
+                                    myProfileOpen = false
+                                    refresh()
+                                } catch (e: Exception) { error = e.message ?: "Profile could not be saved." }
+                                finally { myProfileSaving = false }
+                            }
+                        }, enabled = myProfileName.trim().length >= 2 && !myProfileSaving && !myAvatarUploading, modifier = Modifier.weight(1f), shape = RoundedCornerShape(14.dp)) {
+                            if (myProfileSaving) CircularProgressIndicator(Modifier.size(17.dp), strokeWidth = 2.dp, color = Color.White) else Text("Save profile")
+                        }
                     }
                 }
             }
@@ -475,109 +1303,258 @@ fun ChatScreen(onBack: () -> Unit) {
     }
 
     if (searchOpen) {
-        AlertDialog(
-            onDismissRequest = { searchOpen = false },
-            title = { Text("Find people") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Search for an existing Ledger Online user by their exact email address.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    OutlinedTextField(value = searchEmail, onValueChange = { searchEmail = it }, label = { Text("Email address") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email), singleLine = true, modifier = Modifier.fillMaxWidth())
-                    Button(onClick = {
-                        scope.launch { busy = true; error = null; try { results = repository.searchUsers(searchEmail) } catch (e: Exception) { error = e.message } finally { busy = false } }
-                    }, enabled = searchEmail.contains("@") && !busy, modifier = Modifier.fillMaxWidth()) { Text(if (busy) "Searching…" else "Search users") }
-                    results.forEach { person ->
-                        ListItem(
-                            leadingContent = { ChatAvatar(person.displayName.ifBlank { person.email }, size = 40) },
-                            headlineContent = { Text(person.displayName.ifBlank { person.email }, fontWeight = FontWeight.SemiBold) },
-                            supportingContent = { Text(person.email) },
-                            modifier = Modifier.clip(RoundedCornerShape(14.dp)).clickable {
-                                scope.launch { try { val item = repository.openDirect(person.userId); searchOpen = false; refresh(); loadMessages(item) } catch (e: Exception) { error = e.message } }
-                            }
+        Dialog(onDismissRequest = { searchOpen = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+            Surface(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 22.dp),
+                shape = RoundedCornerShape(28.dp),
+                color = Color.White,
+                shadowElevation = 18.dp
+            ) {
+                Column(Modifier.padding(22.dp), verticalArrangement = Arrangement.spacedBy(13.dp)) {
+                    Text("Add People", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = Color(0xFF182230))
+                    Text("Enter the email linked to an existing Ledger account. Add opens a direct chat immediately.", style = MaterialTheme.typography.bodySmall, color = Color(0xFF667085))
+                    OutlinedTextField(
+                        value = searchName,
+                        onValueChange = { searchName = it },
+                        label = { Text("Name") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            unfocusedContainerColor = Color(0xFFF8FAFC),
+                            focusedContainerColor = Color.White,
+                            focusedBorderColor = Color(0xFFB7C7DD),
+                            unfocusedBorderColor = Color(0xFFE4E7EC),
+                            focusedLabelColor = Color(0xFF175CD3),
+                            unfocusedLabelColor = Color(0xFF667085)
                         )
+                    )
+                    OutlinedTextField(
+                        value = searchEmail,
+                        onValueChange = { searchEmail = it.trim() },
+                        label = { Text("Gmail / Email address") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            unfocusedContainerColor = Color(0xFFF8FAFC),
+                            focusedContainerColor = Color.White,
+                            focusedBorderColor = Color(0xFFB7C7DD),
+                            unfocusedBorderColor = Color(0xFFE4E7EC),
+                            focusedLabelColor = Color(0xFF175CD3),
+                            unfocusedLabelColor = Color(0xFF667085)
+                        )
+                    )
+                    when {
+                        searchChecking -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            CircularProgressIndicator(Modifier.size(17.dp), strokeWidth = 2.dp)
+                            Text("Checking account…", color = Color(0xFF667085), style = MaterialTheme.typography.bodySmall)
+                        }
+                        results.isNotEmpty() -> {
+                            Text("Account found", color = Color(0xFF16803D), fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelMedium)
+                            results.forEach { person ->
+                                Surface(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable {
+                                    scope.launch {
+                                        try {
+                                            var item = repository.openDirect(person.userId)
+                                            if (searchName.isNotBlank()) repository.setContactName(person.userId, searchName.trim())
+                                            val latest = repository.inbox()
+                                            conversations = latest
+                                            item = latest.firstOrNull { it.id == item.id } ?: item
+                                            searchOpen = false
+                                            searchEmail = ""
+                                            searchName = ""
+                                            loadMessages(item, fromContacts = contactsOpen)
+                                        }
+                                        catch (e: Exception) { error = e.message }
+                                    }
+                                }, color = Color(0xFFF7F9FC), shape = RoundedCornerShape(16.dp)) {
+                                    Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        ChatAvatar(person.displayName.ifBlank { person.email }, size = 42, avatarUrl = person.avatarUrl)
+                                        Column(Modifier.weight(1f).padding(start = 10.dp)) {
+                                            Text(person.displayName.ifBlank { person.email }, fontWeight = FontWeight.SemiBold, color = Color(0xFF182230))
+                                            Text(person.email, style = MaterialTheme.typography.bodySmall, color = Color(0xFF667085))
+                                        }
+                                        Text("Add", color = Color(0xFF175CD3), fontWeight = FontWeight.SemiBold)
+                                    }
+                                }
+                            }
+                        }
+                        searchChecked && results.isEmpty() -> {
+                            Text(
+                                "No Align Ledger account is registered with this email. Add People works only with existing Ledger accounts.",
+                                color = Color(0xFF667085),
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                        else -> Text("Enter a valid email address. We will check whether the account exists.", color = Color(0xFF98A2B3), style = MaterialTheme.typography.bodySmall)
                     }
-                    TextButton(onClick = {
-                        val body = "Hi! I am using Align Ledger. You can connect with me and chat directly through the app. Download Align Ledger: https://play.google.com/store/apps/details?id=in.alignos.ledger"
-                        val intent = Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:")).apply { putExtra("sms_body", body) }
-                        try { context.startActivity(intent); searchOpen = false } catch (_: Exception) { error = "No SMS app is available on this device." }
-                    }) { Text("Invite someone by SMS") }
                     error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                    TextButton(onClick = { searchOpen = false }) { Text("Close", color = Color(0xFF475467)) }
                 }
-            },
-            confirmButton = { TextButton(onClick = { searchOpen = false }) { Text("Close") } }
-        )
+            }
+        }
     }
 
     if (groupOpen) {
-        AlertDialog(
-            onDismissRequest = { groupOpen = false },
-            title = { Text("Create a group") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                    OutlinedTextField(value = groupName, onValueChange = { groupName = it }, label = { Text("Group name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(value = groupSearchEmail, onValueChange = { groupSearchEmail = it }, label = { Text("Invite by exact email") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email), singleLine = true, modifier = Modifier.fillMaxWidth())
-                    OutlinedButton(enabled = groupSearchEmail.contains("@") && !busy, onClick = {
-                        scope.launch { try { groupSearchResults = repository.searchUsers(groupSearchEmail) } catch (e: Exception) { error = e.message } }
-                    }, modifier = Modifier.fillMaxWidth()) { Text("Search members") }
-                    groupSearchResults.filter { p -> createGroupMembers.none { it.userId == p.userId } }.forEach { person ->
-                        TextButton(onClick = { createGroupMembers = createGroupMembers + person; groupSearchResults = emptyList(); groupSearchEmail = "" }) {
-                            Text("+ ${person.displayName.ifBlank { person.email }}")
+        Dialog(onDismissRequest = { groupOpen = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+            Surface(modifier = Modifier.fillMaxWidth().padding(horizontal = 22.dp), shape = RoundedCornerShape(28.dp), color = Color.White, shadowElevation = 18.dp) {
+                Column(Modifier.padding(22.dp), verticalArrangement = Arrangement.spacedBy(13.dp)) {
+                    Text("Create a group", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = Color(0xFF182230))
+                    Text("Set a name for your group. You can add members from Group settings after creation.", style = MaterialTheme.typography.bodySmall, color = Color(0xFF667085))
+                    OutlinedTextField(value = groupName, onValueChange = { groupName = it }, label = { Text("Group name") }, singleLine = true, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp))
+                    error?.let { Text(it, color = Color(0xFFB42318), style = MaterialTheme.typography.bodySmall) }
+                    Button(enabled = groupName.isNotBlank() && !busy, onClick = {
+                        scope.launch {
+                            busy = true
+                            try {
+                                val id = repository.createGroup(groupName, emptyList())
+                                groupName = ""
+                                groupOpen = false
+                                refresh()
+                                val item = repository.inbox().firstOrNull { it.id == id }
+                                if (item != null) loadMessages(item, fromContacts = contactsOpen)
+                            } catch (e: Exception) { error = e.message ?: "Group could not be created." }
+                            finally { busy = false }
                         }
-                    }
-                    if (createGroupMembers.isNotEmpty()) {
-                        Text("SELECTED MEMBERS", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        createGroupMembers.forEach { person ->
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                ChatAvatar(person.displayName.ifBlank { person.email }, size = 34)
-                                Text(person.displayName.ifBlank { person.email }, modifier = Modifier.weight(1f).padding(start = 9.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                TextButton(onClick = { createGroupMembers = createGroupMembers.filterNot { it.userId == person.userId } }) { Text("Remove") }
-                            }
-                        }
-                    }
-                    error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                    }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) { Text(if (busy) "Creating…" else "Create group") }
+                    TextButton(onClick = { groupOpen = false; groupName = "" }, modifier = Modifier.align(Alignment.End)) { Text("Cancel") }
                 }
-            },
-            confirmButton = {
-                Button(enabled = groupName.isNotBlank() && !busy, onClick = {
-                    scope.launch {
-                        busy = true
-                        try {
-                            val id = repository.createGroup(groupName, createGroupMembers.map { it.userId })
-                            groupName = ""; groupSearchEmail = ""; groupSearchResults = emptyList(); createGroupMembers = emptyList(); groupOpen = false
-                            refresh(); val item = repository.inbox().firstOrNull { it.id == id }; if (item != null) loadMessages(item)
-                        } catch (e: Exception) { error = e.message } finally { busy = false }
-                    }
-                }) { Text("Create group") }
-            },
-            dismissButton = { TextButton(onClick = { groupOpen = false; createGroupMembers = emptyList(); groupSearchResults = emptyList() }) { Text("Cancel") } }
-        )
+            }
+        }
     }
 
-    if (blockedOpen) {
-        AlertDialog(
-            onDismissRequest = { blockedOpen = false },
-            title = { Text("Blocked users") },
-            text = {
-                if (blockedUsers.isEmpty()) Text("You have not blocked anyone.")
-                else LazyColumn(Modifier.heightIn(max = 320.dp)) {
-                    items(blockedUsers, key = { it.userId }) { person ->
-                        ListItem(
-                            leadingContent = { ChatAvatar(person.displayName.ifBlank { person.email }, size = 38) },
-                            headlineContent = { Text(person.displayName.ifBlank { person.email }) },
-                            supportingContent = { Text(person.email) },
-                            trailingContent = {
-                                TextButton(onClick = { scope.launch { try { repository.unblockUser(person.userId); blockedUsers = repository.blockedUsers(); refresh() } catch (e: Exception) { error = e.message } } }) { Text("Unblock") }
-                            }
-                        )
+
+}
+
+@Composable
+private fun ChatHeader(
+    searchValue: String,
+    onSearchChange: (String) -> Unit,
+    onMenuClick: () -> Unit,
+    isLedgerOnline: Boolean,
+    isOnlineChecking: Boolean,
+    onCheckOnlineClick: () -> Unit,
+    showRetry: Boolean = false,
+    showBack: Boolean = false,
+    onBack: () -> Unit = {}
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth().statusBarsPadding(),
+        color = Color.Transparent,
+        tonalElevation = 0.dp
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (showBack) {
+                Surface(shape = CircleShape, color = Color.White, shadowElevation = 1.dp) {
+                    IconButton(onClick = onBack, modifier = Modifier.size(46.dp)) {
+                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
                     }
                 }
-            },
-            confirmButton = { TextButton(onClick = { blockedOpen = false }) { Text("Done") } }
-        )
+                Spacer(Modifier.width(7.dp))
+            }
+            OutlinedTextField(
+                value = searchValue,
+                onValueChange = onSearchChange,
+                modifier = Modifier.weight(1f).height(52.dp),
+                singleLine = true,
+                shape = RoundedCornerShape(16.dp),
+                leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = "Search") },
+                placeholder = { Text("Search", fontSize = 14.sp) },
+                trailingIcon = {
+                    val status = when {
+                        isOnlineChecking -> "Checking"
+                        isLedgerOnline -> "Online"
+                        showRetry -> "Retry"
+                        else -> "Not connected"
+                    }
+                    val tint = when {
+                        isOnlineChecking -> MaterialTheme.colorScheme.onSurfaceVariant
+                        isLedgerOnline -> Color(0xFF2E7D32)
+                        showRetry -> MaterialTheme.colorScheme.error
+                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                    }
+                    Row(
+                        modifier = Modifier.padding(start = 2.dp, end = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(status, fontSize = 10.sp, color = tint, maxLines = 1)
+                        IconButton(onClick = onCheckOnlineClick, modifier = Modifier.size(32.dp), enabled = !isOnlineChecking) {
+                            if (isOnlineChecking) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                            else Icon(Icons.Outlined.CloudDone, contentDescription = "Check Ledger Online connection", tint = tint, modifier = Modifier.size(19.dp))
+                        }
+                    }
+                },
+                colors = OutlinedTextFieldDefaults.colors(
+                    unfocusedContainerColor = Color.White,
+                    focusedContainerColor = Color.White
+                )
+            )
+            Spacer(Modifier.width(8.dp))
+            Surface(shape = CircleShape, color = Color.White, shadowElevation = 1.dp) {
+                IconButton(onClick = onMenuClick, modifier = Modifier.size(46.dp)) {
+                    Icon(Icons.Outlined.MoreVert, contentDescription = "Open navigation sidebar")
+                }
+            }
+        }
     }
 }
 
 @Composable
-private fun ChatConversationCard(item: ChatConversation, onClick: () -> Unit) {
+private fun ChatConversationHeader(
+    title: String,
+    isGroup: Boolean,
+    canOpenIdentity: Boolean,
+    isPendingInvitation: Boolean,
+    avatarUrl: String = "",
+    onBack: () -> Unit,
+    onIdentityClick: () -> Unit
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth().statusBarsPadding(),
+        color = Color.White,
+        shadowElevation = 2.dp
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            IconButton(onClick = onBack, modifier = Modifier.size(42.dp)) {
+                Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back", tint = Color(0xFF344054))
+            }
+            Row(
+                modifier = Modifier.weight(1f).clip(RoundedCornerShape(14.dp))
+                    .then(if (canOpenIdentity) Modifier.clickable(onClick = onIdentityClick) else Modifier)
+                    .padding(horizontal = 3.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                ChatAvatar(title, isGroup = isGroup, size = 44, avatarUrl = avatarUrl)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold, color = Color(0xFF182230))
+                    Text(
+                        when {
+                            isPendingInvitation -> "Group invitation pending"
+                            isGroup -> "Tap to view group settings"
+                            else -> "Tap to view profile"
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color(0xFF667085)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChatConversationCard(item: ChatConversation, avatarUrl: String = "", onClick: () -> Unit) {
     val pending = item.requestStatus == "pending"
     Card(
         onClick = onClick,
@@ -587,7 +1564,7 @@ private fun ChatConversationCard(item: ChatConversation, onClick: () -> Unit) {
         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
     ) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 13.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
-            ChatAvatar(item.title, isGroup = item.type == "group", size = 52)
+            ChatAvatar(item.title, isGroup = item.type == "group", size = 52, avatarUrl = avatarUrl)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -595,10 +1572,17 @@ private fun ChatConversationCard(item: ChatConversation, onClick: () -> Unit) {
                     Text(chatClock(item.updatedAt), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Text(item.lastMessage.ifBlank { if (item.type == "group") "Group conversation" else "Start a conversation" }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Surface(shape = RoundedCornerShape(50), color = if (pending) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.surfaceVariant) {
+                if (item.isBlockedByMe || item.isBlockedByPeer || pending) {
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = if (pending) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.surfaceVariant
+                    ) {
                         Text(
-                            text = if (pending) "REQUEST" else if (item.type == "group") "GROUP" else item.category.uppercase().ifBlank { "PERSONAL" },
+                            text = when {
+                                item.isBlockedByMe -> "BLOCKED"
+                                item.isBlockedByPeer -> "UNAVAILABLE"
+                                else -> "REQUEST"
+                            },
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                             style = MaterialTheme.typography.labelSmall,
                             color = if (pending) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -616,15 +1600,37 @@ private fun ChatConversationCard(item: ChatConversation, onClick: () -> Unit) {
 }
 
 @Composable
-private fun ChatAvatar(name: String, isGroup: Boolean = false, size: Int = 44) {
+private fun ChatProfileAvatar(url: String, name: String, size: Int) {
+    Surface(shape = CircleShape, color = Color(0xFFEAF2FF), modifier = Modifier.size(size.dp)) {
+        if (url.isNotBlank()) {
+            AsyncImage(model = url, contentDescription = "Profile photo", modifier = Modifier.fillMaxSize().clip(CircleShape), contentScale = ContentScale.Crop)
+        } else {
+            Box(contentAlignment = Alignment.Center) {
+                Text(name.trim().firstOrNull()?.uppercase() ?: "U", color = Color(0xFF175CD3), fontWeight = FontWeight.Bold, fontSize = (size / 2.5).sp)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChatAvatar(name: String, isGroup: Boolean = false, size: Int = 44, avatarUrl: String = "") {
     val initials = name.trim().split(Regex("\\s+")).filter { it.isNotBlank() }.take(2).mapNotNull { it.firstOrNull()?.uppercaseChar() }.joinToString("").ifBlank { "A" }
     Surface(
         modifier = Modifier.size(size.dp),
         shape = CircleShape,
         color = if (isGroup) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.primaryContainer
     ) {
-        Box(contentAlignment = Alignment.Center) {
-            Text(if (isGroup) "${initials.take(1)}" else initials, color = if (isGroup) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onPrimaryContainer, fontWeight = FontWeight.Bold, style = if (size >= 50) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleSmall)
+        if (avatarUrl.isNotBlank()) {
+            AsyncImage(
+                model = avatarUrl,
+                contentDescription = "$name profile photo",
+                modifier = Modifier.fillMaxSize().clip(CircleShape),
+                contentScale = ContentScale.Crop
+            )
+        } else {
+            Box(contentAlignment = Alignment.Center) {
+                Text(if (isGroup) initials.take(1) else initials, color = if (isGroup) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onPrimaryContainer, fontWeight = FontWeight.Bold, style = if (size >= 50) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleSmall)
+            }
         }
     }
 }

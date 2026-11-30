@@ -17,7 +17,7 @@ import kotlinx.serialization.json.jsonPrimitive
 data class AttendanceStaffRecord(
     val id: String,
     @SerialName("workplace_id") val workplaceId: String,
-    @SerialName("local_staff_id") val localStaffId: Long,
+    @SerialName("local_staff_id") val localStaffId: Long? = null,
     @SerialName("display_name") val displayName: String,
     val email: String,
     @SerialName("email_normalized") val emailNormalized: String,

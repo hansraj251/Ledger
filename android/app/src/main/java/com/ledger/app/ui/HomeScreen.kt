@@ -173,6 +173,11 @@ onSalesClick: () -> Unit = {},
     val scope = rememberCoroutineScope()
     var staffMembers by remember { mutableStateOf<List<StaffEntity>>(emptyList()) }
     var showAddStaffDialog by rememberSaveable { mutableStateOf(false) }
+    var showAddAttendanceStaffDialog by rememberSaveable { mutableStateOf(false) }
+    var attendanceStaffName by rememberSaveable { mutableStateOf("") }
+    var attendanceStaffEmail by rememberSaveable { mutableStateOf("") }
+    var attendanceStaffError by remember { mutableStateOf<String?>(null) }
+    var isSavingAttendanceStaff by remember { mutableStateOf(false) }
     var newStaffName by rememberSaveable { mutableStateOf("") }
     var newStaffMobile by rememberSaveable { mutableStateOf("") }
     var newStaffRole by rememberSaveable { mutableStateOf("") }
@@ -2753,6 +2758,29 @@ item {
                         Spacer(Modifier.width(8.dp))
                         Text("Add Staff")
                     }
+
+                    androidx.compose.material3.OutlinedButton(
+                        onClick = {
+                            showAddOptionsDialog = false
+                            if (!hasLedgerOnlineAccount) {
+                                onProfileClick()
+                            } else {
+                                attendanceStaffName = ""
+                                attendanceStaffEmail = ""
+                                attendanceStaffError = null
+                                showAddAttendanceStaffDialog = true
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.CloudDone,
+                            contentDescription = null
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text("Attendance")
+                    }
                 }
             },
             confirmButton = {
@@ -2848,6 +2876,126 @@ item {
         )
     }
 
+    if (showAddAttendanceStaffDialog) {
+        AlertDialog(
+            onDismissRequest = {
+                if (!isSavingAttendanceStaff) showAddAttendanceStaffDialog = false
+            },
+            containerColor = Color.White,
+            shape = RoundedCornerShape(22.dp),
+            title = {
+                Text(
+                    "Add Attendance Staff",
+                    fontWeight = FontWeight.Bold,
+                    color = Color(0xFF20243A)
+                )
+            },
+            text = {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(
+                        "Enter the staff member's name and Ledger Online Gmail.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color(0xFF555555)
+                    )
+                    OutlinedTextField(
+                        value = attendanceStaffName,
+                        onValueChange = {
+                            attendanceStaffName = it
+                            attendanceStaffError = null
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("Staff Name") },
+                        singleLine = true,
+                        enabled = !isSavingAttendanceStaff
+                    )
+                    OutlinedTextField(
+                        value = attendanceStaffEmail,
+                        onValueChange = {
+                            attendanceStaffEmail = it
+                            attendanceStaffError = null
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("Staff Gmail") },
+                        placeholder = { Text("name@gmail.com") },
+                        singleLine = true,
+                        enabled = !isSavingAttendanceStaff,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email)
+                    )
+                    attendanceStaffError?.let {
+                        Text(
+                            it,
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val name = attendanceStaffName.trim()
+                        val email = attendanceStaffEmail.trim()
+                        if (name.isBlank()) {
+                            attendanceStaffError = "Enter staff name."
+                        } else if (!android.util.Patterns.EMAIL_ADDRESS.matcher(email).matches() || !email.endsWith("@gmail.com", ignoreCase = true)) {
+                            attendanceStaffError = "Enter a valid Gmail address."
+                        } else {
+                            isSavingAttendanceStaff = true
+                            attendanceStaffError = null
+                            scope.launch {
+                                try {
+                                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                        AttendanceOwnerRepository().registerStaff(
+                                            localStaffId = null,
+                                            displayName = name,
+                                            email = email
+                                        )
+                                    }
+                                    showAddAttendanceStaffDialog = false
+                                    attendanceStaffName = ""
+                                    attendanceStaffEmail = ""
+                                    attendanceStaffError = null
+                                    onAttendanceDataChanged()
+                                    android.widget.Toast.makeText(
+                                        context,
+                                        "Attendance invitation sent to $email.",
+                                        android.widget.Toast.LENGTH_LONG
+                                    ).show()
+                                } catch (error: Exception) {
+                                    attendanceStaffError =
+                                        error.localizedMessage ?: "Unable to send attendance invitation."
+                                } finally {
+                                    isSavingAttendanceStaff = false
+                                }
+                            }
+                        }
+                    },
+                    enabled = !isSavingAttendanceStaff
+                ) {
+                    if (isSavingAttendanceStaff) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp
+                        )
+                    } else {
+                        Text("Send Invitation")
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showAddAttendanceStaffDialog = false },
+                    enabled = !isSavingAttendanceStaff
+                ) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
     if (showAddStaffDialog) {
         StaffFormDialog(
             title = "Add Staff",
@@ -2855,8 +3003,8 @@ item {
             initialMobile = newStaffMobile,
             initialRole = newStaffRole,
             initialSalary = newStaffSalary,
-            showAttendanceEmail = true,
-            attendanceSetupError = attendanceSetupError,
+            showAttendanceEmail = false,
+            attendanceSetupError = null,
             initialJoiningDate = runCatching {
                 java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
                     .apply { isLenient = false }
@@ -2865,96 +3013,56 @@ item {
             showSalary = true,
             saving = isSavingStaff,
             onDismiss = { if (!isSavingStaff) showAddStaffDialog = false },
-            onSave = { name, mobile, role, date, salaryText, attendanceEmail ->
-                if (com.ledger.app.backup.DriveAccountBinding.currentAccountId(context) == null) {
-                    onDriveConnectionRequired()
-                } else if (attendanceEmail.isNotBlank() && cloudUser == null) {
-                    attendanceSetupError =
-                        "Connect the owner's Google account from Profile before enabling online attendance."
-                } else {
-                    isSavingStaff = true
-                    attendanceSetupError = null
-                    val salary = salaryText.toDoubleOrNull() ?: 0.0
-                    scope.launch {
-                        var insertedStaffId: Long? = null
-                        var attendanceRegistered = false
-                        try {
-                            insertedStaffId = kotlinx.coroutines.withContext(
-                                kotlinx.coroutines.Dispatchers.IO
-                            ) {
-                                val dao = LedgerDatabaseProvider.get(context).staffDao()
-                                val id = dao.insertStaff(
-                                    StaffEntity(
-                                        name = name,
-                                        mobile = mobile,
-                                        role = role,
-                                        joiningDate = date
+            onSave = { name, mobile, role, date, salaryText, _ ->
+                isSavingStaff = true
+                val salary = salaryText.toDoubleOrNull() ?: 0.0
+                scope.launch {
+                    try {
+                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                            val dao = LedgerDatabaseProvider.get(context).staffDao()
+                            val id = dao.insertStaff(
+                                StaffEntity(
+                                    name = name,
+                                    mobile = mobile,
+                                    role = role,
+                                    joiningDate = date
+                                )
+                            )
+                            if (salary > 0.0) {
+                                dao.insertSalaryRevision(
+                                    SalaryRevisionEntity(
+                                        staffId = id,
+                                        amount = salary,
+                                        effectiveDate = date,
+                                        note = "Starting salary"
                                     )
                                 )
-                                if (salary > 0.0) {
-                                    dao.insertSalaryRevision(
-                                        SalaryRevisionEntity(
-                                            staffId = id,
-                                            amount = salary,
-                                            effectiveDate = date,
-                                            note = "Starting salary"
-                                        )
-                                    )
-                                }
-                                id
                             }
-
-                            if (attendanceEmail.isNotBlank()) {
-                                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                                    AttendanceOwnerRepository().registerStaff(
-                                        localStaffId = insertedStaffId!!,
-                                        displayName = name,
-                                        email = attendanceEmail
-                                    )
-                                }
-                                attendanceRegistered = true
-                            }
-
-                            staffMembers = kotlinx.coroutines.withContext(
-                                kotlinx.coroutines.Dispatchers.IO
-                            ) {
-                                LedgerDatabaseProvider.get(context).staffDao().getAllStaff()
-                            }
-                            showAddStaffDialog = false
-                            newStaffName = ""
-                            newStaffMobile = ""
-                            newStaffRole = ""
-                            newStaffSalary = ""
-                            attendanceSetupError = null
-                            newStaffJoiningDate = java.text.SimpleDateFormat(
-                                "yyyy-MM-dd", java.util.Locale.US
-                            ).format(java.util.Date())
-                            onDataChanged()
-                            if (attendanceRegistered) {
-                                onAttendanceDataChanged()
-                            }
-                        } catch (error: Exception) {
-                            android.util.Log.e("LedgerStaff", "Unable to save/register staff", error)
-                            if (insertedStaffId != null && !attendanceRegistered && attendanceEmail.isNotBlank()) {
-                                runCatching {
-                                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                                        val dao = LedgerDatabaseProvider.get(context).staffDao()
-                                        dao.deleteSalaryRevisionsForStaff(insertedStaffId!!)
-                                        dao.deleteStaffById(insertedStaffId!!)
-                                    }
-                                }
-                                attendanceSetupError =
-                                    "Online attendance registration failed: ${error.localizedMessage ?: "Please try again."} Staff was not added."
-                            } else {
-                                android.widget.Toast.makeText(
-                                    context,
-                                    error.localizedMessage ?: "Unable to save staff.",
-                                    android.widget.Toast.LENGTH_LONG
-                                ).show()
-                            }
-                        } finally {
-                            isSavingStaff = false
                         }
+
+                        staffMembers = kotlinx.coroutines.withContext(
+                            kotlinx.coroutines.Dispatchers.IO
+                        ) {
+                            LedgerDatabaseProvider.get(context).staffDao().getAllStaff()
+                        }
+                        showAddStaffDialog = false
+                        newStaffName = ""
+                        newStaffMobile = ""
+                        newStaffRole = ""
+                        newStaffSalary = ""
+                        newStaffJoiningDate = java.text.SimpleDateFormat(
+                            "yyyy-MM-dd", java.util.Locale.US
+                        ).format(java.util.Date())
+                        onDataChanged()
+                    } catch (error: Exception) {
+                        android.util.Log.e("LedgerStaff", "Unable to save local staff", error)
+                        android.widget.Toast.makeText(
+                            context,
+                            error.localizedMessage ?: "Unable to save staff.",
+                            android.widget.Toast.LENGTH_LONG
+                        ).show()
+                    } finally {
+                        isSavingStaff = false
                     }
                 }
             }
@@ -3288,9 +3396,7 @@ title = { Text("Delete Party?") },
                                     else MaterialTheme.colorScheme.onPrimary
                             ),
                             onClick = {
-                                if (partyName.isNotBlank() && com.ledger.app.backup.DriveAccountBinding.currentAccountId(context) == null) {
-                                    onDriveConnectionRequired()
-                                } else if (partyName.isNotBlank()) {
+                                if (partyName.isNotBlank()) {
                                     isSavingParty = true
 
                                     scope.launch {
@@ -3617,9 +3723,7 @@ title = { Text("Delete Party?") },
                         enabled = newGroupName.isNotBlank() && !isSavingGroup,
                         onClick = {
                             val name = newGroupName.trim()
-                            if (name.isNotEmpty() && com.ledger.app.backup.DriveAccountBinding.currentAccountId(context) == null) {
-                                onDriveConnectionRequired()
-                            } else if (name.isNotEmpty()) {
+                            if (name.isNotEmpty()) {
                                 isSavingGroup = true
                                 scope.launch {
                                     val latestGroups =

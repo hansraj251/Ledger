@@ -857,7 +857,16 @@ private fun OnlineDiceTile(
     ) {
         Column(Modifier.fillMaxSize().padding(3.dp), horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center) {
-            Text(symbol.onlineGlyph(), fontSize = 20.sp)
+            Text(
+                symbol.onlineGlyph(),
+                color = if (symbol in setOf(
+                    NorseDiceSymbol.BLADE,
+                    NorseDiceSymbol.ARROW,
+                    NorseDiceSymbol.RUNE,
+                    NorseDiceSymbol.WARD
+                )) OnlineGold else OnlineText,
+                fontSize = 20.sp
+            )
             Text(symbol.name, color = if (selected) OnlineGold else OnlineMuted, fontSize = 7.sp, fontWeight = FontWeight.Bold)
         }
     }
@@ -898,7 +907,7 @@ private fun NorseDiceSymbol.onlineGlyph(): String = when (this) {
     NorseDiceSymbol.BLADE -> "⚔"
     NorseDiceSymbol.ARROW -> "➶"
     NorseDiceSymbol.GUARD -> "🛡"
-    NorseDiceSymbol.WARD -> "◈"
+    NorseDiceSymbol.WARD -> "ᛉ"
     NorseDiceSymbol.RAIDER -> "🪙"
     NorseDiceSymbol.RUNE -> "ᚱ"
 }

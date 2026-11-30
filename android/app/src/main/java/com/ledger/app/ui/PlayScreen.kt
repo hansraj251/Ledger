@@ -110,6 +110,7 @@ fun PlayScreen(
     var isOnlineConnected by remember { mutableStateOf<Boolean?>(null) }
     var connectionCheckError by remember { mutableStateOf<String?>(null) }
     var connectionCheckTrigger by remember { mutableStateOf(0) }
+    var shouldCheckOnline by remember { mutableStateOf(false) }
     var authenticatedUserId by remember { mutableStateOf<String?>(null) }
     var displayName by remember { mutableStateOf<String?>(null) }
     var isPlayerProfileResolved by remember { mutableStateOf(false) }
@@ -169,13 +170,16 @@ fun PlayScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) connectionCheckTrigger++
+            if (event == Lifecycle.Event.ON_RESUME && shouldCheckOnline) {
+                connectionCheckTrigger++
+            }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    LaunchedEffect(currentUserId, connectionCheckTrigger) {
+    LaunchedEffect(currentUserId, connectionCheckTrigger, shouldCheckOnline) {
+        if (!shouldCheckOnline) return@LaunchedEffect
         isConnectionChecking = true
         isPlayerProfileResolved = false
         connectionCheckError = null
@@ -240,6 +244,7 @@ fun PlayScreen(
             connectionCheckError = error.message ?: "Unable to reach Ledger Online."
         } finally {
             isConnectionChecking = false
+            shouldCheckOnline = false
         }
     }
 
@@ -436,7 +441,7 @@ fun PlayScreen(
                     }
                 },
                 actions = {
-                    if (page != "sudoku") {
+                    if (page != "sudoku" && page != "home") {
                     val statusText = when {
                         isConnectionChecking -> "Checking"
                         isOnlineConnected == true -> "Online"
@@ -454,7 +459,10 @@ fun PlayScreen(
                     ) {
                         Text(statusText, color = statusColor, fontSize = 11.sp, maxLines = 1)
                         IconButton(
-                            onClick = { connectionCheckTrigger++ },
+                            onClick = {
+                                shouldCheckOnline = true
+                                connectionCheckTrigger++
+                            },
                             enabled = !isConnectionChecking
                         ) {
                             if (isConnectionChecking) {
@@ -548,7 +556,13 @@ fun PlayScreen(
                         }
                     }
                     Card(
-                        modifier = Modifier.fillMaxWidth().clickable { page = "modes" },
+                        modifier = Modifier.fillMaxWidth().clickable {
+                            errorMessage = null
+                            connectionCheckError = null
+                            page = "modes"
+                            shouldCheckOnline = true
+                            connectionCheckTrigger++
+                        },
                         colors = CardDefaults.cardColors(containerColor = Color.White),
                         border = BorderStroke(1.dp, Color(0xFFE7EAF0)),
                         shape = RoundedCornerShape(20.dp)
@@ -614,7 +628,13 @@ fun PlayScreen(
                         }
                     }
                     Card(
-                        modifier = Modifier.fillMaxWidth().clickable { page = "norse_online" },
+                        modifier = Modifier.fillMaxWidth().clickable {
+                            errorMessage = null
+                            connectionCheckError = null
+                            page = "norse_online"
+                            shouldCheckOnline = true
+                            connectionCheckTrigger++
+                        },
                         colors = CardDefaults.cardColors(containerColor = Color(0xFF17232D)),
                         border = BorderStroke(1.dp, Color(0xFF6B552F)),
                         shape = RoundedCornerShape(20.dp)
@@ -864,7 +884,22 @@ fun PlayScreen(
                 }
 
                 "norse_online" -> {
-                    NorseDiceOnlineScreen(onBack = { page = "home" })
+                    when {
+                        isConnectionChecking -> {
+                            CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally))
+                            Text("Checking Ledger Online account…", color = PlayMuted, fontSize = 13.sp)
+                        }
+                        isOnlineConnected == true -> {
+                            NorseDiceOnlineScreen(onBack = { page = "home" })
+                        }
+                        else -> {
+                            Text(
+                                connectionCheckError ?: "Connect your Ledger Online account to play Norse Dice Arena.",
+                                color = MaterialTheme.colorScheme.error,
+                                fontSize = 14.sp
+                            )
+                        }
+                    }
                 }
             }
 

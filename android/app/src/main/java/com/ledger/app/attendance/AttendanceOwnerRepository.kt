@@ -44,7 +44,7 @@ class AttendanceOwnerRepository {
     }
 
     suspend fun registerStaff(
-        localStaffId: Long,
+        localStaffId: Long?,
         displayName: String,
         email: String
     ): String {
@@ -53,7 +53,11 @@ class AttendanceOwnerRepository {
         return supabase.postgrest.rpc(
             "register_attendance_staff",
             buildJsonObject {
-                put("p_local_staff_id", localStaffId)
+                if (localStaffId == null) {
+                    put("p_local_staff_id", kotlinx.serialization.json.JsonNull)
+                } else {
+                    put("p_local_staff_id", localStaffId)
+                }
                 put("p_display_name", displayName)
                 put("p_email", email.trim())
             }

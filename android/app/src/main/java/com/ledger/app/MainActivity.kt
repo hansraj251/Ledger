@@ -596,23 +596,17 @@ fun setDailyExpenseScreenVisible(visible: Boolean) {
                 }
 
                 val openPlaySection: () -> Unit = {
-                    val signedInUserId = CloudAuthManager(this@MainActivity).currentUser()?.userId
-                    onlineAccountUserId = signedInUserId
-                    if (signedInUserId.isNullOrBlank()) {
-                        Toast.makeText(
-                            this@MainActivity,
-                            "Connect your Ledger Online account to play.",
-                            Toast.LENGTH_LONG
-                        ).show()
-                        showProfileScreen = true
-                    } else {
-                        showSalesScreen = false
-                        setDailyExpenseScreenVisible(false)
-                        showGroupSharingScreen = false
-                        showCalculateScreen = false
-                        showWriteScreen = false
-                        showPlayScreen = true
-                    }
+                    // Play home and offline games are accessible without Ledger Online.
+                    // Online authentication is checked only when an online game is selected.
+                    onlineAccountUserId =
+                        CloudAuthManager(this@MainActivity).currentUser()?.userId.orEmpty()
+
+                    showSalesScreen = false
+                    setDailyExpenseScreenVisible(false)
+                    showGroupSharingScreen = false
+                    showCalculateScreen = false
+                    showWriteScreen = false
+                    showPlayScreen = true
                 }
 
                 BackHandler(enabled = showAttendanceScreen || showStaffAttendanceScreen || showDailyExpenseScreen || showGroupSharingScreen || showCalculateScreen || showWriteScreen || showSalesScreen || showPlayScreen || showSupplyScreen) {
@@ -732,7 +726,18 @@ LaunchedEffect(showOnePartyReport, selectedReportParty?.id) {
 
                 LaunchedEffect(initialDriveSetupRequired) {
                     if (!initialDriveSetupRequired) {
-                        googleDriveSyncCoordinator.resume()
+                        when (BackupDestinationStore.get(applicationContext)) {
+                            BackupDestinationStore.LEDGER_ONLINE -> {
+                                if (CloudAuthManager(applicationContext).currentUser() != null) {
+                                    googleDriveSyncCoordinator.resume()
+                                }
+                            }
+                            BackupDestinationStore.PERSONAL_DRIVE -> {
+                                if (!DriveAccountBinding.currentAccountId(applicationContext).isNullOrBlank()) {
+                                    googleDriveSyncCoordinator.resume()
+                                }
+                            }
+                        }
                     }
                 }
                 LaunchedEffect(
@@ -1031,33 +1036,7 @@ LaunchedEffect(showOnePartyReport, selectedReportParty?.id) {
                                     Toast.makeText(this, error.message ?: "Could not change backup destination.", Toast.LENGTH_LONG).show()
                                 }
                             } else {
-                                val user = CloudAuthManager(applicationContext).currentUser()
-                                if (user == null) {
-                                    Toast.makeText(this, "Sign in to Ledger Online before selecting this backup destination.", Toast.LENGTH_LONG).show()
-                                } else {
-                                    Toast.makeText(this, "Uploading the first full Ledger Online backup...", Toast.LENGTH_LONG).show()
-                                    supabaseLedgerBackup.upload(
-                                        database = ledgerSqliteDatabase,
-                                        userId = user.userId,
-                                        overwrite = false
-                                    ) { result ->
-                                        result.onSuccess {
-                                            try {
-                                                BackupDestinationStore.set(applicationContext, BackupDestinationStore.LEDGER_ONLINE)
-                                                googleDriveSyncCoordinator.onAuthorizationCancelled()
-                                                googleDriveSyncCoordinator.markSupabaseBackupCompleted(user.userId)
-                                                onApplied(true)
-                                                Toast.makeText(this, "Ledger Online backup created. Automatic sync enabled.", Toast.LENGTH_LONG).show()
-                                            } catch (error: Exception) {
-                                                onApplied(false)
-                                                Toast.makeText(this, error.message ?: "Backup destination could not be saved.", Toast.LENGTH_LONG).show()
-                                            }
-                                        }.onFailure { error ->
-                                            onApplied(false)
-                                            Toast.makeText(this, "First Ledger Online backup was not created: ${error.message ?: "Unknown error"}. Existing cloud backup, if any, was not overwritten. Use Restore from Ledger Online if this is your existing account backup.", Toast.LENGTH_LONG).show()
-                                        }
-                                    }
-                                }
+                                beginLedgerOnlineDestinationSelection(onApplied)
                             }
                         },
                         onRestoreFromSupabase = {
@@ -1778,6 +1757,217 @@ LaunchedEffect(showOnePartyReport, selectedReportParty?.id) {
      * A first-time Drive connection must check and restore the remote backup
      * before local data can be synced to that account.
      */
+
+    /**
+     * Select Ledger Online only after checking whether this account already has a backup.
+     * The first upload is deliberately non-overwriting. A conflict requires an explicit choice.
+     */
+    private fun beginLedgerOnlineDestinationSelection(onApplied: (Boolean) -> Unit) {
+        val user = CloudAuthManager(applicationContext).currentUser()
+        if (user == null) {
+            onApplied(false)
+            Toast.makeText(
+                this,
+                "Sign in to Ledger Online before selecting this backup destination.",
+                Toast.LENGTH_LONG
+            ).show()
+            return
+        }
+
+        Toast.makeText(
+            this,
+            "Checking Ledger Online backup...",
+            Toast.LENGTH_SHORT
+        ).show()
+
+        supabaseLedgerBackup.upload(
+            database = ledgerSqliteDatabase,
+            userId = user.userId,
+            overwrite = false
+        ) { result ->
+            result.onSuccess {
+                completeLedgerOnlineDestinationSelection(
+                    userId = user.userId,
+                    onApplied = onApplied,
+                    successMessage = "Ledger Online backup created. Automatic sync enabled."
+                )
+            }.onFailure { error ->
+                if (isLedgerOnlineBackupAlreadyExists(error)) {
+                    showLedgerOnlineBackupConflictDialog(user.userId, onApplied)
+                } else {
+                    onApplied(false)
+                    Toast.makeText(
+                        this,
+                        "Ledger Online backup check/upload failed: ${error.message ?: "Unknown error"}",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
+        }
+    }
+
+    private fun isLedgerOnlineBackupAlreadyExists(error: Throwable): Boolean {
+        val detail = (error.message.orEmpty() + " " + error.toString()).lowercase()
+        return detail.contains("already exists") ||
+            detail.contains("alreadyexist") ||
+            detail.contains("duplicate") ||
+            detail.contains("http 409") ||
+            detail.contains("status code 409") ||
+            detail.contains("status: 409")
+    }
+
+    private fun showLedgerOnlineBackupConflictDialog(
+        userId: String,
+        onApplied: (Boolean) -> Unit
+    ) {
+        if (isFinishing || isDestroyed) {
+            onApplied(false)
+            return
+        }
+
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Ledger Online Backup Already Exists")
+            .setMessage(
+                "A Ledger backup already exists in this Ledger Online account. " +
+                    "Choose how you want to continue.\n\n" +
+                    "Restore Backup: replace the data currently on this device with the cloud backup. " +
+                    "A local safety copy will be saved before replacement.\n\n" +
+                    "Upload Local Data: keep the data on this device and replace the existing cloud backup.\n\n" +
+                    "Later: leave both backups unchanged."
+            )
+            .setPositiveButton("Restore Backup") { _, _ ->
+                restoreLedgerOnlineBackup(userId, onApplied)
+            }
+            .setNegativeButton("Upload Local Data") { _, _ ->
+                uploadLocalDataToLedgerOnline(userId, onApplied)
+            }
+            .setNeutralButton("Later") { _, _ ->
+                onApplied(false)
+                Toast.makeText(
+                    this,
+                    "No backup was changed. You can choose again later.",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+            .setOnCancelListener {
+                onApplied(false)
+            }
+            .show()
+    }
+
+    private fun completeLedgerOnlineDestinationSelection(
+        userId: String,
+        onApplied: (Boolean) -> Unit,
+        successMessage: String
+    ) {
+        try {
+            BackupDestinationStore.set(
+                applicationContext,
+                BackupDestinationStore.LEDGER_ONLINE
+            )
+            googleDriveSyncCoordinator.onAuthorizationCancelled()
+            googleDriveSyncCoordinator.markSupabaseBackupCompleted(userId)
+            onApplied(true)
+            Toast.makeText(this, successMessage, Toast.LENGTH_LONG).show()
+        } catch (error: Exception) {
+            onApplied(false)
+            Toast.makeText(
+                this,
+                error.message ?: "Ledger Online backup destination could not be saved.",
+                Toast.LENGTH_LONG
+            ).show()
+        }
+    }
+
+    private fun uploadLocalDataToLedgerOnline(
+        userId: String,
+        onApplied: (Boolean) -> Unit
+    ) {
+        Toast.makeText(
+            this,
+            "Uploading local Ledger data and replacing the cloud backup...",
+            Toast.LENGTH_LONG
+        ).show()
+
+        supabaseLedgerBackup.upload(
+            database = ledgerSqliteDatabase,
+            userId = userId,
+            overwrite = true
+        ) { result ->
+            result.onSuccess {
+                completeLedgerOnlineDestinationSelection(
+                    userId = userId,
+                    onApplied = onApplied,
+                    successMessage = "Local data uploaded. Existing Ledger Online backup replaced."
+                )
+            }.onFailure { error ->
+                onApplied(false)
+                Toast.makeText(
+                    this,
+                    "Local data upload failed: ${error.message ?: "Unknown error"}. The existing cloud backup was not intentionally replaced.",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }
+    }
+
+    private fun restoreLedgerOnlineBackup(
+        userId: String,
+        onApplied: (Boolean) -> Unit
+    ) {
+        val currentUser = CloudAuthManager(applicationContext).currentUser()
+        if (currentUser?.userId != userId) {
+            onApplied(false)
+            Toast.makeText(
+                this,
+                "Ledger Online account changed. No data was restored.",
+                Toast.LENGTH_LONG
+            ).show()
+            return
+        }
+
+        googleDriveSyncCoordinator.pause()
+        Toast.makeText(this, "Downloading Ledger Online backup...", Toast.LENGTH_SHORT).show()
+        supabaseLedgerBackup.download(userId) { result ->
+            result.onSuccess { file ->
+                try {
+                    installValidatedDatabase(file)
+                    completeLedgerOnlineDestinationSelection(
+                        userId = userId,
+                        onApplied = onApplied,
+                        successMessage = "Ledger Online backup restored. Restarting Ledger..."
+                    )
+                    window.decorView.postDelayed({
+                        val launchIntent = packageManager.getLaunchIntentForPackage(packageName)
+                        finishAffinity()
+                        if (launchIntent != null) {
+                            launchIntent.addFlags(
+                                Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
+                            )
+                            startActivity(launchIntent)
+                        }
+                    }, 500)
+                } catch (error: Exception) {
+                    googleDriveSyncCoordinator.onAuthorizationCancelled()
+                    onApplied(false)
+                    Toast.makeText(
+                        this,
+                        "Restore failed: ${error.message ?: "Unable to install backup"}",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            }.onFailure { error ->
+                googleDriveSyncCoordinator.onAuthorizationCancelled()
+                onApplied(false)
+                Toast.makeText(
+                    this,
+                    "Ledger Online restore failed: ${error.message ?: "Unknown error"}",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }
+    }
+
     private fun restoreFromNewDriveAccount(accessToken: String?) {
         if (accessToken.isNullOrBlank()) {
             pendingDriveRestoreOnlyConnection = false
@@ -1792,37 +1982,13 @@ LaunchedEffect(showOnePartyReport, selectedReportParty?.id) {
                     pendingDriveRestoreOnlyConnection = false
                     googleDriveSyncCoordinator.bindVerifiedAccount(accountId)
                     if (::premiumBillingManager.isInitialized) premiumBillingManager.refreshOwnership()
-                    Toast.makeText(this, "Checking this account's Google Drive backup...", Toast.LENGTH_SHORT).show()
-                    googleDriveRestore.findBackupMetadata(accessToken) { backupResult ->
-                        backupResult.onSuccess { metadata ->
-                            if (metadata == null || metadata.fileId.isBlank()) {
-                                googleDriveSyncCoordinator.markNoRemoteBackupFound()
-                                Toast.makeText(this, "No backup found in this Google account. Your local data is unchanged.", Toast.LENGTH_LONG).show()
-                                return@onSuccess
-                            }
-                            Toast.makeText(this, "Backup found. Restoring...", Toast.LENGTH_LONG).show()
-                            googleDriveRestore.restore(accessToken, metadata.fileId, accountId) { restoreResult ->
-                                restoreResult.onSuccess {
-                                    if (DriveAccountBinding.currentAccountId(applicationContext) != accountId) {
-                                        googleDriveSyncCoordinator.onAuthorizationCancelled()
-                                        Toast.makeText(this, "Drive account changed. Local database was not replaced.", Toast.LENGTH_LONG).show()
-                                        return@onSuccess
-                                    }
-                                    replaceDatabaseAndRestart(onComplete = {}, remoteModifiedTime = metadata.modifiedTime)
-                                }.onFailure { error ->
-                                    googleDriveSyncCoordinator.onAuthorizationCancelled()
-                                    Toast.makeText(this, "Backup restore failed: ${error.message ?: "Unknown error"}", Toast.LENGTH_LONG).show()
-                                }
-                            }
-                        }.onFailure { error ->
-                            googleDriveSyncCoordinator.onAuthorizationCancelled()
-                            Toast.makeText(this, "Unable to check Google Drive: ${error.message ?: "Unknown error"}", Toast.LENGTH_LONG).show()
-                        }
-                    }
-                }.onFailure {
+                    // Coordinator checks the remote backup first. Existing backups are never
+                    // restored or overwritten until the user chooses in showRemoteBackupChoice().
+                    googleDriveSyncCoordinator.resume()
+                }.onFailure { error ->
                     pendingDriveRestoreOnlyConnection = false
                     googleDriveSyncCoordinator.onAuthorizationCancelled()
-                    Toast.makeText(this, "Google Drive account verification failed. Local data was not changed.", Toast.LENGTH_LONG).show()
+                    Toast.makeText(this, "Google Drive account verification failed: ${error.message ?: "Unknown error"}", Toast.LENGTH_LONG).show()
                 }
             }
         }
@@ -2396,7 +2562,7 @@ LaunchedEffect(showOnePartyReport, selectedReportParty?.id) {
             MODE_PRIVATE
         ).getBoolean(
             "initial_drive_setup_complete",
-            false
+            true
         )
     }
 
@@ -2495,40 +2661,17 @@ LaunchedEffect(showOnePartyReport, selectedReportParty?.id) {
                     Toast.makeText(this, "Google Drive access token is unavailable.", Toast.LENGTH_LONG).show()
                     return@addOnSuccessListener
                 }
-                Toast.makeText(this, "Verifying Google Drive account and checking backup...", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "Verifying Google Drive account...", Toast.LENGTH_SHORT).show()
                 DriveAccountBinding.verifyAndCapture(applicationContext, accessToken) { identityResult ->
                     runOnUiThread {
                         identityResult.onSuccess { accountId ->
                             googleDriveSyncCoordinator.bindVerifiedAccount(accountId)
                             if (::premiumBillingManager.isInitialized) premiumBillingManager.refreshOwnership()
-                            googleDriveRestore.findBackupMetadata(accessToken) { backupResult ->
-                                backupResult.onSuccess { metadata ->
-                                    if (metadata == null || metadata.fileId.isBlank()) {
-                                        markInitialDriveSetupComplete()
-                                        googleDriveSyncCoordinator.markNoRemoteBackupFound()
-                                        Toast.makeText(this, "No backup found. Starting fresh.", Toast.LENGTH_SHORT).show()
-                                        onComplete()
-                                        return@onSuccess
-                                    }
-                                    Toast.makeText(this, "Backup found. Restoring...", Toast.LENGTH_LONG).show()
-                                    googleDriveRestore.restore(accessToken, metadata.fileId, accountId) { restoreResult ->
-                                        restoreResult.onSuccess {
-                                            if (DriveAccountBinding.currentAccountId(applicationContext) != accountId) {
-                                                googleDriveSyncCoordinator.onAuthorizationCancelled()
-                                                Toast.makeText(this, "Drive account changed. Local data was not replaced.", Toast.LENGTH_LONG).show()
-                                                return@onSuccess
-                                            }
-                                            replaceDatabaseAndRestart(onComplete, remoteModifiedTime = metadata.modifiedTime)
-                                        }.onFailure { error ->
-                                            googleDriveSyncCoordinator.onAuthorizationCancelled()
-                                            Toast.makeText(this, "Backup restore failed: ${error.message ?: "Unknown error"}", Toast.LENGTH_LONG).show()
-                                        }
-                                    }
-                                }.onFailure { error ->
-                                    googleDriveSyncCoordinator.onAuthorizationCancelled()
-                                    Toast.makeText(this, "Unable to check Google Drive: ${error.message ?: "Unknown error"}", Toast.LENGTH_LONG).show()
-                                }
-                            }
+                            markInitialDriveSetupComplete()
+                            onComplete()
+                            // This performs the remote check first. If a backup exists,
+                            // the existing Restore / Sync Local Data / Later dialog is shown.
+                            googleDriveSyncCoordinator.resume()
                         }.onFailure { error ->
                             googleDriveSyncCoordinator.onAuthorizationCancelled()
                             Toast.makeText(this, "Google Drive account verification failed: ${error.message ?: "Unknown error"}", Toast.LENGTH_LONG).show()

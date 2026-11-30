@@ -59,7 +59,6 @@ import com.ledger.app.data.SalaryPaymentEntity
 import com.ledger.app.data.StaffAdvanceTransactionEntity
 import com.ledger.app.data.StaffBonusEntity
 import com.ledger.app.data.StaffSalaryDeductionEntity
-import com.ledger.app.attendance.AttendanceOwnerRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -147,38 +146,14 @@ fun StaffDetailScreen(
     var loading by remember { mutableStateOf(true) }
     var showStaffEditDialog by remember { mutableStateOf(false) }
     var isLoadingStaffEdit by remember { mutableStateOf(false) }
-    var attendanceEmailForEdit by remember { mutableStateOf("") }
     var autoEditHandled by remember(staffId) { mutableStateOf(false) }
 
     var showDeleteStaffConfirm by remember { mutableStateOf(false) }
     var isSavingStaffEdit by remember { mutableStateOf(false) }
 
     fun openStaffEditor() {
-        val currentStaff = staff ?: return
         if (isLoadingStaffEdit || isSavingStaffEdit) return
-
-        isLoadingStaffEdit = true
-        scope.launch {
-            try {
-                attendanceEmailForEdit = withContext(Dispatchers.IO) {
-                    AttendanceOwnerRepository().fetchStaffEmail(currentStaff.id).orEmpty()
-                }
-                showStaffEditDialog = true
-            } catch (error: Exception) {
-                android.util.Log.e(
-                    "LedgerStaff",
-                    "Unable to load staff attendance email",
-                    error
-                )
-                android.widget.Toast.makeText(
-                    context,
-                    "Unable to load attendance email. Please check your internet connection and try again.",
-                    android.widget.Toast.LENGTH_LONG
-                ).show()
-            } finally {
-                isLoadingStaffEdit = false
-            }
-        }
+        showStaffEditDialog = true
     }
 
     LaunchedEffect(staff, openStaffEditorOnOpen) {
@@ -2113,8 +2088,6 @@ fun StaffDetailScreen(
                 initialMobile = currentStaff.mobile,
                 initialRole = currentStaff.role,
                 initialJoiningDate = currentStaff.joiningDate,
-                initialAttendanceEmail = attendanceEmailForEdit,
-                showAttendanceEmail = true,
                 showDelete = true,
                 saving = isSavingStaffEdit,
                 onDismiss = { if (!isSavingStaffEdit) showStaffEditDialog = false },
@@ -2122,7 +2095,7 @@ fun StaffDetailScreen(
                     showStaffEditDialog = false
                     showDeleteStaffConfirm = true
                 },
-                onSave = { name, mobile, role, date, _, attendanceEmail ->
+                onSave = { name, mobile, role, date, _, _ ->
                     isSavingStaffEdit = true
                     scope.launch {
                         try {
@@ -2136,15 +2109,6 @@ fun StaffDetailScreen(
                                         joiningDate = date
                                     )
                                 )
-                            }
-                            if (attendanceEmail.isNotBlank()) {
-                                withContext(Dispatchers.IO) {
-                                    AttendanceOwnerRepository().registerStaff(
-                                        localStaffId = currentStaff.id,
-                                        displayName = name,
-                                        email = attendanceEmail
-                                    )
-                                }
                             }
                             staff = withContext(Dispatchers.IO) {
                                 LedgerDatabaseProvider.get(context).staffDao().getStaff(staffId)

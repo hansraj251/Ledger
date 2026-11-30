@@ -25,6 +25,7 @@ class GoogleDriveSyncCoordinator(
         private const val COMPLETED_GENERATION = "completed_generation_"
         private const val LAST_SYNCED_DRIVE_MODIFIED_TIME = "last_synced_drive_modified_time_"
         private const val REMOTE_DECISION_PENDING = "remote_decision_pending_"
+        private const val LOCAL_CHANGES_WHILE_DISCONNECTED = "local_changes_while_drive_disconnected"
         private const val SUPABASE_PENDING = "supabase_pending_generation_"
         private const val SUPABASE_COMPLETED = "supabase_completed_generation_"
     }
@@ -55,6 +56,16 @@ class GoogleDriveSyncCoordinator(
             activeAccountId = accountId
             generation.set(prefs.getLong(pendingKey(accountId), 0L))
             completedGeneration = prefs.getLong(completedKey(accountId), 0L)
+            // Carry edits made before Drive was connected into this verified account's queue.
+            if (prefs.getBoolean(LOCAL_CHANGES_WHILE_DISCONNECTED, false)) {
+                val next = maxOf(generation.get(), completedGeneration) + 1L
+                if (prefs.edit().putLong(pendingKey(accountId), next)
+                        .putBoolean(LOCAL_CHANGES_WHILE_DISCONNECTED, false).commit()) {
+                    generation.set(next)
+                } else {
+                    prefs.edit().putBoolean(LOCAL_CHANGES_WHILE_DISCONNECTED, true).commit()
+                }
+            }
             running = false
         }
     }
@@ -120,7 +131,23 @@ class GoogleDriveSyncCoordinator(
             result.onSuccess { metadata ->
                 if (synchronized(lock) { activeAccountId != accountId }) return@onSuccess
                 if (metadata == null) {
-                    // No remote backup: retain local data. Only upload if this account has pending changes.
+                    // A new/empty Drive account must receive the current local database.
+                    // Queue this before completing the startup check so it cannot be marked clean.
+                    synchronized(lock) {
+                        if (generation.get() <= completedGeneration) {
+                            val next = completedGeneration + 1L
+                            if (prefs.edit().putLong(pendingKey(accountId), next).commit()) {
+                                generation.set(next)
+                            } else {
+                                paused = true
+                                running = false
+                                onSyncFailure?.invoke(IllegalStateException(
+                                    "Initial local backup request could not be saved. No data was uploaded."
+                                ))
+                                return@onSuccess
+                            }
+                        }
+                    }
                     finishStartupCheck(startPendingSync = true)
                     return@onSuccess
                 }
@@ -265,7 +292,15 @@ class GoogleDriveSyncCoordinator(
         }
         val id = DriveAccountBinding.currentAccountId(applicationContext)
         if (id.isNullOrBlank()) {
-            onSyncFailure?.invoke(IllegalStateException("Verify Google Drive account before syncing."))
+            // Google Drive is optional. Persist a dirty marker without prompting or authorizing.
+            val saved = prefs.edit()
+                .putBoolean(LOCAL_CHANGES_WHILE_DISCONNECTED, true)
+                .commit()
+            if (!saved) {
+                onSyncFailure?.invoke(IllegalStateException(
+                    "Local changes could not be queued for a future Google Drive backup."
+                ))
+            }
             return
         }
         activateAccount(id)

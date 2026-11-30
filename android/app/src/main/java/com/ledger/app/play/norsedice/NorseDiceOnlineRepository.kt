@@ -51,6 +51,8 @@ data class NorseDiceOnlineMatch(
     val opponentAbility: NorseDiceAbility?,
     val myContinue: Boolean,
     val opponentContinue: Boolean,
+    val roundDeadlineAt: String?,
+    val continueDeadlineAt: String?,
     val lastResolution: JsonObject?
 ) {
     val isPlayerOne: Boolean get() = myPlayerId == playerOneId
@@ -307,6 +309,8 @@ class NorseDiceOnlineRepository(
             opponentAbility = abilityValue("opponent_ability"),
             myContinue = boolValue("my_continue"),
             opponentContinue = boolValue("opponent_continue"),
+            roundDeadlineAt = optionalString("round_deadline_at"),
+            continueDeadlineAt = optionalString("continue_deadline_at"),
             lastResolution = last
         )
     }

@@ -48,12 +48,14 @@ import com.ledger.app.play.norsedice.NorseDiceOnlineMatch
 import com.ledger.app.play.norsedice.NorseDiceOnlineRepository
 import com.ledger.app.play.norsedice.NorseDiceSymbol
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import java.time.OffsetDateTime
 
 private val OnlineBg = Color(0xFF101820)
 private val OnlinePanel = Color(0xFF1B2934)
@@ -81,6 +83,7 @@ fun NorseDiceOnlineScreen(
     var existingMatch by remember { mutableStateOf<NorseDiceOnlineMatch?>(null) }
     var checkingExistingMatch by remember { mutableStateOf(true) }
     var showForfeitConfirmation by remember { mutableStateOf(false) }
+    var timerNowMillis by remember { mutableStateOf(System.currentTimeMillis()) }
 
     // Recover an unfinished room/match when the player reopens Online Arena.
     LaunchedEffect(Unit) {
@@ -103,6 +106,7 @@ fun NorseDiceOnlineScreen(
         scope.launch {
             busy = true
             error = null
+            message = null
             try {
                 match = action()
                 existingMatch = null
@@ -121,7 +125,11 @@ fun NorseDiceOnlineScreen(
     LaunchedEffect(match?.id) {
         val id = match?.id ?: return@LaunchedEffect
         try {
-            repository.observeMatch(id) { latest -> match = latest }
+            repository.observeMatch(id) { latest ->
+                match = latest
+                // A copied invite code is no longer relevant once the friend joins.
+                if (latest.status != "waiting") message = null
+            }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (exception: Exception) {
@@ -134,7 +142,17 @@ fun NorseDiceOnlineScreen(
         selectedAbility = NorseDiceAbility.NONE
     }
 
+    // Render both countdowns from the server's absolute deadlines.
+    LaunchedEffect(match?.id, match?.currentRound, match?.roundDeadlineAt, match?.continueDeadlineAt) {
+        while (match != null) {
+            timerNowMillis = System.currentTimeMillis()
+            delay(1_000)
+        }
+    }
+
     val current = match
+    val roundSecondsLeft = current?.roundDeadlineAt?.let { it.secondsRemaining(timerNowMillis) }
+    val continueSecondsLeft = current?.continueDeadlineAt?.let { it.secondsRemaining(timerNowMillis) }
     Column(
         Modifier.fillMaxSize()
             .background(OnlineBg)
@@ -359,6 +377,7 @@ fun NorseDiceOnlineScreen(
                         myContinue = current.myContinue,
                         opponentContinue = current.opponentContinue,
                         busy = busy,
+                        secondsUntilAutoContinue = continueSecondsLeft,
                         matchFinished = false,
                         winnerIsMe = false,
                         onContinue = { runAction { repository.continueRound(current.id) } },
@@ -372,6 +391,11 @@ fun NorseDiceOnlineScreen(
                         border = BorderStroke(1.dp, Color(0xFF344652))
                     ) {
                         Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            NorseTimerLine(
+                                label = if (current.myFinalized) "AUTO-SUBMIT DEADLINE" else "TIME LEFT TO LOCK & SUBMIT",
+                                secondsLeft = roundSecondsLeft,
+                                detail = if (current.myFinalized) "Waiting for your rival" else "Unsubmitted dice will be locked automatically"
+                            )
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                 Text("YOUR DICE", color = OnlineText, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                                 Text("${current.myRerollsUsed}/2 REROLLS", color = OnlineGold, fontSize = 11.sp, fontWeight = FontWeight.Bold)
@@ -507,9 +531,16 @@ fun NorseDiceOnlineScreen(
     if (showForfeitConfirmation) {
         AlertDialog(
             onDismissRequest = { if (!busy) showForfeitConfirmation = false },
-            title = { Text("Forfeit this match?") },
+            shape = RoundedCornerShape(24.dp),
+            containerColor = OnlinePanel,
+            tonalElevation = 12.dp,
+            title = {
+                Text("FORFEIT THIS MATCH?", fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = 1.sp, color = OnlineGold)
+            },
             text = {
-                Text("Forfeiting ends the match immediately and awards the win to your opponent. If you only want to leave this screen temporarily, press Back instead; you can continue the match later.")
+                Text("Leaving this way ends the battle immediately and awards victory to your opponent.\n\nIf you only want to leave the arena temporarily, choose Keep Playing and use Back instead.",
+                    color = OnlineMuted, fontSize = 13.sp)
             },
             confirmButton = {
                 TextButton(
@@ -535,15 +566,49 @@ fun NorseDiceOnlineScreen(
                             showForfeitConfirmation = false
                         }
                     }
-                ) { Text("FORFEIT & EXIT", color = OnlineRed) }
+                ) { Text("FORFEIT & EXIT", color = OnlineRed, fontWeight = FontWeight.ExtraBold) }
             },
             dismissButton = {
                 TextButton(onClick = { showForfeitConfirmation = false }, enabled = !busy) {
-                    Text("KEEP PLAYING")
+                    Text("KEEP PLAYING", color = OnlineGold, fontWeight = FontWeight.Bold)
                 }
             }
         )
     }
+}
+
+@Composable
+private fun NorseTimerLine(label: String, secondsLeft: Int?, detail: String) {
+    val seconds = (secondsLeft ?: 0).coerceAtLeast(0)
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        color = Color(0xFF172630),
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(1.dp, OnlineGold.copy(alpha = 0.55f))
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.weight(1f)) {
+                Text(label, color = OnlineGold, fontSize = 9.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.sp)
+                Text(detail, color = OnlineMuted, fontSize = 10.sp)
+            }
+            Text(
+                "%02d:%02d".format(seconds / 60, seconds % 60),
+                color = if (seconds <= 10) OnlineRed else OnlineText,
+                fontSize = 21.sp,
+                fontWeight = FontWeight.ExtraBold
+            )
+        }
+    }
+}
+
+private fun String.secondsRemaining(nowMillis: Long): Int {
+    val deadlineMillis = runCatching { OffsetDateTime.parse(this).toInstant().toEpochMilli() }.getOrNull()
+        ?: return 0
+    return (((deadlineMillis - nowMillis).coerceAtLeast(0L) + 999L) / 1_000L).toInt()
 }
 
 @Composable
@@ -553,6 +618,7 @@ private fun RoundResultCard(
     myContinue: Boolean,
     opponentContinue: Boolean,
     busy: Boolean,
+    secondsUntilAutoContinue: Int? = null,
     matchFinished: Boolean,
     winnerIsMe: Boolean,
     onContinue: () -> Unit,
@@ -601,6 +667,11 @@ private fun RoundResultCard(
                     colors = ButtonDefaults.buttonColors(containerColor = OnlineGold, contentColor = Color(0xFF1A2025))
                 ) { Text("BACK TO ONLINE ARENA") }
             } else {
+                NorseTimerLine(
+                    label = "AUTO-CONTINUE IN",
+                    secondsLeft = secondsUntilAutoContinue,
+                    detail = if (myContinue) "You are ready · waiting for the rival or timeout" else "Next round starts automatically"
+                )
                 when {
                     myContinue -> Text(
                         if (opponentContinue) "Both players are ready. Starting the next round…"
@@ -609,7 +680,8 @@ private fun RoundResultCard(
                     )
                     opponentContinue -> Text("Rival is ready. Continue when you are ready.",
                         color = OnlineMuted, fontSize = 12.sp)
-                    else -> Unit
+                    else -> Text("Review your result and the rival's dice. The next round starts automatically when the timer ends.",
+                        color = OnlineMuted, fontSize = 12.sp)
                 }
                 Button(
                     onClick = onContinue,

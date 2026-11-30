@@ -36,7 +36,7 @@ import androidx.room.RoomDatabase
         StockItemEntity::class,
         StockMovementEntity::class
     ],
-    version = 43,
+    version = 44,
     exportSchema = false
 )
 abstract class LedgerDatabase : RoomDatabase() {

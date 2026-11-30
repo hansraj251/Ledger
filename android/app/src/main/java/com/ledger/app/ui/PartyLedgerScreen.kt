@@ -297,6 +297,10 @@ var showDeletePartyDialog by remember {
         mutableStateOf(party.mobile)
     }
 
+    var editPartyEmail by remember {
+        mutableStateOf(party.email)
+    }
+
     var amount by remember {
         mutableStateOf("")
     }
@@ -765,6 +769,7 @@ var requestOpenSellDialog by remember { mutableStateOf(false) }
                     onEdit = {
                         editPartyName = currentParty.name
                         editPartyMobile = currentParty.mobile
+                        editPartyEmail = currentParty.email
                         showEditPartyDialog = true
                     },
                     onReport = {
@@ -1357,11 +1362,15 @@ var requestOpenSellDialog by remember { mutableStateOf(false) }
             EditPartyDialog(
                 name = editPartyName,
                 mobile = editPartyMobile,
+                email = editPartyEmail,
                 onNameChange = {
                     editPartyName = it
                 },
                 onMobileChange = {
                     editPartyMobile = it
+                },
+                onEmailChange = {
+                    editPartyEmail = it
                 },
                 onDismiss = {
                     showEditPartyDialog = false
@@ -1371,13 +1380,15 @@ var requestOpenSellDialog by remember { mutableStateOf(false) }
                         val saved = viewModel.updateParty(
                             party = currentParty,
                             name = editPartyName,
-                            mobile = editPartyMobile
+                            mobile = editPartyMobile,
+                            email = editPartyEmail
                         )
 
                         if (saved) {
                             currentParty = currentParty.copy(
                                 name = editPartyName.trim(),
-                                mobile = editPartyMobile.trim()
+                                mobile = editPartyMobile.trim(),
+                                email = editPartyEmail.trim().lowercase()
                             )
 
                             showEditPartyDialog = false
@@ -2215,8 +2226,10 @@ FilterChip(
 fun EditPartyDialog(
     name: String,
     mobile: String,
+    email: String,
     onNameChange: (String) -> Unit,
     onMobileChange: (String) -> Unit,
+    onEmailChange: (String) -> Unit,
     onDismiss: () -> Unit,
     onSave: () -> Unit,
     onDelete: () -> Unit
@@ -2262,6 +2275,18 @@ fun EditPartyDialog(
                     modifier = Modifier.fillMaxWidth(),
                     keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Phone),
                     label = { Text("Mobile number") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(15.dp)
+                )
+
+                OutlinedTextField(
+                    value = email,
+                    onValueChange = onEmailChange,
+                    modifier = Modifier.fillMaxWidth(),
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                        keyboardType = androidx.compose.ui.text.input.KeyboardType.Email
+                    ),
+                    label = { Text("Gmail") },
                     singleLine = true,
                     shape = RoundedCornerShape(15.dp)
                 )

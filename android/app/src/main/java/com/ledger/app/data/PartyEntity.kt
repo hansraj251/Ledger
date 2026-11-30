@@ -10,6 +10,7 @@ data class PartyEntity(
     val id: Long = 0,
     val name: String,
     val mobile: String = "",
+    @ColumnInfo(defaultValue = "''") val email: String = "",
     val createdAt: Long = System.currentTimeMillis(),
     @ColumnInfo(defaultValue = "0") val hideInterestButton: Boolean = false,
     @ColumnInfo(defaultValue = "0") val hideSellButton: Boolean = false,

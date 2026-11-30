@@ -1,5 +1,8 @@
 package com.ledger.app.ui
 
+import com.ledger.app.chat.ChatRepository
+import com.ledger.app.chat.ChatLinkedContact
+
 import com.ledger.app.cloudgroup.CloudAuthManager
 import com.ledger.app.cloudgroup.CloudAuthenticatedUser
 import com.ledger.app.cloudgroup.CloudGroup
@@ -37,6 +40,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -54,6 +58,7 @@ import androidx.compose.material.icons.outlined.School
 import androidx.compose.material.icons.outlined.Group
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.Email
 import androidx.compose.material.icons.outlined.PersonAdd
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Storage
@@ -160,6 +165,9 @@ onSalesClick: () -> Unit = {},
     }
 
     var partyMobile by rememberSaveable {
+        mutableStateOf("")
+    }
+    var partyEmail by rememberSaveable {
         mutableStateOf("")
     }
     var isStudentMode by rememberSaveable {
@@ -349,6 +357,7 @@ onSalesClick: () -> Unit = {},
     var editingParty by remember { mutableStateOf<PartyEntity?>(null) }
     var editPartyName by remember { mutableStateOf("") }
     var editPartyMobile by remember { mutableStateOf("") }
+    var editPartyEmail by remember { mutableStateOf("") }
     var isSavingEditedParty by remember { mutableStateOf(false) }
     var deletingEditedParty by remember { mutableStateOf<PartyEntity?>(null) }
     var showDeleteEditedPartyDialog by remember { mutableStateOf(false) }
@@ -373,6 +382,7 @@ onSalesClick: () -> Unit = {},
     val requestAddParty: () -> Unit = {
         if (isPremium || uiState.parties.size < 10) {
             isStudentMode = false
+            partyEmail = ""
             showAddPartyDialog = true
         } else {
             showUpgradeDialog = true
@@ -2631,6 +2641,7 @@ item {
                         onLongClick = {
                             editPartyName = party.name
                             editPartyMobile = party.mobile
+                            editPartyEmail = party.email
                             editingParty = party
                         }
                     )
@@ -3075,15 +3086,18 @@ item {
         EditPartyDialog(
             name = editPartyName,
             mobile = editPartyMobile,
+            email = editPartyEmail,
             onNameChange = { editPartyName = it },
             onMobileChange = { if (it.length <= 15) editPartyMobile = it },
+            onEmailChange = { editPartyEmail = it },
             onDismiss = { editingParty = null },
             onSave = {
                 scope.launch {
                     val saved = viewModel.updateParty(
                         party = targetParty,
                         name = editPartyName,
-                        mobile = editPartyMobile
+                        mobile = editPartyMobile,
+                        email = editPartyEmail
                     )
                     if (saved) editingParty = null
                 }
@@ -3141,64 +3155,128 @@ title = { Text("Delete Party?") },
 
 
     val contactPickerContext = androidx.compose.ui.platform.LocalContext.current
+    val linkedContactRepository = remember(contactPickerContext) {
+        ChatRepository(contactPickerContext)
+    }
+    var showLedgerContactsPicker by remember { mutableStateOf(false) }
+    var ledgerContacts by remember { mutableStateOf<List<ChatLinkedContact>>(emptyList()) }
+    var isLoadingLedgerContacts by remember { mutableStateOf(false) }
+    var ledgerContactsError by remember { mutableStateOf<String?>(null) }
+    var ledgerContactsSearch by rememberSaveable { mutableStateOf("") }
 
-    val contactPicker = androidx.activity.compose.rememberLauncherForActivityResult(
-        contract = androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        val contactUri = result.data?.data
-        if (result.resultCode == android.app.Activity.RESULT_OK && contactUri != null) {
-            var selectedName = ""
-            var selectedMobile = ""
-
+    fun loadLedgerContacts() {
+        showLedgerContactsPicker = true
+        ledgerContactsSearch = ""
+        ledgerContactsError = null
+        isLoadingLedgerContacts = true
+        scope.launch {
             try {
-                val projection = arrayOf(
-                    android.provider.ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
-                    android.provider.ContactsContract.CommonDataKinds.Phone.NUMBER
-                )
-
-                contactPickerContext.contentResolver.query(
-                    contactUri,
-                    projection,
-                    null,
-                    null,
-                    null
-                )?.use { cursor ->
-                    if (cursor.moveToFirst()) {
-                        selectedName = cursor.getString(
-                            cursor.getColumnIndexOrThrow(
-                                android.provider.ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME
-                            )
-                        ).orEmpty().trim()
-
-                        selectedMobile = cursor.getString(
-                            cursor.getColumnIndexOrThrow(
-                                android.provider.ContactsContract.CommonDataKinds.Phone.NUMBER
-                            )
-                        ).orEmpty().trim()
-                    }
-                }
-            } catch (_: SecurityException) {
-                android.widget.Toast.makeText(
-                    contactPickerContext,
-                    "Selected contact details could not be read. Please try again.",
-                    android.widget.Toast.LENGTH_SHORT
-                ).show()
-            } catch (_: IllegalArgumentException) {
-                android.widget.Toast.makeText(
-                    contactPickerContext,
-                    "Selected contact details are unavailable.",
-                    android.widget.Toast.LENGTH_SHORT
-                ).show()
+                ledgerContacts = linkedContactRepository.linkedContacts()
+                    .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.displayName.ifBlank { it.email } })
+            } catch (error: Exception) {
+                ledgerContactsError = error.message?.takeIf { it.isNotBlank() }
+                    ?: "Could not load Ledger contacts. Please try again."
+            } finally {
+                isLoadingLedgerContacts = false
             }
+        }
+    }
 
-            when {
-                selectedName.isNotBlank() -> {
-                    partyName = selectedName
-                    partyMobile = selectedMobile
-                }
-                selectedMobile.isNotBlank() -> {
-                    partyName = selectedMobile
-                    partyMobile = selectedMobile
+    if (showLedgerContactsPicker) {
+        val filteredContacts = ledgerContacts.filter { contact ->
+            val query = ledgerContactsSearch.trim()
+            query.isBlank() || contact.displayName.contains(query, ignoreCase = true) ||
+                contact.email.contains(query, ignoreCase = true)
+        }
+        Dialog(onDismissRequest = { showLedgerContactsPicker = false }) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(0.94f),
+                shape = RoundedCornerShape(24.dp),
+                color = Color.White
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(20.dp)
+                ) {
+                    Text(
+                        text = "Ledger Contacts",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    OutlinedTextField(
+                        value = ledgerContactsSearch,
+                        onValueChange = { ledgerContactsSearch = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        label = { Text("Search name or Gmail") },
+                        leadingIcon = {
+                            Icon(Icons.Outlined.Search, contentDescription = null)
+                        },
+                        shape = RoundedCornerShape(14.dp)
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    when {
+                        isLoadingLedgerContacts -> {
+                            Box(
+                                modifier = Modifier.fillMaxWidth().height(150.dp),
+                                contentAlignment = Alignment.Center
+                            ) { CircularProgressIndicator() }
+                        }
+                        ledgerContactsError != null -> {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(ledgerContactsError!!, color = MaterialTheme.colorScheme.error)
+                                Spacer(modifier = Modifier.height(8.dp))
+                                TextButton(onClick = { loadLedgerContacts() }) { Text("Retry") }
+                            }
+                        }
+                        filteredContacts.isEmpty() -> {
+                            Box(
+                                modifier = Modifier.fillMaxWidth().height(120.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    if (ledgerContacts.isEmpty()) "No linked Ledger contacts found."
+                                    else "No contacts match your search.",
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        else -> {
+                            LazyColumn(modifier = Modifier.heightIn(max = 360.dp)) {
+                                items(filteredContacts, key = { it.userId }) { contact ->
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable {
+                                                partyName = contact.displayName.ifBlank { contact.email }
+                                                partyEmail = contact.email.trim().lowercase()
+                                                showLedgerContactsPicker = false
+                                            }
+                                            .padding(vertical = 12.dp)
+                                    ) {
+                                        Text(
+                                            contact.displayName.ifBlank { contact.email },
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                        if (contact.email.isNotBlank()) {
+                                            Text(
+                                                contact.email,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                    androidx.compose.material3.HorizontalDivider()
+                                }
+                            }
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                        TextButton(onClick = { showLedgerContactsPicker = false }) { Text("Close") }
+                    }
                 }
             }
         }
@@ -3266,14 +3344,7 @@ title = { Text("Delete Party?") },
 
                     if (!isStudentMode) {
                         OutlinedButton(
-                            onClick = {
-                                contactPicker.launch(
-                                    android.content.Intent(
-                                        android.content.Intent.ACTION_PICK,
-                                        android.provider.ContactsContract.CommonDataKinds.Phone.CONTENT_URI
-                                    )
-                                )
-                            },
+                            onClick = { loadLedgerContacts() },
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(48.dp),
@@ -3361,6 +3432,36 @@ title = { Text("Delete Party?") },
                         )
                     )
 
+                    if (!isStudentMode) {
+                        Spacer(modifier = Modifier.height(14.dp))
+
+                        OutlinedTextField(
+                            value = partyEmail,
+                            onValueChange = { partyEmail = it.take(254) },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true,
+                            enabled = !isSavingParty,
+                            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                                keyboardType = androidx.compose.ui.text.input.KeyboardType.Email,
+                                capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.None,
+                                autoCorrect = false
+                            ),
+                            label = { Text("Gmail (optional)") },
+                            placeholder = { Text("example@gmail.com") },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Outlined.Email,
+                                    contentDescription = null
+                                )
+                            },
+                            shape = RoundedCornerShape(16.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = MaterialTheme.colorScheme.primary,
+                                focusedLabelColor = MaterialTheme.colorScheme.primary
+                            )
+                        )
+                    }
+
                     Spacer(modifier = Modifier.height(28.dp))
 
                     Row(
@@ -3405,11 +3506,13 @@ title = { Text("Delete Party?") },
                                         viewModel.addParty(
                                             partyName.trim(),
                                             partyMobile.trim(),
-                                            isStudent = isStudentMode
+                                            isStudent = isStudentMode,
+                                            email = if (isStudentMode) "" else partyEmail.trim()
                                         )
 
                                         partyName = ""
                                         partyMobile = ""
+                                        partyEmail = ""
                                         isSavingParty = false
                                         showAddPartyDialog = false
                                     }

@@ -6,6 +6,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
@@ -21,6 +22,8 @@ import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.GroupAdd
 import androidx.compose.material.icons.outlined.CloudDone
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
@@ -30,6 +33,7 @@ import androidx.compose.material.icons.outlined.PersonOutline
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.SwapHoriz
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.activity.compose.BackHandler
@@ -81,6 +85,11 @@ fun ChatScreen(
     val cloudAuthManager = remember(context) { CloudAuthManager(context) }
     val scope = rememberCoroutineScope()
     var conversations by remember { mutableStateOf<List<ChatConversation>>(emptyList()) }
+    var selectedConversationIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var bulkActionMenuOpen by remember { mutableStateOf(false) }
+    var confirmBulkClear by remember { mutableStateOf(false) }
+    var confirmBulkDelete by remember { mutableStateOf(false) }
+    var bulkActionBusy by remember { mutableStateOf(false) }
     var selected by remember { mutableStateOf<ChatConversation?>(null) }
     var contactsOpen by remember { mutableStateOf(false) }
     var openedFromContacts by remember { mutableStateOf(false) }
@@ -250,6 +259,10 @@ fun ChatScreen(
 
     BackHandler(enabled = profileOpen) {
         profileOpen = false
+    }
+
+    BackHandler(enabled = groupManageOpen) {
+        groupManageOpen = false
     }
 
     fun checkLedgerOnlineConnection() {
@@ -530,20 +543,24 @@ fun ChatScreen(
             val details = groupDetails!!
             Dialog(onDismissRequest = { groupManageOpen = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
                 Surface(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp),
-                    shape = RoundedCornerShape(28.dp),
+                    modifier = Modifier.fillMaxSize(),
+                    shape = RoundedCornerShape(0.dp),
                     color = Color.White,
-                    shadowElevation = 20.dp
+                    shadowElevation = 0.dp
                 ) {
-                    Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            ChatAvatar(details.title, isGroup = true, size = 50)
+                    Column(Modifier.fillMaxSize()) {
+                        Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(onClick = { groupManageOpen = false }) {
+                                Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back", tint = Color(0xFF344054))
+                            }
+                            ChatAvatar(details.title, isGroup = true, size = 46)
                             Column(Modifier.weight(1f).padding(start = 12.dp)) {
                                 Text("Group settings", fontWeight = FontWeight.Bold, color = Color(0xFF182230), style = MaterialTheme.typography.titleLarge)
-                                Text("Manage group details and members", color = Color(0xFF667085), style = MaterialTheme.typography.bodySmall)
+                                Text(details.title, color = Color(0xFF667085), style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
-                            IconButton(onClick = { groupManageOpen = false }) { Text("✕", color = Color(0xFF667085)) }
                         }
+                        HorizontalDivider(color = Color(0xFFEAECF0))
+                        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         if (details.isOwner) {
                             OutlinedTextField(
                                 value = groupEditName,
@@ -618,7 +635,7 @@ fun ChatScreen(
                         } else {
                             OutlinedButton(onClick = { confirmLeaveGroup = true }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) { Text("Leave group") }
                         }
-                        TextButton(onClick = { groupManageOpen = false }, modifier = Modifier.align(Alignment.End)) { Text("Close") }
+                        }
                     }
                 }
             }
@@ -1010,6 +1027,22 @@ fun ChatScreen(
             else -> true
         }
     }
+    val selectedConversations = conversations.filter { it.id in selectedConversationIds }
+    val hasSelection = selectedConversationIds.isNotEmpty()
+    val bulkDeleteEnabled = selectedConversations.isNotEmpty() && selectedConversations.all { it.type == "direct" }
+
+    fun toggleConversationSelection(conversationId: String) {
+        selectedConversationIds = if (conversationId in selectedConversationIds) {
+            selectedConversationIds - conversationId
+        } else {
+            selectedConversationIds + conversationId
+        }
+    }
+
+    BackHandler(enabled = hasSelection && !contactsOpen && selected == null) {
+        selectedConversationIds = emptySet()
+        bulkActionMenuOpen = false
+    }
 
     ModalNavigationDrawer(
         drawerState = chatDrawerState,
@@ -1048,27 +1081,35 @@ fun ChatScreen(
                     HorizontalDivider(Modifier.padding(vertical = 12.dp), color = Color(0xFFEAECF0))
                     Text("CHATS", modifier = Modifier.padding(start = 12.dp, bottom = 8.dp), color = Color(0xFF98A2B3), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
                     NavigationDrawerItem(
-                        label = { Text("All conversations") }, selected = tab == "All",
+                        modifier = Modifier.height(42.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        label = { Text("All conversations", fontSize = 13.sp, fontWeight = if (tab == "All") FontWeight.SemiBold else FontWeight.Medium) }, selected = tab == "All",
                         onClick = { tab = "All"; scope.launch { chatDrawerState.close() } },
-                        icon = { Icon(Icons.Outlined.ChatBubbleOutline, null) },
+                        icon = { Icon(Icons.Outlined.ChatBubbleOutline, null, modifier = Modifier.size(18.dp)) },
                         colors = NavigationDrawerItemDefaults.colors(unselectedContainerColor = Color.Transparent, selectedContainerColor = Color(0xFFEAF2FF), selectedTextColor = Color(0xFF175CD3), selectedIconColor = Color(0xFF175CD3))
                     )
                     NavigationDrawerItem(
-                        label = { Text("Groups") }, selected = tab == "Groups",
+                        modifier = Modifier.height(42.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        label = { Text("Groups", fontSize = 13.sp, fontWeight = if (tab == "Groups") FontWeight.SemiBold else FontWeight.Medium) }, selected = tab == "Groups",
                         onClick = { tab = "Groups"; scope.launch { chatDrawerState.close() } },
-                        icon = { Icon(Icons.Outlined.Groups, null) },
+                        icon = { Icon(Icons.Outlined.Groups, null, modifier = Modifier.size(18.dp)) },
                         colors = NavigationDrawerItemDefaults.colors(unselectedContainerColor = Color.Transparent, selectedContainerColor = Color(0xFFEAF2FF), selectedTextColor = Color(0xFF175CD3), selectedIconColor = Color(0xFF175CD3))
                     )
                     NavigationDrawerItem(
-                        label = { Text("Work") }, selected = tab == "Work",
+                        modifier = Modifier.height(42.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        label = { Text("Work", fontSize = 13.sp, fontWeight = if (tab == "Work") FontWeight.SemiBold else FontWeight.Medium) }, selected = tab == "Work",
                         onClick = { tab = "Work"; scope.launch { chatDrawerState.close() } },
-                        icon = { Icon(Icons.Outlined.WorkOutline, null) },
+                        icon = { Icon(Icons.Outlined.WorkOutline, null, modifier = Modifier.size(18.dp)) },
                         colors = NavigationDrawerItemDefaults.colors(unselectedContainerColor = Color.Transparent, selectedContainerColor = Color(0xFFEAF2FF), selectedTextColor = Color(0xFF175CD3), selectedIconColor = Color(0xFF175CD3))
                     )
                     NavigationDrawerItem(
-                        label = { Text("Personal") }, selected = tab == "Personal",
+                        modifier = Modifier.height(42.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        label = { Text("Personal", fontSize = 13.sp, fontWeight = if (tab == "Personal") FontWeight.SemiBold else FontWeight.Medium) }, selected = tab == "Personal",
                         onClick = { tab = "Personal"; scope.launch { chatDrawerState.close() } },
-                        icon = { Icon(Icons.Outlined.PersonOutline, null) },
+                        icon = { Icon(Icons.Outlined.PersonOutline, null, modifier = Modifier.size(18.dp)) },
                         colors = NavigationDrawerItemDefaults.colors(unselectedContainerColor = Color.Transparent, selectedContainerColor = Color(0xFFEAF2FF), selectedTextColor = Color(0xFF175CD3), selectedIconColor = Color(0xFF175CD3))
                     )
                     HorizontalDivider(Modifier.padding(vertical = 10.dp), color = Color(0xFFEAECF0))
@@ -1115,6 +1156,34 @@ fun ChatScreen(
                     searchValue = inboxSearch,
                     onSearchChange = { inboxSearch = it },
                     onMenuClick = { scope.launch { chatDrawerState.open() } },
+                    selectionCount = selectedConversationIds.size,
+                    onClearSelection = { selectedConversationIds = emptySet(); bulkActionMenuOpen = false },
+                    onBulkDeleteClick = { bulkActionMenuOpen = true },
+                    showSelectionEdit = selectedConversationIds.size == 1,
+                    onSelectionEditClick = {
+                        val item = conversations.firstOrNull { it.id in selectedConversationIds }
+                        if (item != null) {
+                            selectedConversationIds = emptySet()
+                            selected = item
+                            if (item.type == "direct") {
+                                profileName = item.title
+                                peerProfile = null
+                                profileOpen = true
+                                peerProfileLoading = true
+                                scope.launch {
+                                    try { peerProfile = repository.userProfiles(listOf(item.peerUserId))[item.peerUserId] }
+                                    catch (e: Exception) { error = e.message ?: "Contact profile could not be loaded." }
+                                    finally { peerProfileLoading = false }
+                                }
+                            } else {
+                                groupEditName = item.title
+                                scope.launch {
+                                    try { groupDetails = repository.groupDetails(item.id); groupManageOpen = true }
+                                    catch (e: Exception) { error = e.message ?: "Unable to load group details." }
+                                }
+                            }
+                        }
+                    },
                     isLedgerOnline = chatOnline,
                     isOnlineChecking = chatOnlineChecking,
                     onCheckOnlineClick = { checkLedgerOnlineConnection() },
@@ -1220,20 +1289,48 @@ fun ChatScreen(
             }
         } else {
         Column(Modifier.fillMaxSize().padding(padding)) {
-            ScrollableTabRow(
-                selectedTabIndex = tabs.indexOf(tab),
-                edgePadding = 14.dp,
-                containerColor = MaterialTheme.colorScheme.background,
-                contentColor = MaterialTheme.colorScheme.primary,
-                divider = {}
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp),
+                horizontalArrangement = Arrangement.spacedBy(7.dp)
             ) {
                 tabs.forEach { name ->
-                    Tab(selected = tab == name, onClick = { tab = name }, text = {
-                        Text(name, fontWeight = if (tab == name) FontWeight.SemiBold else FontWeight.Medium)
-                    })
+                    val selected = tab == name
+                    Surface(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable { tab = name },
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (selected) Color(0xFFFFC247)
+                            else MaterialTheme.colorScheme.surface,
+                        contentColor = if (selected) Color(0xFF302000)
+                            else MaterialTheme.colorScheme.onSurface,
+                        border = androidx.compose.foundation.BorderStroke(
+                            if (selected) 1.5.dp else 1.dp,
+                            if (selected) Color(0xFFE2A323)
+                            else MaterialTheme.colorScheme.outlineVariant
+                        ),
+                        shadowElevation = if (selected) 2.dp else 0.dp
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 2.dp, vertical = 5.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = name,
+                                fontSize = 12.sp,
+                                fontWeight = if (selected) FontWeight.Bold
+                                    else FontWeight.Medium,
+                                maxLines = 1
+                            )
+                        }
+                    }
                 }
             }
-            error?.let { ChatInlineMessage(it, isError = true) }
             if (filtered.isEmpty()) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(28.dp)) {
@@ -1252,13 +1349,117 @@ fun ChatScreen(
                     verticalArrangement = Arrangement.spacedBy(9.dp)
                 ) {
                     items(filtered, key = { it.id }) { item ->
-                        ChatConversationCard(item = item, avatarUrl = profilesByUserId[item.peerUserId]?.avatarUrl.orEmpty(), onClick = { loadMessages(item) })
+                        ChatConversationCard(
+                            item = item,
+                            avatarUrl = profilesByUserId[item.peerUserId]?.avatarUrl.orEmpty(),
+                            isSelected = item.id in selectedConversationIds,
+                            selectionMode = hasSelection,
+                            onClick = {
+                                if (hasSelection) toggleConversationSelection(item.id) else loadMessages(item)
+                            },
+                            onLongClick = { toggleConversationSelection(item.id) }
+                        )
                     }
                 }
             }
         }
         }
     }
+    }
+
+    if (bulkActionMenuOpen) {
+        AlertDialog(
+            onDismissRequest = { bulkActionMenuOpen = false },
+            title = { Text("Chat actions") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = { bulkActionMenuOpen = false; confirmBulkClear = true }, modifier = Modifier.fillMaxWidth()) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Outlined.Delete, contentDescription = null)
+                            Spacer(Modifier.width(10.dp))
+                            Text("Clear Chat", modifier = Modifier.weight(1f))
+                        }
+                    }
+                    TextButton(
+                        onClick = { bulkActionMenuOpen = false; confirmBulkDelete = true },
+                        enabled = bulkDeleteEnabled,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Outlined.Delete, contentDescription = null, tint = if (bulkDeleteEnabled) Color(0xFFB42318) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f))
+                            Spacer(Modifier.width(10.dp))
+                            Text("Delete Chat", modifier = Modifier.weight(1f), color = if (bulkDeleteEnabled) Color(0xFFB42318) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f))
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { bulkActionMenuOpen = false }) { Text("Cancel", color = Color(0xFF475467)) } },
+            shape = RoundedCornerShape(26.dp),
+            containerColor = Color.White,
+            tonalElevation = 0.dp,
+            titleContentColor = Color(0xFF182230)
+        )
+    }
+
+    if (confirmBulkClear) {
+        AlertDialog(
+            onDismissRequest = { if (!bulkActionBusy) confirmBulkClear = false },
+            title = { Text("Clear selected chats?") },
+            text = { Text("Messages will be cleared from your view in all ${selectedConversationIds.size} selected conversations. The conversations will remain in Chat.") },
+            confirmButton = {
+                TextButton(enabled = !bulkActionBusy, onClick = {
+                    confirmBulkClear = false
+                    scope.launch {
+                        bulkActionBusy = true
+                        val targets = selectedConversationIds.toList()
+                        try {
+                            targets.forEach { repository.clearChat(it) }
+                            messages = emptyList()
+                            selectedConversationIds = emptySet()
+                            refresh()
+                        } catch (e: Exception) {
+                            error = e.message ?: "Selected chats could not be cleared."
+                        } finally { bulkActionBusy = false }
+                    }
+                }) { Text("Clear Chat") }
+            },
+            dismissButton = { TextButton(enabled = !bulkActionBusy, onClick = { confirmBulkClear = false }) { Text("Cancel", color = Color(0xFF475467)) } },
+            shape = RoundedCornerShape(26.dp),
+            containerColor = Color.White,
+            tonalElevation = 0.dp,
+            titleContentColor = Color(0xFF182230),
+            textContentColor = Color(0xFF475467)
+        )
+    }
+
+    if (confirmBulkDelete) {
+        AlertDialog(
+            onDismissRequest = { if (!bulkActionBusy) confirmBulkDelete = false },
+            title = { Text("Delete selected chats?") },
+            text = { Text("${selectedConversationIds.size} person chats will be cleared and removed from your Chat list. Contacts will remain in Contacts.") },
+            confirmButton = {
+                TextButton(enabled = !bulkActionBusy && bulkDeleteEnabled, onClick = {
+                    confirmBulkDelete = false
+                    scope.launch {
+                        bulkActionBusy = true
+                        val targets = selectedConversations.filter { it.type == "direct" }.map { it.id }
+                        try {
+                            targets.forEach { repository.deleteChat(it) }
+                            selectedConversationIds = emptySet()
+                            refresh()
+                        } catch (e: Exception) {
+                            error = e.message ?: "Selected chats could not be deleted."
+                        } finally { bulkActionBusy = false }
+                    }
+                }) { Text("Delete Chat", color = Color(0xFFB42318)) }
+            },
+            dismissButton = { TextButton(enabled = !bulkActionBusy, onClick = { confirmBulkDelete = false }) { Text("Cancel", color = Color(0xFF475467)) } },
+            shape = RoundedCornerShape(26.dp),
+            containerColor = Color.White,
+            tonalElevation = 0.dp,
+            titleContentColor = Color(0xFF182230),
+            textContentColor = Color(0xFF475467)
+        )
     }
 
     if (myProfileOpen) {
@@ -1433,6 +1634,11 @@ private fun ChatHeader(
     searchValue: String,
     onSearchChange: (String) -> Unit,
     onMenuClick: () -> Unit,
+    selectionCount: Int = 0,
+    onClearSelection: () -> Unit = {},
+    onBulkDeleteClick: () -> Unit = {},
+    showSelectionEdit: Boolean = false,
+    onSelectionEditClick: () -> Unit = {},
     isLedgerOnline: Boolean,
     isOnlineChecking: Boolean,
     onCheckOnlineClick: () -> Unit,
@@ -1496,9 +1702,35 @@ private fun ChatHeader(
                 )
             )
             Spacer(Modifier.width(8.dp))
-            Surface(shape = CircleShape, color = Color.White, shadowElevation = 1.dp) {
-                IconButton(onClick = onMenuClick, modifier = Modifier.size(46.dp)) {
-                    Icon(Icons.Outlined.MoreVert, contentDescription = "Open navigation sidebar")
+            if (selectionCount > 0) {
+                Text("$selectionCount", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Color(0xFF175CD3), maxLines = 1)
+                Spacer(Modifier.width(4.dp))
+                if (!showSelectionEdit) {
+                    Surface(shape = CircleShape, color = Color.White, shadowElevation = 1.dp) {
+                        IconButton(onClick = onClearSelection, modifier = Modifier.size(44.dp)) {
+                            Icon(Icons.Outlined.Close, contentDescription = "Clear selection")
+                        }
+                    }
+                }
+                if (showSelectionEdit) {
+                    Spacer(Modifier.width(3.dp))
+                    Surface(shape = CircleShape, color = Color.White, shadowElevation = 1.dp) {
+                        IconButton(onClick = onSelectionEditClick, modifier = Modifier.size(44.dp)) {
+                            Icon(Icons.Outlined.Edit, contentDescription = "Edit selected chat", tint = Color(0xFF175CD3))
+                        }
+                    }
+                }
+                Spacer(Modifier.width(5.dp))
+                Surface(shape = CircleShape, color = Color.White, shadowElevation = 1.dp) {
+                    IconButton(onClick = onBulkDeleteClick, modifier = Modifier.size(44.dp)) {
+                        Icon(Icons.Outlined.Delete, contentDescription = "Chat actions", tint = Color(0xFFB42318))
+                    }
+                }
+            } else {
+                Surface(shape = CircleShape, color = Color.White, shadowElevation = 1.dp) {
+                    IconButton(onClick = onMenuClick, modifier = Modifier.size(46.dp)) {
+                        Icon(Icons.Outlined.MoreVert, contentDescription = "Open navigation sidebar")
+                    }
                 }
             }
         }
@@ -1553,15 +1785,28 @@ private fun ChatConversationHeader(
     }
 }
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun ChatConversationCard(item: ChatConversation, avatarUrl: String = "", onClick: () -> Unit) {
+private fun ChatConversationCard(
+    item: ChatConversation,
+    avatarUrl: String = "",
+    isSelected: Boolean = false,
+    selectionMode: Boolean = false,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit = {}
+) {
     val pending = item.requestStatus == "pending"
     Card(
-        onClick = onClick,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().combinedClickable(
+            onClick = onClick,
+            onLongClick = onLongClick
+        ),
         shape = ChatCardShape,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+        colors = CardDefaults.cardColors(
+            containerColor = if (isSelected) Color(0xFFEAF2FF) else MaterialTheme.colorScheme.surface
+        ),
+        border = if (isSelected) androidx.compose.foundation.BorderStroke(1.5.dp, Color(0xFF175CD3)) else null,
+        elevation = CardDefaults.cardElevation(defaultElevation = if (isSelected) 2.dp else 1.dp)
     ) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 13.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
             ChatAvatar(item.title, isGroup = item.type == "group", size = 52, avatarUrl = avatarUrl)
@@ -1591,9 +1836,21 @@ private fun ChatConversationCard(item: ChatConversation, avatarUrl: String = "",
                     }
                 }
             }
-            if (pending) {
+            if (selectionMode) {
+                Spacer(Modifier.width(10.dp))
+                Surface(
+                    shape = CircleShape,
+                    color = if (isSelected) Color(0xFF175CD3) else Color.Transparent,
+                    border = if (isSelected) null else androidx.compose.foundation.BorderStroke(1.5.dp, Color(0xFF98A2B3)),
+                    modifier = Modifier.size(25.dp)
+                ) {
+                    if (isSelected) Box(contentAlignment = Alignment.Center) {
+                        Icon(Icons.Outlined.Check, contentDescription = "Selected", tint = Color.White, modifier = Modifier.size(17.dp))
+                    }
+                }
+            } else if (pending) {
                 Spacer(Modifier.width(8.dp))
-                Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primary, modifier = Modifier.size(8.dp)) { }
+                Text("NEW", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
             }
         }
     }

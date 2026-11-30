@@ -11,7 +11,8 @@ interface LedgerDataSource {
     fun addParty(
         name: String,
         mobile: String = "",
-        isStudent: Boolean = false
+        isStudent: Boolean = false,
+        email: String = ""
     ): PartyEntity
 
     fun getParties(): List<PartyEntity>

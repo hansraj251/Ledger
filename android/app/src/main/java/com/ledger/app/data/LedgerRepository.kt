@@ -27,11 +27,13 @@ class LedgerRepository(
     override fun addParty(
         name: String,
         mobile: String,
-        isStudent: Boolean
+        isStudent: Boolean,
+        email: String
     ): PartyEntity {
         val party = PartyEntity(
             name = name,
             mobile = mobile,
+            email = email,
             isStudent = isStudent
         )
 

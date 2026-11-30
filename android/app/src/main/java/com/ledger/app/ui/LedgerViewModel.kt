@@ -122,10 +122,12 @@ class LedgerViewModel(
     suspend fun updateParty(
         party: PartyEntity,
         name: String,
-        mobile: String
+        mobile: String,
+        email: String = party.email
     ): Boolean {
         val cleanName = name.trim()
         val cleanMobile = mobile.trim()
+        val cleanEmail = email.trim().lowercase()
 
         if (cleanName.isEmpty()) {
             _uiState.value = _uiState.value.copy(
@@ -134,10 +136,18 @@ class LedgerViewModel(
             return false
         }
 
+        if (cleanEmail.isNotEmpty() && !android.util.Patterns.EMAIL_ADDRESS.matcher(cleanEmail).matches()) {
+            _uiState.value = _uiState.value.copy(
+                errorMessage = "Please enter a valid email address"
+            )
+            return false
+        }
+
         return try {
             val updatedParty = party.copy(
                 name = cleanName,
-                mobile = cleanMobile
+                mobile = cleanMobile,
+                email = cleanEmail
             )
 
             withContext(Dispatchers.IO) {
@@ -218,7 +228,8 @@ class LedgerViewModel(
     suspend fun addParty(
         name: String,
         mobile: String,
-        isStudent: Boolean = false
+        isStudent: Boolean = false,
+        email: String = ""
     ) {
         val cleanName = name.trim()
         val cleanMobile = mobile.trim()
@@ -230,6 +241,13 @@ class LedgerViewModel(
             return
         }
 
+        val cleanEmail = email.trim().lowercase()
+        if (cleanEmail.isNotEmpty() && !android.util.Patterns.EMAIL_ADDRESS.matcher(cleanEmail).matches()) {
+            _uiState.value = _uiState.value.copy(
+                errorMessage = "Please enter a valid email address"
+            )
+            return
+        }
 
         if (!isPremium() && _uiState.value.parties.size >= 10) {
             _uiState.value = _uiState.value.copy(
@@ -243,7 +261,8 @@ class LedgerViewModel(
                 dataSource.addParty(
                     name = cleanName,
                     mobile = cleanMobile,
-                    isStudent = isStudent
+                    isStudent = isStudent,
+                    email = cleanEmail
                 )
             }
 

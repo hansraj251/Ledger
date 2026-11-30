@@ -37,6 +37,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Chat
 import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.outlined.PointOfSale
 import androidx.compose.material.icons.outlined.SportsEsports
@@ -285,6 +286,7 @@ fun LedgerBottomNavigation(
     onWriteClick: () -> Unit = {},
     onSalesClick: () -> Unit = {},
     onPlayClick: () -> Unit = {},
+    onChatClick: () -> Unit = {},
     openFooterSettings: Boolean = false,
     onFooterSettingsRequestHandled: () -> Unit = {}
 ) {
@@ -311,7 +313,7 @@ fun LedgerBottomNavigation(
                     editor.putBoolean("show_play", prefs.getBoolean("show_play", true))
                 }
                 editor.putBoolean("show_play", true)
-                editor.putString("footer_order", "home,expenses,write,calculate,sales,play")
+                editor.putString("footer_order", "home,chat,expenses,write,calculate,sales,play")
                 editor.putBoolean("footer_settings_initialized_v2", true)
                 editor.apply()
             }
@@ -322,12 +324,13 @@ fun LedgerBottomNavigation(
     var showCalculate by remember { mutableStateOf(preferences.getBoolean("show_calculate", true)) }
     var showSales by remember { mutableStateOf(preferences.getBoolean("show_sales", true)) }
     var showPlay by remember { mutableStateOf(preferences.getBoolean("show_play", true)) }
+    var showChat by remember { mutableStateOf(preferences.getBoolean("show_chat", true)) }
     var footerOrder by remember {
         mutableStateOf(
-            preferences.getString("footer_order", "home,expenses,write,calculate,sales")
+            preferences.getString("footer_order", "home,chat,expenses,write,calculate,sales,play")
                 .orEmpty().split(",")
-                .filter { it in setOf("home", "expenses", "write", "calculate", "sales", "play") }
-                .let { saved -> (saved + listOf("home", "expenses", "write", "calculate", "sales", "play")).distinct() }
+                .filter { it in setOf("home", "chat", "expenses", "write", "calculate", "sales", "play") }
+                .let { saved -> (saved + listOf("home", "chat", "expenses", "write", "calculate", "sales", "play")).distinct() }
         )
     }
     var showFooterSettings by remember { mutableStateOf(false) }
@@ -342,6 +345,7 @@ fun LedgerBottomNavigation(
     val destinations = footerOrder.filter { destination ->
         when (destination) {
             "home" -> true
+            "chat" -> showChat
             "expenses" -> showExpense
             "write" -> showWrite
             "calculate" -> showCalculate
@@ -368,6 +372,7 @@ fun LedgerBottomNavigation(
             val selectedDestinationIndex = destinations.indexOf(
                 when (selectedTab) {
                     "parties" -> "home"
+                    "chat" -> "chat"
                     "expenses" -> "expenses"
                     "write" -> "write"
                     "calculate" -> "calculate"
@@ -411,6 +416,7 @@ fun LedgerBottomNavigation(
                     val destination = destinations[virtualIndex % destinations.size]
                     val selected = when (destination) {
                         "home" -> selectedTab == "parties"
+                        "chat" -> selectedTab == "chat"
                         "expenses" -> selectedTab == "expenses"
                         "write" -> selectedTab == "write"
                         "calculate" -> selectedTab == "calculate"
@@ -419,6 +425,7 @@ fun LedgerBottomNavigation(
                     }
                     val label = when (destination) {
                         "home" -> "Home"
+                        "chat" -> "Chat"
                         "expenses" -> "Expense"
                         "write" -> "Write"
                         "calculate" -> "Calculate"
@@ -427,6 +434,7 @@ fun LedgerBottomNavigation(
                     }
                     val icon = when (destination) {
                         "home" -> Icons.Outlined.Home
+                        "chat" -> Icons.Outlined.Chat
                         "expenses" -> Icons.Outlined.AccountBalanceWallet
                         "write" -> Icons.Outlined.EditNote
                         "calculate" -> Icons.Outlined.Calculate
@@ -435,6 +443,7 @@ fun LedgerBottomNavigation(
                     }
                     val action = when (destination) {
                         "home" -> onPartiesClick
+                        "chat" -> onChatClick
                         "expenses" -> onExpensesClick
                         "write" -> onWriteClick
                         "calculate" -> onCalculateClick
@@ -502,6 +511,7 @@ fun LedgerBottomNavigation(
                     footerOrder.forEachIndexed { index, section ->
                         val sectionTitle = when (section) {
                             "home" -> "Home"
+                            "chat" -> "Chat"
                             "expenses" -> "Expense"
                             "write" -> "Write"
                             "calculate" -> "Calculate"
@@ -510,6 +520,7 @@ fun LedgerBottomNavigation(
                         }
                         val sectionEnabled = when (section) {
                             "home" -> true
+                            "chat" -> showChat
                             "expenses" -> showExpense
                             "write" -> showWrite
                             "calculate" -> showCalculate
@@ -527,6 +538,7 @@ fun LedgerBottomNavigation(
                                     checked = sectionEnabled,
                                     onCheckedChange = { enabled ->
                                         when (section) {
+                                            "chat" -> { showChat = enabled; preferences.edit().putBoolean("show_chat", enabled).apply() }
                                             "expenses" -> { showExpense = enabled; preferences.edit().putBoolean("show_expense", enabled).apply() }
                                             "write" -> { showWrite = enabled; preferences.edit().putBoolean("show_write", enabled).apply() }
                                             "calculate" -> { showCalculate = enabled; preferences.edit().putBoolean("show_calculate", enabled).apply() }

@@ -82,6 +82,7 @@ import com.ledger.app.backup.SupabaseLedgerBackup
 import com.ledger.app.data.LedgerDatabaseProvider
 import com.ledger.app.data.LedgerRepository
 import com.ledger.app.data.PartyEntity
+import com.ledger.app.ui.ChatScreen
 import com.ledger.app.ui.HomeScreen
 import com.ledger.app.ui.CalculateScreen
 import com.ledger.app.ui.WriteScreen
@@ -536,6 +537,7 @@ override fun onNewIntent(intent: Intent) {
                 var showSalesScreen by remember { mutableStateOf(false) }
                 var showPlayScreen by remember { mutableStateOf(false) }
                 var showSupplyScreen by remember { mutableStateOf(false) }
+                var showChatScreen by remember { mutableStateOf(false) }
                 var createOrderForSupplierConnectionId by remember { mutableStateOf<String?>(null) }
                 var onlineAccountUserId by remember { mutableStateOf<String?>(null) }
                 var showDailyExpenseScreen by remember {
@@ -609,11 +611,13 @@ fun setDailyExpenseScreenVisible(visible: Boolean) {
                     showPlayScreen = true
                 }
 
-                BackHandler(enabled = showAttendanceScreen || showStaffAttendanceScreen || showDailyExpenseScreen || showGroupSharingScreen || showCalculateScreen || showWriteScreen || showSalesScreen || showPlayScreen || showSupplyScreen) {
+                BackHandler(enabled = showAttendanceScreen || showStaffAttendanceScreen || showDailyExpenseScreen || showGroupSharingScreen || showCalculateScreen || showWriteScreen || showSalesScreen || showPlayScreen || showSupplyScreen || showChatScreen) {
                     if (showStaffAttendanceScreen) {
                         showStaffAttendanceScreen = false
                     } else if (showAttendanceScreen) {
                         showAttendanceScreen = false
+                    } else if (showChatScreen) {
+                        showChatScreen = false
                     } else if (showSupplyScreen) {
                         showSupplyScreen = false
                     } else if (showPlayScreen) {
@@ -1022,6 +1026,8 @@ LaunchedEffect(showOnePartyReport, selectedReportParty?.id) {
                     AttendanceScreen(
                         onBack = { showAttendanceScreen = false }
                     )
+                } else if (showChatScreen) {
+                    ChatScreen(onBack = { showChatScreen = false })
                 } else if (showProfileScreen) {
                     ProfileScreen(
                         onBackupDestinationChanged = { destination, onApplied ->
@@ -1525,7 +1531,11 @@ LaunchedEffect(showOnePartyReport, selectedReportParty?.id) {
                             showSalesScreen = true
                         },
                         onPlayClick = openPlaySection,
-                        onSupplyClick = { showSupplyScreen = true })
+                        onSupplyClick = { showSupplyScreen = true },
+                        onChatClick = {
+                            setDailyExpenseScreenVisible(false)
+                            showChatScreen = true
+                        })
                 } else {
                     PartyLedgerScreen(
                         party = selectedParty!!,

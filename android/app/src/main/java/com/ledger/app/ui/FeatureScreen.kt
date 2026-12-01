@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -268,25 +269,14 @@ fun FeatureScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 18.dp)
-                    .padding(top = 14.dp, bottom = 10.dp)
+                    .statusBarsPadding()
+                    .padding(top = 6.dp)
+                    .padding(horizontal = 8.dp, vertical = 8.dp)
             ) {
-                Text(
-                    text = "Explore Features",
-                    color = Color(0xFF172033),
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = "Everything you can do with Ledger",
-                    color = Color(0xFF667085),
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.padding(top = 3.dp, bottom = 13.dp)
-                )
                 OutlinedTextField(
                     value = query,
                     onValueChange = { query = it },
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().height(60.dp),
                     singleLine = true,
                     shape = RoundedCornerShape(16.dp),
                     placeholder = { Text("Search features", color = Color(0xFF98A2B3)) },

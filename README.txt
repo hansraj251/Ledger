@@ -1,18 +1,18 @@
-Align Ledger - Chat UI update
+# Online Party modal premium-white patch
 
-Files included:
-1. android/app/src/main/java/com/ledger/app/ui/ChatScreen.kt
-2. android/app/src/main/AndroidManifest.xml
+## Changes
+- Restyles the invitation modal as a clean white premium dialog.
+- Changes the modal and toolbar wording to **Add Online Party**.
+- Preserves the existing Gmail invitation call, validation, loading state, success handling, and error handling.
 
-Changes:
-- Chat inbox cloud status control now checks/restores the Ledger Online session when tapped.
-- Chat inbox automatically checks the persisted Ledger Online session when the Chat section opens.
-- Cloud icon and status spacing aligned more closely with Home search field.
-- Delete Group, Remove Member, Transfer Ownership, and Leave Group confirmations use white rounded premium dialogs.
-- Member removal action is now a delete icon; ownership transfer action is now an icon.
-- Message composer is raised above the keyboard, has bottom spacing, and is slightly shorter.
-- Activity uses adjustResize so the conversation header remains pinned while the keyboard is visible.
+## Apply
 
-No Supabase migration or repository logic changed.
+```bash
+cd ~/Desktop/Ledger
+unzip -o ~/Downloads/Online_Party_Modal_Premium_Patch.zip -d .
+python3 apply_online_party_modal_patch.py
+cd android
+./gradlew :app:compileDebugKotlin
+```
 
-Build status: Gradle build could not be run in this environment because Gradle 9.7.1 distribution could not be downloaded (network unavailable). Kotlin source delimiter/syntax checks and AndroidManifest XML parsing passed.
+The script validates all expected source anchors before writing. If validation fails, no source changes are made.

@@ -283,7 +283,7 @@ fun OnlinePartyScreen(
             TopAppBar(
                 title = {
                     Column {
-                        Text(if (showInterestAccount) "Interest Account" else partyDisplayName?.takeIf { it.isNotBlank() } ?: activeConnection?.let { partyTitle(it, userId) } ?: if (openInviteOnStart) "Invite Online Party" else "Online Party")
+                        Text(if (showInterestAccount) "Interest Account" else partyDisplayName?.takeIf { it.isNotBlank() } ?: activeConnection?.let { partyTitle(it, userId) } ?: if (openInviteOnStart) "Add Online Party" else "Online Party")
                         if (showInterestAccount && activeConnection != null) {
                             Text(partyTitle(activeConnection, userId), style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -640,30 +640,92 @@ fun OnlinePartyScreen(
     if (inviteDialog) {
         AlertDialog(
             onDismissRequest = { onBack() },
-            title = { Text("Invite Online Party") },
+            shape = RoundedCornerShape(28.dp),
+            containerColor = Color.White,
+            tonalElevation = 8.dp,
+            titleContentColor = Color(0xFF172033),
+            textContentColor = Color(0xFF64748B),
+            title = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Surface(
+                        modifier = Modifier.size(52.dp),
+                        shape = RoundedCornerShape(17.dp),
+                        color = Color(0xFFEAF2FF)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Outlined.PersonAdd,
+                                contentDescription = null,
+                                tint = Color(0xFF2563EB),
+                                modifier = Modifier.size(26.dp)
+                            )
+                        }
+                    }
+                    Text(
+                        "Add Online Party",
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFF172033)
+                    )
+                    Text(
+                        "Connect with another Ledger user using their Gmail address.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Color(0xFF64748B)
+                    )
+                }
+            },
             text = {
-                OutlinedTextField(
-                    value = inviteEmail,
-                    onValueChange = { inviteEmail = it },
-                    label = { Text("Gmail address") },
-                    singleLine = true
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "Gmail address",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color(0xFF334155)
+                    )
+                    OutlinedTextField(
+                        value = inviteEmail,
+                        onValueChange = { inviteEmail = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        placeholder = { Text("name@gmail.com") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(15.dp)
+                    )
+                    Text(
+                        "An invitation will be sent to this email address.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color(0xFF94A3B8)
+                    )
+                }
             },
             confirmButton = {
-                TextButton(enabled = inviteEmail.contains("@") && !busy, onClick = {
-                    scope.launch {
-                        busy = true
-                        try {
-                            withContext(Dispatchers.IO) { repository.sendInvitation(inviteEmail) }
-                            inviteDialog = false
-                            inviteEmail = ""
-                            onBack()
-                        } catch (e: Exception) { error = e.message }
-                        finally { busy = false }
-                    }
-                }) { Text("Send invitation") }
+                Button(
+                    enabled = inviteEmail.contains("@") && !busy,
+                    onClick = {
+                        scope.launch {
+                            busy = true
+                            try {
+                                withContext(Dispatchers.IO) { repository.sendInvitation(inviteEmail) }
+                                inviteDialog = false
+                                inviteEmail = ""
+                                onBack()
+                            } catch (e: Exception) { error = e.message }
+                            finally { busy = false }
+                        }
+                    },
+                    shape = RoundedCornerShape(14.dp),
+                    colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFF2563EB),
+                        contentColor = Color.White
+                    )
+                ) {
+                    Text(if (busy) "Sending..." else "Send invitation", fontWeight = FontWeight.SemiBold)
+                }
             },
-            dismissButton = { TextButton(onClick = { onBack() }) { Text("Cancel") } }
+            dismissButton = {
+                TextButton(onClick = { onBack() }) {
+                    Text("Cancel", color = Color(0xFF64748B))
+                }
+            }
         )
     }
 

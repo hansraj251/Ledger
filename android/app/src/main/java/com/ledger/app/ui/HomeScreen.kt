@@ -1689,14 +1689,9 @@ onSalesClick = onSalesClick,
                     modifier = Modifier
                         .size(56.dp)
                         .clip(RoundedCornerShape(18.dp))
-                        .combinedClickable(
-                            onClick = {
-                                requestAddParty()
-                            },
-                            onLongClick = {
-                                showAddOptionsDialog = true
-                            }
-                        ),
+                        .clickable {
+                            showAddOptionsDialog = true
+                        },
                     shape = RoundedCornerShape(18.dp),
                     color = if (isPremium) Color(0xFFFFC247)
                         else MaterialTheme.colorScheme.primary,
@@ -2739,175 +2734,196 @@ item {
     }
 
     if (showAddOptionsDialog) {
-        androidx.compose.material3.AlertDialog(
+        val isBusinessAddSection = navigationSelectedTab.contains("business", ignoreCase = true)
+        val pageTitle = if (isBusinessAddSection) "Business" else "Ledger"
+        val pageSubtitle = if (isBusinessAddSection) {
+            "Build your team and manage supplier connections"
+        } else {
+            "Manage parties and shared groups"
+        }
+
+        Dialog(
             onDismissRequest = { showAddOptionsDialog = false },
-            containerColor = Color.White,
-            shape = RoundedCornerShape(22.dp),
-            title = {
-                Text(
-                    "What would you like to add?",
-                    fontWeight = FontWeight.Bold,
-                    color = Color(0xFF20243A)
-                )
-            },
-            text = {
+            properties = androidx.compose.ui.window.DialogProperties(
+                usePlatformDefaultWidth = false
+            )
+        ) {
+            Surface(
+                modifier = Modifier.fillMaxSize(),
+                color = Color(0xFFF7F8FC)
+            ) {
                 Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .statusBarsPadding()
+                        .navigationBarsPadding()
                 ) {
-                    androidx.compose.material3.OutlinedButton(
-                        onClick = {
-                            showAddOptionsDialog = false
-                            requestAddParty()
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(14.dp)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(Color.White)
+                            .padding(horizontal = 18.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            imageVector = Icons.Outlined.PersonAdd,
-                            contentDescription = null
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text("Add Party")
-                    }
-
-                    androidx.compose.material3.OutlinedButton(
-                        onClick = {
-                            showAddOptionsDialog = false
-                            onOnlinePartyClick()
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(14.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.PersonAdd,
-                            contentDescription = null
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text("Add Online Party")
-                    }
-
-                    androidx.compose.material3.OutlinedButton(
-                        onClick = {
-                            showAddOptionsDialog = false
-                            if (cloudUser == null) {
-                                onProfileClick()
-                            } else {
-                                newSupplierName = ""
-                                newSupplierEmail = ""
-                                supplierDialogError = null
-                                showAddSupplierDialog = true
+                        Surface(
+                            modifier = Modifier.size(42.dp),
+                            shape = RoundedCornerShape(14.dp),
+                            color = Color(0xFFF0F2F8)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                IconButton(onClick = { showAddOptionsDialog = false }) {
+                                    Text("‹", fontSize = 30.sp, color = Color(0xFF252B3B))
+                                }
                             }
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(14.dp)
-                    ) {
-                        Icon(Icons.Outlined.Storage, contentDescription = null)
-                        Spacer(Modifier.width(8.dp))
-                        Text("Add Supplier")
+                        }
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(start = 13.dp)
+                        ) {
+                            Text(
+                                "What would you like to add?",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 18.sp,
+                                color = Color(0xFF20243A)
+                            )
+                            Text(
+                                "$pageTitle · $pageSubtitle",
+                                fontSize = 12.sp,
+                                color = Color(0xFF73798A)
+                            )
+                        }
                     }
 
-                    androidx.compose.material3.OutlinedButton(
-                        onClick = {
-                            showAddOptionsDialog = false
-                            if (isPremium || sharingGroups.size < 4) {
-                                newGroupName = ""
-                                showCreateGroupDialog = true
-                            } else {
-                                showGroupUpgradeDialog = true
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(14.dp)
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = 18.dp, vertical = 20.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Group,
-                            contentDescription = null
+                        Text(
+                            if (isBusinessAddSection) "BUSINESS" else "LEDGER",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF858B9B),
+                            letterSpacing = 1.2.sp
                         )
-                        Spacer(Modifier.width(8.dp))
-                        Text("Create Group")
-                    }
 
-                    androidx.compose.material3.OutlinedButton(
-                        onClick = {
-                            showAddOptionsDialog = false
-                            if (cloudUser == null) {
-                                onProfileClick()
-                            } else {
-                                newOnlineGroupName = ""
-                                createOnlineGroupError = null
-                                showCreateOnlineGroupDialog = true
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(14.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.CloudDone,
-                            contentDescription = null
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text("Create Online Group")
-                    }
+                        if (isBusinessAddSection) {
+                            AddActionCard(
+                                title = "Add Staff",
+                                description = "Add an employee and set role, salary and joining details.",
+                                icon = Icons.Outlined.PersonAdd,
+                                accent = Color(0xFF246BCE),
+                                onClick = {
+                                    showAddOptionsDialog = false
+                                    newStaffName = ""
+                                    newStaffMobile = ""
+                                    newStaffRole = ""
+                                    newStaffSalary = ""
+                                    attendanceSetupError = null
+                                    newStaffJoiningDate =
+                                        java.text.SimpleDateFormat(
+                                            "yyyy-MM-dd",
+                                            java.util.Locale.US
+                                        ).format(java.util.Date())
+                                    showAddStaffDialog = true
+                                }
+                            )
+                            AddActionCard(
+                                title = "Attendance",
+                                description = "Connect a staff member to your online attendance workspace.",
+                                icon = Icons.Outlined.CloudDone,
+                                accent = Color(0xFF16845B),
+                                onClick = {
+                                    showAddOptionsDialog = false
+                                    if (!hasLedgerOnlineAccount) {
+                                        onProfileClick()
+                                    } else {
+                                        attendanceStaffName = ""
+                                        attendanceStaffEmail = ""
+                                        attendanceStaffError = null
+                                        showAddAttendanceStaffDialog = true
+                                    }
+                                }
+                            )
+                            AddActionCard(
+                                title = "Add Supplier",
+                                description = "Send a connection request to a supplier using their Ledger Gmail.",
+                                icon = Icons.Outlined.Storage,
+                                accent = Color(0xFF8B5BC7),
+                                onClick = {
+                                    showAddOptionsDialog = false
+                                    if (cloudUser == null) {
+                                        onProfileClick()
+                                    } else {
+                                        newSupplierName = ""
+                                        newSupplierEmail = ""
+                                        supplierDialogError = null
+                                        showAddSupplierDialog = true
+                                    }
+                                }
+                            )
+                        } else {
+                            AddActionCard(
+                                title = "Add Party",
+                                description = "Create a party account to record transactions and balances.",
+                                icon = Icons.Outlined.PersonAdd,
+                                accent = Color(0xFF246BCE),
+                                onClick = {
+                                    showAddOptionsDialog = false
+                                    requestAddParty()
+                                }
+                            )
+                            AddActionCard(
+                                title = "Add Online Party",
+                                description = "Connect with another Ledger user and manage online party records.",
+                                icon = Icons.Outlined.PersonAdd,
+                                accent = Color(0xFF16845B),
+                                onClick = {
+                                    showAddOptionsDialog = false
+                                    onOnlinePartyClick()
+                                }
+                            )
+                            AddActionCard(
+                                title = "Create Group",
+                                description = "Create a group to split expenses and track member balances.",
+                                icon = Icons.Outlined.Group,
+                                accent = Color(0xFF8B5BC7),
+                                onClick = {
+                                    showAddOptionsDialog = false
+                                    if (isPremium || sharingGroups.size < 4) {
+                                        newGroupName = ""
+                                        showCreateGroupDialog = true
+                                    } else {
+                                        showGroupUpgradeDialog = true
+                                    }
+                                }
+                            )
+                            AddActionCard(
+                                title = "Create Online Group",
+                                description = "Create a shared online group and collaborate with members.",
+                                icon = Icons.Outlined.CloudDone,
+                                accent = Color(0xFF087E91),
+                                onClick = {
+                                    showAddOptionsDialog = false
+                                    if (cloudUser == null) {
+                                        onProfileClick()
+                                    } else {
+                                        newOnlineGroupName = ""
+                                        createOnlineGroupError = null
+                                        showCreateOnlineGroupDialog = true
+                                    }
+                                }
+                            )
+                        }
 
-                    androidx.compose.material3.OutlinedButton(
-                        onClick = {
-                            showAddOptionsDialog = false
-                            newStaffName = ""
-                            newStaffMobile = ""
-                            newStaffRole = ""
-                            newStaffSalary = ""
-                            attendanceSetupError = null
-                            newStaffJoiningDate =
-                                java.text.SimpleDateFormat(
-                                    "yyyy-MM-dd",
-                                    java.util.Locale.US
-                                ).format(java.util.Date())
-                            showAddStaffDialog = true
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(14.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.PersonAdd,
-                            contentDescription = null
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text("Add Staff")
+                        Spacer(Modifier.height(8.dp))
                     }
-
-                    androidx.compose.material3.OutlinedButton(
-                        onClick = {
-                            showAddOptionsDialog = false
-                            if (!hasLedgerOnlineAccount) {
-                                onProfileClick()
-                            } else {
-                                attendanceStaffName = ""
-                                attendanceStaffEmail = ""
-                                attendanceStaffError = null
-                                showAddAttendanceStaffDialog = true
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(14.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.CloudDone,
-                            contentDescription = null
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text("Attendance")
-                    }
-                }
-            },
-            confirmButton = {
-                androidx.compose.material3.TextButton(
-                    onClick = { showAddOptionsDialog = false }
-                ) {
-                    Text("Cancel")
                 }
             }
-        )
+        }
     }
 
     if (showAddSupplierDialog) {
@@ -4520,6 +4536,72 @@ private fun AddPartyDialog(
     )
 }
 
+
+
+@Composable
+private fun AddActionCard(
+    title: String,
+    description: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    accent: Color,
+    onClick: () -> Unit
+) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(20.dp),
+        color = Color.White,
+        tonalElevation = 1.dp,
+        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFE9ECF3))
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 17.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Surface(
+                modifier = Modifier.size(50.dp),
+                shape = RoundedCornerShape(16.dp),
+                color = accent.copy(alpha = 0.10f)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = accent,
+                        modifier = Modifier.size(25.dp)
+                    )
+                }
+            }
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(start = 14.dp, end = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    text = title,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color(0xFF20243A)
+                )
+                Text(
+                    text = description,
+                    fontSize = 12.sp,
+                    lineHeight = 17.sp,
+                    color = Color(0xFF747B8D)
+                )
+            }
+            Text(
+                text = "›",
+                fontSize = 28.sp,
+                color = Color(0xFF9AA1B1)
+            )
+        }
+    }
+}
 
 private fun Throwable.isConnectivityError(): Boolean =
     generateSequence(this) { it.cause }.any { error ->

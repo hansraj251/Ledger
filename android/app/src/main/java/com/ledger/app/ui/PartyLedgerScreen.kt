@@ -7,6 +7,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import android.widget.Toast
 import com.ledger.app.backup.GoogleDriveAuthorization
 import com.ledger.app.backup.GoogleDriveTemporaryReport
+import com.ledger.app.chat.ChatRepository
 import com.ledger.app.data.LedgerDatabaseProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -83,6 +84,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -117,6 +122,9 @@ import java.util.Date
 import java.util.Calendar
 import java.util.Locale
 import kotlin.math.abs
+import android.graphics.Bitmap
+import android.graphics.pdf.PdfRenderer
+import android.os.ParcelFileDescriptor
 
 private fun transactionBalanceMessage(balance: Double): String {
     val amount = "%.2f".format(Locale.getDefault(), abs(balance))
@@ -138,7 +146,9 @@ fun PartyLedgerScreen(
     isPremium: Boolean = false
 ,
     onUpgradeClick: () -> Unit = {},
-    onDataChanged: () -> Unit = {}) {
+    onDataChanged: () -> Unit = {},
+    onOpenChat: (String) -> Unit = {}
+) {
     val uiState by viewModel.uiState.collectAsState()
     var emiSchedules by remember(party.id) {
         mutableStateOf<List<EmiScheduleEntity>>(emptyList())
@@ -181,6 +191,7 @@ fun PartyLedgerScreen(
         balanceCardGaveInterest - balanceCardGotInterest + balanceCardRecordedInterest
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    val chatRepository = remember(context) { ChatRepository(context) }
     val listState = rememberLazyListState()
     val visibilityPrefs = remember(context) {
         context.getSharedPreferences("ledger_party_ui_visibility", android.content.Context.MODE_PRIVATE)
@@ -343,6 +354,11 @@ var showDeletePartyDialog by remember {
     var isSharingPartyReport by remember(party.id) {
         mutableStateOf(false)
     }
+    var pendingPartyReportFile by remember(party.id) { mutableStateOf<java.io.File?>(null) }
+    var pendingPartyReportUserId by remember(party.id) { mutableStateOf<String?>(null) }
+    var pendingPartyReportBody by remember(party.id) { mutableStateOf("") }
+    var pendingPartyReportSmsFallback by remember(party.id) { mutableStateOf(false) }
+    var showPartyReportPreview by remember(party.id) { mutableStateOf(false) }
     val reportDriveAuthorization = remember(context) {
         GoogleDriveAuthorization(context)
     }
@@ -459,7 +475,7 @@ var showDeletePartyDialog by remember {
         }
     }
 
-    val requestPartyReport: () -> Unit = {
+    val requestDrivePartyReport: () -> Unit = {
         if (!isSharingPartyReport) {
             reportDriveAuthorization.authorize()
                 .addOnSuccessListener { result ->
@@ -471,29 +487,132 @@ var showDeletePartyDialog by remember {
                                 IntentSenderRequest.Builder(sender).build()
                             )
                         } else {
-                            Toast.makeText(
-                                context,
-                                "Google Drive authorization could not be opened.",
-                                Toast.LENGTH_LONG
-                            ).show()
+                            Toast.makeText(context, "Google Drive authorization could not be opened.", Toast.LENGTH_LONG).show()
                         }
                     } else if (!token.isNullOrBlank()) {
                         uploadPartyReport(token)
                     } else {
-                        Toast.makeText(
-                            context,
-                            "Google Drive access token is unavailable.",
-                            Toast.LENGTH_LONG
-                        ).show()
+                        Toast.makeText(context, "Google Drive access token is unavailable.", Toast.LENGTH_LONG).show()
                     }
                 }
                 .addOnFailureListener { error ->
-                    Toast.makeText(
-                        context,
-                        "Google Drive authorization failed: ${error.message}",
-                        Toast.LENGTH_LONG
-                    ).show()
+                    Toast.makeText(context, "Google Drive authorization failed: ${error.message}", Toast.LENGTH_LONG).show()
                 }
+        }
+    }
+
+    val requestPartyReport: () -> Unit = {
+        if (!isSharingPartyReport && !showPartyReportPreview) {
+            scope.launch {
+                isSharingPartyReport = true
+                try {
+                    val partyEmail = currentParty.email.trim().lowercase()
+                    val matches = if (partyEmail.isNotBlank()) {
+                        try {
+                            chatRepository.searchUsers(partyEmail)
+                        } catch (lookupError: Exception) {
+                            if (lookupError.message?.contains("Connect your Ledger Online account", ignoreCase = true) == true) {
+                                emptyList()
+                            } else {
+                                throw lookupError
+                            }
+                        }
+                    } else emptyList()
+
+                    if (matches.size > 1) error("More than one Ledger account matched this Gmail. No report was prepared.")
+                    if (matches.isEmpty() && currentParty.mobile.isBlank()) {
+                        error("No Ledger Online account matched this Gmail, and the party has no mobile number for SMS.")
+                    }
+
+                    val report = withContext(Dispatchers.IO) {
+                        val db = LedgerDatabaseProvider.get(context)
+                        val profileName = db.profileDao().getProfile()?.name?.trim().orEmpty()
+                        val reportSchedules = db.emiScheduleDao().getByPartyId(currentParty.id)
+                        val reportEmiSettlements = reportSchedules
+                            .map { it.transactionId }
+                            .distinct()
+                            .flatMap { transactionId -> db.emiChargeSettlementDao().getByTransactionId(transactionId) }
+                        createPartyReportPdf(
+                            context = context,
+                            party = currentParty,
+                            entries = uiState.entries,
+                            interestRecords = uiState.interestAccountEntries,
+                            profileName = profileName,
+                            settlements = uiState.settlements,
+                            emiSchedules = reportSchedules,
+                            emiChargeSettlements = reportEmiSettlements
+                        )
+                    }
+
+                    val amountText = "${CurrencySettings.symbol}${formatAmount(kotlin.math.abs(uiState.balance))}"
+                    val interestText = if (balanceCardNetInterest > 0.0) {
+                        " Additional interest pending: ${CurrencySettings.symbol}${formatAmount(kotlin.math.abs(balanceCardNetInterest))}."
+                    } else ""
+                    pendingPartyReportFile?.delete()
+                    pendingPartyReportFile = report
+                    pendingPartyReportUserId = matches.singleOrNull()?.userId
+                    pendingPartyReportBody = "Party ledger report for ${currentParty.name}. Outstanding balance: $amountText.$interestText"
+                    pendingPartyReportSmsFallback = matches.isEmpty()
+                    showPartyReportPreview = true
+                } catch (error: Exception) {
+                    Toast.makeText(context, error.message ?: "Party report could not be prepared.", Toast.LENGTH_LONG).show()
+                } finally {
+                    isSharingPartyReport = false
+                }
+            }
+        }
+    }
+
+    if (showPartyReportPreview) {
+        val previewFile = pendingPartyReportFile
+        if (previewFile != null) {
+            PartyPdfPreviewDialog(
+                file = previewFile,
+                isSending = isSharingPartyReport,
+                sendLabel = if (pendingPartyReportSmsFallback) "Continue to SMS" else "Send PDF",
+                onDismiss = {
+                    if (!isSharingPartyReport) {
+                        showPartyReportPreview = false
+                        pendingPartyReportFile?.delete()
+                        pendingPartyReportFile = null
+                        pendingPartyReportUserId = null
+                    }
+                },
+                onSend = {
+                    if (!isSharingPartyReport) {
+                        if (pendingPartyReportSmsFallback) {
+                            showPartyReportPreview = false
+                            pendingPartyReportFile?.delete()
+                            pendingPartyReportFile = null
+                            pendingPartyReportUserId = null
+                            requestDrivePartyReport()
+                        } else {
+                            val reportToSend = pendingPartyReportFile
+                            val recipientUserId = pendingPartyReportUserId
+                            if (reportToSend == null || recipientUserId.isNullOrBlank()) {
+                                Toast.makeText(context, "The report is no longer available. Please try again.", Toast.LENGTH_LONG).show()
+                            } else {
+                                isSharingPartyReport = true
+                                scope.launch {
+                                    try {
+                                        val conversation = chatRepository.openDirect(recipientUserId)
+                                        chatRepository.sendPdfAttachment(conversation.id, pendingPartyReportBody, reportToSend)
+                                        showPartyReportPreview = false
+                                        onOpenChat(conversation.id)
+                                        reportToSend.delete()
+                                        pendingPartyReportFile = null
+                                        pendingPartyReportUserId = null
+                                    } catch (error: Exception) {
+                                        Toast.makeText(context, error.message ?: "Party report could not be sent.", Toast.LENGTH_LONG).show()
+                                    } finally {
+                                        isSharingPartyReport = false
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            )
         }
     }
 
@@ -2610,7 +2729,7 @@ Spacer(
                     OutlinedButton(
                         onClick = onSendReport,
                         enabled = balance > 0.0 &&
-                            party.mobile.isNotBlank() &&
+                            (party.mobile.isNotBlank() || party.email.isNotBlank()) &&
                             !isSharingReport,
                         modifier = Modifier.weight(1f).height(34.dp),
                         contentPadding = PaddingValues(horizontal = 3.dp, vertical = 2.dp),
@@ -5991,5 +6110,112 @@ Row(
                 TextButton(onClick = { deleteTarget = null }) { Text("Cancel") }
             }
         )
+    }
+}
+
+
+@Composable
+private fun PartyPdfPreviewDialog(
+    file: java.io.File,
+    isSending: Boolean,
+    sendLabel: String,
+    onDismiss: () -> Unit,
+    onSend: () -> Unit
+) {
+    var pageCount by remember(file) { mutableStateOf(0) }
+    var pageIndex by remember(file) { mutableStateOf(0) }
+    var pageBitmap by remember(file, pageIndex) { mutableStateOf<Bitmap?>(null) }
+    var previewError by remember(file) { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(file) {
+        try {
+            pageCount = withContext(Dispatchers.IO) {
+                val descriptor = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+                PdfRenderer(descriptor).use { it.pageCount }
+            }
+            if (pageCount == 0) previewError = "This PDF has no pages."
+        } catch (error: Exception) {
+            previewError = error.message ?: "PDF preview could not be loaded."
+        }
+    }
+
+    LaunchedEffect(file, pageIndex, pageCount) {
+        if (pageCount > 0) {
+            try {
+                pageBitmap = withContext(Dispatchers.IO) {
+                    val descriptor = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+                    PdfRenderer(descriptor).use { renderer ->
+                        renderer.openPage(pageIndex).use { page ->
+                            val width = 1200
+                            val height = (width.toFloat() * page.height / page.width).toInt().coerceAtLeast(1)
+                            Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also { bitmap ->
+                                page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                            }
+                        }
+                    }
+                }
+            } catch (error: Exception) {
+                previewError = error.message ?: "PDF page could not be rendered."
+            }
+        }
+    }
+
+    Dialog(
+        onDismissRequest = { if (!isSending) onDismiss() },
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp).heightIn(max = 760.dp),
+            shape = RoundedCornerShape(22.dp),
+            color = MaterialTheme.colorScheme.surface
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text("Preview Party Report", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                Text(file.name, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Box(
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 260.dp, max = 520.dp)
+                        .background(Color(0xFFF0F1F3), RoundedCornerShape(12.dp)).padding(8.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    when {
+                        previewError != null -> Text(previewError!!, color = MaterialTheme.colorScheme.error)
+                        pageBitmap != null -> Image(
+                            bitmap = pageBitmap!!.asImageBitmap(),
+                            contentDescription = "Party report PDF page ${pageIndex + 1}",
+                            modifier = Modifier.fillMaxSize(),
+                            contentScale = ContentScale.Fit
+                        )
+                        else -> CircularProgressIndicator()
+                    }
+                }
+                if (pageCount > 0) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Page ${pageIndex + 1} of $pageCount", style = MaterialTheme.typography.bodySmall)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(onClick = { pageIndex = (pageIndex - 1).coerceAtLeast(0) }, enabled = pageIndex > 0) { Text("Previous") }
+                            OutlinedButton(onClick = { pageIndex = (pageIndex + 1).coerceAtMost(pageCount - 1) }, enabled = pageIndex < pageCount - 1) { Text("Next") }
+                        }
+                    }
+                }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedButton(onClick = onDismiss, enabled = !isSending, modifier = Modifier.weight(1f)) { Text("Cancel") }
+                    Button(
+                        onClick = onSend,
+                        enabled = !isSending && pageCount > 0 && previewError == null,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        if (isSending) CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                        else Text(sendLabel)
+                    }
+                }
+            }
+        }
     }
 }

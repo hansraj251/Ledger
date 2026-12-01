@@ -538,6 +538,7 @@ override fun onNewIntent(intent: Intent) {
                 var showPlayScreen by remember { mutableStateOf(false) }
                 var showSupplyScreen by remember { mutableStateOf(false) }
                 var showChatScreen by remember { mutableStateOf(false) }
+                var pendingChatConversationId by remember { mutableStateOf<String?>(null) }
                 var createOrderForSupplierConnectionId by remember { mutableStateOf<String?>(null) }
                 var onlineAccountUserId by remember { mutableStateOf<String?>(null) }
                 var showDailyExpenseScreen by remember {
@@ -1078,7 +1079,9 @@ LaunchedEffect(showOnePartyReport, selectedReportParty?.id) {
                         onMenuClick = {},
                         isPremium = premiumBillingState.isPremium,
                         isLedgerOnline = !onlineAccountUserId.isNullOrBlank(),
-                        isOnlineChecking = attendanceAuthBusy
+                        isOnlineChecking = attendanceAuthBusy,
+                        initialConversationId = pendingChatConversationId,
+                        onInitialConversationHandled = { pendingChatConversationId = null }
                     )
                 } else if (showProfileScreen) {
                     ProfileScreen(
@@ -1600,6 +1603,11 @@ LaunchedEffect(showOnePartyReport, selectedReportParty?.id) {
                         onUpgradeClick = { launchPremiumPurchase() },
                         onDataChanged = {
                             googleDriveSyncCoordinator.requestAutoSync()
+                        },
+                        onOpenChat = { conversationId ->
+                            pendingChatConversationId = conversationId
+                            showChatScreen = true
+                            setDailyExpenseScreenVisible(false)
                         }
                     )
                 }

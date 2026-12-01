@@ -1,6 +1,8 @@
 package com.ledger.app.ui
 
 import android.util.Patterns
+import android.content.Intent
+import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.platform.LocalContext
@@ -78,7 +80,9 @@ fun ChatScreen(
     onMenuClick: () -> Unit = {},
     isPremium: Boolean = false,
     isLedgerOnline: Boolean = false,
-    isOnlineChecking: Boolean = false
+    isOnlineChecking: Boolean = false,
+    initialConversationId: String? = null,
+    onInitialConversationHandled: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val repository = remember(context) { ChatRepository(context) }
@@ -305,6 +309,22 @@ fun ChatScreen(
         checkLedgerOnlineConnection()
     }
 
+    LaunchedEffect(initialConversationId) {
+        val conversationId = initialConversationId?.takeIf { it.isNotBlank() }
+            ?: return@LaunchedEffect
+        try {
+            val latestInbox = repository.inbox()
+            conversations = latestInbox
+            val target = latestInbox.firstOrNull { it.id == conversationId }
+                ?: error("The requested chat is not available in your inbox.")
+            loadMessages(target)
+        } catch (e: Exception) {
+            error = e.message ?: "Could not open the requested chat."
+        } finally {
+            onInitialConversationHandled()
+        }
+    }
+
     LaunchedEffect(searchOpen, searchEmail) {
         val email = searchEmail.trim()
         results = emptyList()
@@ -516,6 +536,7 @@ fun ChatScreen(
                     ) {
                         items(messages, key = { it.id }) { msg ->
                             val mine = msg.senderId == repository.currentUserId()
+                            val attachmentPath = msg.attachmentPath.orEmpty()
                             Column(Modifier.fillMaxWidth(), horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
                                 Surface(
                                     color = if (mine) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
@@ -524,7 +545,49 @@ fun ChatScreen(
                                     border = if (mine) null else androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f))
                                 ) {
                                     Column(Modifier.widthIn(max = 300.dp).padding(horizontal = 14.dp, vertical = 10.dp)) {
-                                        Text(msg.body, color = if (mine) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyLarge)
+                                        if (msg.body.isNotBlank()) {
+                                            Text(msg.body, color = if (mine) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyLarge)
+                                        }
+                                        if (!attachmentPath.isNullOrBlank()) {
+                                            Spacer(Modifier.height(8.dp))
+                                            Surface(
+                                                modifier = Modifier.fillMaxWidth().clickable {
+                                                    scope.launch {
+                                                        try {
+                                                            val url = repository.signedPdfUrl(attachmentPath)
+                                                            context.startActivity(
+                                                                Intent(Intent.ACTION_VIEW).apply {
+                                                                    setDataAndType(Uri.parse(url), "application/pdf")
+                                                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                                }
+                                                            )
+                                                        } catch (e: Exception) {
+                                                            error = e.message ?: "PDF could not be opened."
+                                                        }
+                                                    }
+                                                },
+                                                color = if (mine) Color(0x1A175CD3) else Color(0xFFF2F4F7),
+                                                shape = RoundedCornerShape(12.dp)
+                                            ) {
+                                                Row(
+                                                    Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                                ) {
+                                                    Text("PDF", color = Color(0xFFB42318), fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                                    Column(Modifier.weight(1f)) {
+                                                        Text(
+                                                            msg.attachmentName ?: "Party ledger report.pdf",
+                                                            fontWeight = FontWeight.SemiBold,
+                                                            maxLines = 2,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                            style = MaterialTheme.typography.bodySmall
+                                                        )
+                                                        Text("Tap to open", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
+                                                    }
+                                                }
+                                            }
+                                        }
                                         Spacer(Modifier.height(4.dp))
                                         Text(chatClock(msg.createdAt), style = MaterialTheme.typography.labelSmall, color = if (mine) MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f) else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.align(Alignment.End))
                                     }

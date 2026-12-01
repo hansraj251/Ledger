@@ -25,6 +25,8 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.withContext
+import kotlin.time.Duration.Companion.seconds
 
 @Serializable
 data class ChatConversation(
@@ -60,7 +62,15 @@ data class ChatUserProfile(
 )
 
 @Serializable
-data class ChatMessage(val id: String, val senderId: String, val body: String, val createdAt: String)
+data class ChatMessage(
+    val id: String,
+    val senderId: String,
+    val body: String,
+    val createdAt: String,
+    val attachmentPath: String? = null,
+    val attachmentName: String? = null,
+    val attachmentSize: Long? = null
+)
 
 data class ChatGroupMember(
     val userId: String,
@@ -272,7 +282,18 @@ class ChatRepository(context: Context) {
     suspend fun messages(conversationId: String): List<ChatMessage> {
         requireUser()
         val items = client.postgrest.rpc("chat_get_messages", buildJsonObject { put("p_conversation_id", conversationId) })
-            .decodeAs<JsonArray>().map { e -> val j=e.jsonObject; ChatMessage(j.str("id"),j.str("sender_id"),j.str("body"),j.str("created_at")) }
+            .decodeAs<JsonArray>().map { e ->
+                val j = e.jsonObject
+                ChatMessage(
+                    id = j.str("id"),
+                    senderId = j.str("sender_id"),
+                    body = j.str("body"),
+                    createdAt = j.str("created_at"),
+                    attachmentPath = j["attachment_path"]?.jsonPrimitive?.contentOrNull,
+                    attachmentName = j["attachment_name"]?.jsonPrimitive?.contentOrNull,
+                    attachmentSize = j["attachment_size"]?.jsonPrimitive?.contentOrNull?.toLongOrNull()
+                )
+            }
         currentUserId()?.let { saveMessagesCache(it, conversationId, items) }
         return items
     }
@@ -282,6 +303,42 @@ class ChatRepository(context: Context) {
         client.postgrest.rpc("chat_send_message", buildJsonObject {
             put("p_conversation_id", conversationId); put("p_body", body.trim())
         }).decodeAs<JsonObject>()
+    }
+
+    suspend fun sendPdfAttachment(conversationId: String, body: String, file: java.io.File) {
+        requireUser()
+        require(file.isFile && file.length() in 1..(15L * 1024L * 1024L)) {
+            "PDF must be between 1 byte and 15 MB."
+        }
+        require(file.extension.equals("pdf", ignoreCase = true)) { "Only PDF attachments are supported." }
+        val userId = currentUserId() ?: error("Authentication required")
+        val fileName = file.name.take(180).ifBlank { "party-ledger-report.pdf" }
+        val objectPath = "$conversationId/$userId/${java.util.UUID.randomUUID()}.pdf"
+        val bytes = withContext(kotlinx.coroutines.Dispatchers.IO) { file.readBytes() }
+
+        client.storage.from("chat-attachments").upload(objectPath, bytes) {
+            upsert = false
+            contentType = io.ktor.http.ContentType.parse("application/pdf")
+        }
+
+        try {
+            client.postgrest.rpc("chat_send_attachment", buildJsonObject {
+                put("p_conversation_id", conversationId)
+                put("p_body", body.trim())
+                put("p_attachment_path", objectPath)
+                put("p_attachment_name", fileName)
+                put("p_attachment_size", bytes.size)
+            }).decodeAs<JsonObject>()
+        } catch (error: Exception) {
+            runCatching { client.storage.from("chat-attachments").delete(objectPath) }
+            throw error
+        }
+    }
+
+    suspend fun signedPdfUrl(attachmentPath: String): String {
+        requireUser()
+        require(!attachmentPath.startsWith("/")) { "Invalid attachment path." }
+        return client.storage.from("chat-attachments").createSignedUrl(attachmentPath, 60.seconds)
     }
 
 

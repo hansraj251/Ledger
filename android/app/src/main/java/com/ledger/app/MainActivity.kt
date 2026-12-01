@@ -1937,6 +1937,7 @@ LaunchedEffect(showOnePartyReport, selectedReportParty?.id) {
                         onChatClick = openChatSection)
                 } else if (selectedParty == null) {
                     HomeScreen(
+                        hideHomeDashboardCards = true,
                         onActivityClick = { showActivityScreen = true },
                         onHelpClick = { showHelpScreen = true },
                         viewModel = viewModel,

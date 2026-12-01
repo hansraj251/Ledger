@@ -163,6 +163,7 @@ onSalesClick: () -> Unit = {},
     ledgerPartyGroupOnlySections: Boolean = false,
     hideReceivablePayableCards: Boolean = false,
     hideStaffAttendanceCard: Boolean = false,
+    hideHomeDashboardCards: Boolean = false,
     onLedgerClick: () -> Unit = {},
     onBusinessClick: () -> Unit = {},
     onHomeClick: () -> Unit = {}) {
@@ -1879,33 +1880,35 @@ onSalesClick = onSalesClick,
                 onBusinessClick = onBusinessClick)
         },
         floatingActionButton = {
-            Surface(
-                modifier = Modifier
-                    .size(56.dp)
-                    .clip(RoundedCornerShape(18.dp))
-                    .combinedClickable(
-                        onClick = {
-                            requestAddParty()
-                        },
-                        onLongClick = {
-                            showAddOptionsDialog = true
-                        }
-                    ),
-                shape = RoundedCornerShape(18.dp),
-                color = if (isPremium) Color(0xFFFFC247)
-                    else MaterialTheme.colorScheme.primary,
-                contentColor = if (isPremium) Color(0xFF302000)
-                    else MaterialTheme.colorScheme.onPrimary,
-                shadowElevation = 6.dp
-            ) {
-                Box(
-                    modifier = Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.Center
+            if (!hideHomeDashboardCards) {
+                Surface(
+                    modifier = Modifier
+                        .size(56.dp)
+                        .clip(RoundedCornerShape(18.dp))
+                        .combinedClickable(
+                            onClick = {
+                                requestAddParty()
+                            },
+                            onLongClick = {
+                                showAddOptionsDialog = true
+                            }
+                        ),
+                    shape = RoundedCornerShape(18.dp),
+                    color = if (isPremium) Color(0xFFFFC247)
+                        else MaterialTheme.colorScheme.primary,
+                    contentColor = if (isPremium) Color(0xFF302000)
+                        else MaterialTheme.colorScheme.onPrimary,
+                    shadowElevation = 6.dp
                 ) {
-                    Icon(
-                        imageVector = Icons.Outlined.PersonAdd,
-                        contentDescription = "Add party"
-                    )
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.PersonAdd,
+                            contentDescription = "Add party"
+                        )
+                    }
                 }
             }
         }
@@ -1925,7 +1928,7 @@ onSalesClick = onSalesClick,
 
 
 item {
-                if (!hideReceivablePayableCards) {
+                if (!hideHomeDashboardCards && !hideReceivablePayableCards) {
                 val receivableTotal = receivable
                     + receivableInterestTotal
                     + receivableEmiTotal
@@ -1998,7 +2001,7 @@ item {
 
 
             item {
-                if (availableHomeFilters.size >= 2) {
+                if (!hideHomeDashboardCards && availableHomeFilters.size >= 2) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(7.dp)
@@ -2053,7 +2056,7 @@ item {
                 }
             }
 
-            if (!ledgerPartyGroupOnlySections && showOwnerAttendanceReport && (activeHomeFilter == "All" || activeHomeFilter == "Staff")) {
+            if (!hideHomeDashboardCards && !ledgerPartyGroupOnlySections && showOwnerAttendanceReport && (activeHomeFilter == "All" || activeHomeFilter == "Staff")) {
                 item(key = "owner-attendance-report-entry") {
                     val attendancePercent = if (attendanceTodayTotal > 0) {
                         (attendanceTodayPresent * 100 / attendanceTodayTotal).coerceIn(0, 100)
@@ -2140,6 +2143,7 @@ item {
             }
 
             if (
+                !hideHomeDashboardCards &&
                 !ledgerPartyGroupOnlySections &&
                 activeHomeFilter == "All" &&
                 hasLedgerOnlineAccount &&
@@ -2259,7 +2263,66 @@ item {
             }
 
 
-            if (!hidePartyAndGroupSections) items(
+
+            // Keep supplier/order requests visible when the general Supply Network
+            // summary card is hidden on the Home page.
+            if (
+                hideHomeDashboardCards &&
+                !ledgerPartyGroupOnlySections &&
+                hasLedgerOnlineAccount &&
+                (
+                    pendingBuyerRequestCount > 0 ||
+                    pendingOutgoingSupplierRequestCount > 0 ||
+                    supplierPendingApprovalCount > 0 ||
+                    supplierPendingDeliveryCount > 0
+                )
+            ) {
+                item(key = "home-pending-supplier-requests") {
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(onClick = onSupplyClick),
+                        shape = RoundedCornerShape(18.dp),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.surface
+                        ),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "Pending Requests",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                            if (pendingBuyerRequestCount > 0) {
+                                Text("Incoming supplier/buyer requests: $pendingBuyerRequestCount")
+                            }
+                            if (pendingOutgoingSupplierRequestCount > 0) {
+                                Text("Outgoing connection requests: $pendingOutgoingSupplierRequestCount")
+                            }
+                            if (supplierPendingApprovalCount > 0) {
+                                Text("Orders awaiting approval: $supplierPendingApprovalCount")
+                            }
+                            if (supplierPendingDeliveryCount > 0) {
+                                Text("Orders pending delivery: $supplierPendingDeliveryCount")
+                            }
+                            Text(
+                                text = "Tap to review",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (!hideHomeDashboardCards && !hidePartyAndGroupSections) items(
                 items = visibleGroups,
                 key = { "sharing-group-${it.id}" }
             ) { group ->
@@ -2330,7 +2393,7 @@ item {
                 }
             }
 
-            if (!hidePartyAndGroupSections && (activeHomeFilter == "All" || activeHomeFilter == "Parties")) {
+            if (!hideHomeDashboardCards && !hidePartyAndGroupSections && (activeHomeFilter == "All" || activeHomeFilter == "Parties")) {
                 item(key = "online-party-entry") {
                     Card(
                         modifier = Modifier
@@ -2384,7 +2447,7 @@ item {
                 }
             }
 
-            if (!hidePartyAndGroupSections && (activeHomeFilter == "All" || activeHomeFilter == "Groups")) {
+            if (!hideHomeDashboardCards && !hidePartyAndGroupSections && (activeHomeFilter == "All" || activeHomeFilter == "Groups")) {
 
                 items(
                     items = visibleOnlineGroups,
@@ -2680,6 +2743,7 @@ item {
                     LoadingState()
                 }
             } else if (
+                !hideHomeDashboardCards &&
                 !hidePartyAndGroupSections &&
                 visibleParties.isEmpty() &&
                 visibleGroups.isEmpty() &&
@@ -2696,7 +2760,7 @@ item {
                         }
                     )
                 }
-            } else if (!hidePartyAndGroupSections) {
+            } else if (!hideHomeDashboardCards && !hidePartyAndGroupSections) {
                 items(items = visibleParties,
                     key = {
                         it.id

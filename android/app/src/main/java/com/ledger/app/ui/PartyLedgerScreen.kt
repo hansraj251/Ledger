@@ -595,7 +595,7 @@ var showDeletePartyDialog by remember {
                                 isSharingPartyReport = true
                                 scope.launch {
                                     try {
-                                        val conversation = chatRepository.openDirect(recipientUserId)
+                                        val conversation = chatRepository.openDirectForPdf(recipientUserId)
                                         chatRepository.sendPdfAttachment(conversation.id, pendingPartyReportBody, reportToSend)
                                         showPartyReportPreview = false
                                         onOpenChat(conversation.id)

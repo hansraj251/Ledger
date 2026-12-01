@@ -2116,6 +2116,29 @@ private val MIGRATION_44_45 = object : Migration(44, 45) {
     }
 }
 
+
+private val MIGRATION_45_46 = object : Migration(45, 46) {
+    override fun migrate(database: SupportSQLiteDatabase) {
+        database.execSQL("CREATE TABLE IF NOT EXISTS `chat_conversations` (`id` TEXT NOT NULL, `ownerUserId` TEXT NOT NULL, `type` TEXT NOT NULL, `title` TEXT NOT NULL, `category` TEXT NOT NULL, `requestStatus` TEXT NOT NULL, `lastMessage` TEXT NOT NULL, `updatedAt` TEXT NOT NULL, `peerUserId` TEXT NOT NULL, `isBlockedByMe` INTEGER NOT NULL, `isBlockedByPeer` INTEGER NOT NULL, PRIMARY KEY(`id`))")
+        database.execSQL("CREATE INDEX IF NOT EXISTS `index_chat_conversations_ownerUserId` ON `chat_conversations` (`ownerUserId`)")
+        database.execSQL("CREATE INDEX IF NOT EXISTS `index_chat_conversations_updatedAt` ON `chat_conversations` (`updatedAt`)")
+        database.execSQL("CREATE TABLE IF NOT EXISTS `chat_contacts` (`cacheId` TEXT NOT NULL, `ownerUserId` TEXT NOT NULL, `userId` TEXT NOT NULL, `email` TEXT NOT NULL, `displayName` TEXT NOT NULL, `sources` TEXT NOT NULL, `avatarUrl` TEXT NOT NULL, PRIMARY KEY(`cacheId`))")
+        database.execSQL("CREATE INDEX IF NOT EXISTS `index_chat_contacts_ownerUserId` ON `chat_contacts` (`ownerUserId`)")
+        database.execSQL("CREATE INDEX IF NOT EXISTS `index_chat_contacts_email` ON `chat_contacts` (`email`)")
+        database.execSQL("CREATE TABLE IF NOT EXISTS `chat_messages` (`id` TEXT NOT NULL, `ownerUserId` TEXT NOT NULL, `conversationId` TEXT NOT NULL, `senderId` TEXT NOT NULL, `body` TEXT NOT NULL, `createdAt` TEXT NOT NULL, PRIMARY KEY(`id`))")
+        database.execSQL("CREATE INDEX IF NOT EXISTS `index_chat_messages_ownerUserId_conversationId` ON `chat_messages` (`ownerUserId`, `conversationId`)")
+        database.execSQL("CREATE INDEX IF NOT EXISTS `index_chat_messages_createdAt` ON `chat_messages` (`createdAt`)")
+        database.execSQL("CREATE TABLE IF NOT EXISTS `chat_attachments` (`messageId` TEXT NOT NULL, `ownerUserId` TEXT NOT NULL, `conversationId` TEXT NOT NULL, `remotePath` TEXT NOT NULL, `displayName` TEXT NOT NULL, `sizeBytes` INTEGER NOT NULL, `mimeType` TEXT NOT NULL, `localFilePath` TEXT, `isDownloaded` INTEGER NOT NULL, `cloudExpiresAt` INTEGER, `localDeletedAt` INTEGER, PRIMARY KEY(`messageId`))")
+        database.execSQL("CREATE INDEX IF NOT EXISTS `index_chat_attachments_ownerUserId` ON `chat_attachments` (`ownerUserId`)")
+        database.execSQL("CREATE INDEX IF NOT EXISTS `index_chat_attachments_conversationId` ON `chat_attachments` (`conversationId`)")
+        database.execSQL("CREATE TABLE IF NOT EXISTS `chat_sync_queue` (`id` TEXT NOT NULL, `ownerUserId` TEXT NOT NULL, `conversationId` TEXT NOT NULL, `operation` TEXT NOT NULL, `payload` TEXT NOT NULL, `attachmentLocalPath` TEXT, `status` TEXT NOT NULL, `retryCount` INTEGER NOT NULL, `createdAt` INTEGER NOT NULL, `lastError` TEXT, PRIMARY KEY(`id`))")
+        database.execSQL("CREATE INDEX IF NOT EXISTS `index_chat_sync_queue_ownerUserId_status` ON `chat_sync_queue` (`ownerUserId`, `status`)")
+        database.execSQL("CREATE INDEX IF NOT EXISTS `index_chat_sync_queue_createdAt` ON `chat_sync_queue` (`createdAt`)")
+        database.execSQL("CREATE TABLE IF NOT EXISTS `chat_sync_state` (`stateKey` TEXT NOT NULL, `ownerUserId` TEXT NOT NULL, `lastSuccessfulSyncAt` INTEGER NOT NULL, `lastAttemptAt` INTEGER NOT NULL, `cursor` TEXT, PRIMARY KEY(`stateKey`))")
+        database.execSQL("CREATE INDEX IF NOT EXISTS `index_chat_sync_state_ownerUserId` ON `chat_sync_state` (`ownerUserId`)")
+    }
+}
+
 fun get(context: Context): LedgerDatabase {
         return instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(
@@ -2124,7 +2147,7 @@ fun get(context: Context): LedgerDatabase {
                 DATABASE_NAME
             )
                 .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26, MIGRATION_26_27, MIGRATION_27_28, MIGRATION_28_29, MIGRATION_29_30, MIGRATION_30_31, MIGRATION_31_32, MIGRATION_32_33, MIGRATION_33_34, MIGRATION_34_35, MIGRATION_35_36, MIGRATION_36_37, MIGRATION_37_38, MIGRATION_38_39, MIGRATION_39_40, MIGRATION_40_41, MIGRATION_41_42,
-                MIGRATION_42_43, MIGRATION_43_44, MIGRATION_44_45)
+                MIGRATION_42_43, MIGRATION_43_44, MIGRATION_44_45, MIGRATION_45_46)
                 .addCallback(object : androidx.room.RoomDatabase.Callback() {
                     override fun onCreate(db: SupportSQLiteDatabase) {
                         super.onCreate(db)

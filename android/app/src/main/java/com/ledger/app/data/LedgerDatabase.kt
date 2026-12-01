@@ -35,9 +35,15 @@ import androidx.room.RoomDatabase
         PurchaseEntryEntity::class,
         StockItemEntity::class,
         StockMovementEntity::class,
-        ChatLocalCacheEntity::class
+        ChatLocalCacheEntity::class,
+        ChatConversationEntity::class,
+        ChatContactEntity::class,
+        ChatMessageEntity::class,
+        ChatAttachmentEntity::class,
+        ChatSyncQueueEntity::class,
+        ChatSyncStateEntity::class
     ],
-    version = 45,
+    version = 46,
     exportSchema = false
 )
 abstract class LedgerDatabase : RoomDatabase() {
@@ -87,4 +93,5 @@ abstract class LedgerDatabase : RoomDatabase() {
     abstract fun stockItemDao(): StockItemDao
     abstract fun stockMovementDao(): StockMovementDao
     abstract fun chatLocalCacheDao(): ChatLocalCacheDao
+    abstract fun chatNormalizedDao(): ChatNormalizedDao
 }

@@ -4,6 +4,7 @@ import android.util.Patterns
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.core.content.FileProvider
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.background
@@ -492,9 +493,13 @@ fun ChatScreen(
                                             try {
                                                 repository.send(chat.id, body)
                                                 messageText = ""
-                                                messages = repository.messages(chat.id)
-                                                if (chat.type == "direct") peerHasReadLatest = runCatching { repository.peerHasReadLatest(chat.id) }.getOrDefault(false)
-                                                conversations = repository.inbox()
+                                                messages = repository.cachedMessages(chat.id)
+                                                conversations = repository.cachedInbox()
+                                                if (chat.type == "direct") {
+                                                    peerHasReadLatest = runCatching {
+                                                        repository.peerHasReadLatest(chat.id)
+                                                    }.getOrDefault(false)
+                                                }
                                             } catch (e: Exception) {
                                                 if (selected?.id == chat.id) {
                                                     error = e.message ?: "Message could not be sent."
@@ -567,6 +572,9 @@ fun ChatScreen(
                         items(messages, key = { it.id }) { msg ->
                             val mine = msg.senderId == repository.currentUserId()
                             val attachmentPath = msg.attachmentPath.orEmpty()
+                            val localAttachmentFile = msg.localAttachmentPath?.let { java.io.File(it) }
+                                ?.takeIf { it.isFile }
+                            val hasAttachment = attachmentPath.isNotBlank() || localAttachmentFile != null
                             Column(Modifier.fillMaxWidth(), horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
                                 Surface(
                                     color = if (mine) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
@@ -578,19 +586,31 @@ fun ChatScreen(
                                         if (msg.body.isNotBlank()) {
                                             Text(msg.body, color = if (mine) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyLarge)
                                         }
-                                        if (!attachmentPath.isNullOrBlank()) {
+                                        if (hasAttachment) {
                                             Spacer(Modifier.height(8.dp))
                                             Surface(
                                                 modifier = Modifier.fillMaxWidth().clickable {
                                                     scope.launch {
                                                         try {
-                                                            val url = repository.signedPdfUrl(attachmentPath)
-                                                            context.startActivity(
+                                                            val intent = if (localAttachmentFile != null) {
+                                                                val localUri = FileProvider.getUriForFile(
+                                                                    context,
+                                                                    "${context.packageName}.fileprovider",
+                                                                    localAttachmentFile
+                                                                )
+                                                                Intent(Intent.ACTION_VIEW).apply {
+                                                                    setDataAndType(localUri, "application/pdf")
+                                                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                                }
+                                                            } else {
+                                                                val url = repository.signedPdfUrl(attachmentPath)
                                                                 Intent(Intent.ACTION_VIEW).apply {
                                                                     setDataAndType(Uri.parse(url), "application/pdf")
                                                                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                                                                 }
-                                                            )
+                                                            }
+                                                            context.startActivity(intent)
                                                         } catch (e: Exception) {
                                                             error = e.message ?: "PDF could not be opened."
                                                         }
@@ -613,7 +633,11 @@ fun ChatScreen(
                                                             overflow = TextOverflow.Ellipsis,
                                                             style = MaterialTheme.typography.bodySmall
                                                         )
-                                                        Text("Tap to open", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
+                                                        Text(
+                                                            if (attachmentPath.isBlank()) "Waiting for internet to send" else "Tap to open",
+                                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                            style = MaterialTheme.typography.labelSmall
+                                                        )
                                                     }
                                                 }
                                             }

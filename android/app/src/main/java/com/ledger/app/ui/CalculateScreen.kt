@@ -70,6 +70,7 @@ private val CalculateMuted = Color(0xFF697386)
 fun CalculateScreen(isPremium: Boolean, onHomeClick: () -> Unit, onExpensesClick: () -> Unit, onWriteClick: () -> Unit = {},
     onSalesClick: () -> Unit = {},
     onPlayClick: () -> Unit = {},
+    onFeatureClick: () -> Unit = {},
     onChatClick: () -> Unit = {}) {
     var search by remember { mutableStateOf("") }
     var category by remember { mutableStateOf("All") }
@@ -114,7 +115,7 @@ fun CalculateScreen(isPremium: Boolean, onHomeClick: () -> Unit, onExpensesClick
                 onCalculateClick = { selected = null },
                 onWriteClick = onWriteClick
             ,
-onSalesClick = onSalesClick, onPlayClick = onPlayClick, onChatClick = onChatClick)
+onSalesClick = onSalesClick, onPlayClick = onPlayClick, onChatClick = onChatClick, onFeatureClick = onFeatureClick)
         }
     ) { inset ->
         if (selected == null) {

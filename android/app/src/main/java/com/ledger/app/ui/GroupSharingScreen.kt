@@ -173,6 +173,7 @@ fun GroupSharingScreen(
     onWriteClick: () -> Unit = {},
     onSalesClick: () -> Unit = {},
     onPlayClick: () -> Unit = {},
+    onFeatureClick: () -> Unit = {},
     onChatClick: () -> Unit = {}) {
     val context = LocalContext.current
     val database = remember(context) { LedgerDatabaseProvider.get(context) }
@@ -1498,7 +1499,7 @@ val expenseSplits = splits[expense.id].orEmpty()
                 onGroupSharingClick = onBack,
                 onWriteClick = onWriteClick
             ,
-onSalesClick = onSalesClick, onPlayClick = onPlayClick, onChatClick = onChatClick)
+onSalesClick = onSalesClick, onPlayClick = onPlayClick, onChatClick = onChatClick, onFeatureClick = onFeatureClick)
         }
     }
 

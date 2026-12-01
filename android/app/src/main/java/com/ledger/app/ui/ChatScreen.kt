@@ -79,6 +79,7 @@ fun ChatScreen(
     onWriteClick: () -> Unit = {},
     onSalesClick: () -> Unit = {},
     onPlayClick: () -> Unit = {},
+    onFeatureClick: () -> Unit = {},
     onMenuClick: () -> Unit = {},
     isPremium: Boolean = false,
     isLedgerOnline: Boolean = false,
@@ -1336,7 +1337,8 @@ fun ChatScreen(
                 onWriteClick = onWriteClick,
                 onSalesClick = onSalesClick,
                 onPlayClick = onPlayClick,
-                onChatClick = {}
+                onChatClick = {},
+                onFeatureClick = onFeatureClick
             )
         },
         floatingActionButton = {

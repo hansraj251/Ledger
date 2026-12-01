@@ -15,6 +15,7 @@ import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Menu
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.background
 import androidx.compose.foundation.BorderStroke
 import android.app.DatePickerDialog
@@ -38,6 +39,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Chat
+import androidx.compose.material.icons.outlined.Extension
 import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.outlined.PointOfSale
 import androidx.compose.material.icons.outlined.SportsEsports
@@ -287,6 +289,7 @@ fun LedgerBottomNavigation(
     onSalesClick: () -> Unit = {},
     onPlayClick: () -> Unit = {},
     onChatClick: () -> Unit = {},
+    onFeatureClick: () -> Unit = {},
     openFooterSettings: Boolean = false,
     onFooterSettingsRequestHandled: () -> Unit = {}
 ) {
@@ -313,7 +316,7 @@ fun LedgerBottomNavigation(
                     editor.putBoolean("show_play", prefs.getBoolean("show_play", true))
                 }
                 editor.putBoolean("show_play", true)
-                editor.putString("footer_order", "home,chat,expenses,write,calculate,sales,play")
+                editor.putString("footer_order", "home,chat,expenses,write,calculate,sales,play,feature")
                 editor.putBoolean("footer_settings_initialized_v2", true)
                 editor.apply()
             }
@@ -327,10 +330,10 @@ fun LedgerBottomNavigation(
     var showChat by remember { mutableStateOf(preferences.getBoolean("show_chat", true)) }
     var footerOrder by remember {
         mutableStateOf(
-            preferences.getString("footer_order", "home,chat,expenses,write,calculate,sales,play")
+            preferences.getString("footer_order", "home,chat,expenses,write,calculate,sales,play,feature")
                 .orEmpty().split(",")
-                .filter { it in setOf("home", "chat", "expenses", "write", "calculate", "sales", "play") }
-                .let { saved -> (saved + listOf("home", "chat", "expenses", "write", "calculate", "sales", "play")).distinct() }
+                .filter { it in setOf("home", "chat", "expenses", "write", "calculate", "sales", "play", "feature") }
+                .let { saved -> (saved + listOf("home", "chat", "expenses", "write", "calculate", "sales", "play", "feature")).distinct() }
         )
     }
     var showFooterSettings by remember { mutableStateOf(false) }
@@ -351,6 +354,7 @@ fun LedgerBottomNavigation(
             "calculate" -> showCalculate
             "sales" -> showSales
             "play" -> showPlay
+            "feature" -> true
             else -> false
         }
     }
@@ -361,15 +365,35 @@ fun LedgerBottomNavigation(
     NavigationBar(
         modifier = Modifier
             .fillMaxWidth()
-            .background(Color.White)
+            .shadow(
+                elevation = 12.dp,
+                shape = RoundedCornerShape(
+                    topStart = 22.dp,
+                    topEnd = 22.dp
+                )
+            )
+            .background(
+                Color.White,
+                RoundedCornerShape(
+                    topStart = 22.dp,
+                    topEnd = 22.dp
+                )
+            )
+            .border(
+                BorderStroke(0.7.dp, Color(0xFFE8ECF2)),
+                RoundedCornerShape(
+                    topStart = 22.dp,
+                    topEnd = 22.dp
+                )
+            )
             .navigationBarsPadding()
-            .height(80.dp),
+            .height(86.dp),
         containerColor = Color.White,
-        tonalElevation = 8.dp,
+        tonalElevation = 0.dp,
         windowInsets = WindowInsets(0.dp)
     ) {
         androidx.compose.foundation.layout.BoxWithConstraints(
-            modifier = Modifier.fillMaxWidth().height(80.dp)
+            modifier = Modifier.fillMaxWidth().height(86.dp)
         ) {
             val visibleSlots = minOf(destinations.size, 3)
             val itemWidth = maxWidth / visibleSlots
@@ -382,6 +406,7 @@ fun LedgerBottomNavigation(
                     "calculate" -> "calculate"
                     "sales" -> "sales"
                     "play" -> "play"
+                    "feature" -> "feature"
                     else -> "home"
                 }
             ).coerceAtLeast(0)
@@ -425,7 +450,8 @@ fun LedgerBottomNavigation(
                         "write" -> selectedTab == "write"
                         "calculate" -> selectedTab == "calculate"
                         "sales" -> selectedTab == "sales"
-                        else -> selectedTab == "play"
+                        "play" -> selectedTab == "play"
+                        else -> selectedTab == "feature"
                     }
                     val label = when (destination) {
                         "home" -> "Home"
@@ -434,7 +460,8 @@ fun LedgerBottomNavigation(
                         "write" -> "Write"
                         "calculate" -> "Calculate"
                         "sales" -> "Sales"
-                        else -> "Play"
+                        "play" -> "Play"
+                        else -> "Feature"
                     }
                     val icon = when (destination) {
                         "home" -> Icons.Outlined.Home
@@ -443,7 +470,8 @@ fun LedgerBottomNavigation(
                         "write" -> Icons.Outlined.EditNote
                         "calculate" -> Icons.Outlined.Calculate
                         "sales" -> Icons.Outlined.PointOfSale
-                        else -> Icons.Outlined.SportsEsports
+                        "play" -> Icons.Outlined.SportsEsports
+                        else -> Icons.Outlined.Extension
                     }
                     val action = when (destination) {
                         "home" -> onPartiesClick
@@ -452,11 +480,14 @@ fun LedgerBottomNavigation(
                         "write" -> onWriteClick
                         "calculate" -> onCalculateClick
                         "sales" -> onSalesClick
-                        else -> onPlayClick
+                        "play" -> onPlayClick
+                        else -> onFeatureClick
                     }
 
                     Column(
-                        modifier = Modifier.width(itemWidth).height(80.dp)
+                        modifier = Modifier
+                            .width(itemWidth)
+                            .height(86.dp)
                             .combinedClickable(
                                 onClick = action,
                                 onLongClick = {
@@ -469,21 +500,28 @@ fun LedgerBottomNavigation(
                     ) {
                         Box(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(18.dp))
-                                .background(if (selected) indicatorColor else Color.Transparent)
-                                .padding(horizontal = 18.dp, vertical = 3.dp),
+                                .size(40.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(
+                                    if (selected) indicatorColor else Color.Transparent
+                                )
+                                .padding(8.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = icon,
                                 contentDescription = label,
-                                tint = if (selected) selectedColor else Color(0xFF687386)
+                                modifier = Modifier.size(23.dp),
+                                tint = if (selected) selectedColor else Color(0xFF7B8493)
                             )
                         }
+
+                        Spacer(Modifier.height(3.dp))
+
                         Text(
                             text = label,
-                            color = if (selected) selectedColor else Color(0xFF687386),
-                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                            color = if (selected) selectedColor else Color(0xFF7B8493),
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                             fontSize = 11.sp,
                             maxLines = 1
                         )
@@ -520,7 +558,8 @@ fun LedgerBottomNavigation(
                             "write" -> "Write"
                             "calculate" -> "Calculate"
                             "sales" -> "Sales"
-                            else -> "Play"
+                            "play" -> "Play"
+                            else -> "Feature"
                         }
                         val sectionEnabled = when (section) {
                             "home" -> true
@@ -529,15 +568,16 @@ fun LedgerBottomNavigation(
                             "write" -> showWrite
                             "calculate" -> showCalculate
                             "sales" -> showSales
+                            "feature" -> true
                             else -> showPlay
                         }
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 Text(sectionTitle, fontWeight = FontWeight.Medium, color = Color(0xFF172033))
-                                if (section == "home") Text("Always visible",
+                                if (section == "home" || section == "feature") Text("Always visible",
                                     color = Color(0xFF697386), style = MaterialTheme.typography.bodySmall)
                             }
-                            if (section != "home") {
+                            if (section != "home" && section != "feature") {
                                 androidx.compose.material3.Checkbox(
                                     checked = sectionEnabled,
                                     onCheckedChange = { enabled ->
@@ -608,6 +648,7 @@ fun DailyExpenseScreen(
     onSalesClick: () -> Unit = {},
     onPlayClick: () -> Unit = {},
     onChatClick: () -> Unit = {},
+    onFeatureClick: () -> Unit = {},
     onProfileClick: () -> Unit,
     onExpenseDataChanged: () -> Unit,
     onDriveConnectionRequired: () -> Unit = {},
@@ -1650,7 +1691,8 @@ var isReportLimitReached by remember { mutableStateOf(false) }
                 onWriteClick = onWriteClick,
                 onSalesClick = onSalesClick,
                 onPlayClick = onPlayClick,
-                onChatClick = onChatClick
+                onChatClick = onChatClick,
+                onFeatureClick = onFeatureClick
             )
         },
         floatingActionButton = {

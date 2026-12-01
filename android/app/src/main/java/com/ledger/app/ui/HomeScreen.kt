@@ -156,7 +156,8 @@ fun HomeScreen(
 onSalesClick: () -> Unit = {},
     onPlayClick: () -> Unit = {},
     onSupplyClick: () -> Unit = {},
-    onChatClick: () -> Unit = {}) {
+    onChatClick: () -> Unit = {},
+    onFeatureClick: () -> Unit = {}) {
     var profileName by rememberSaveable {
         mutableStateOf("")
     }
@@ -1862,7 +1863,7 @@ Spacer(Modifier.weight(1f))
             ,
 onSalesClick = onSalesClick,
                 onPlayClick = onPlayClick,
-                onChatClick = onChatClick)
+                onChatClick = onChatClick, onFeatureClick = onFeatureClick)
         },
         floatingActionButton = {
             Surface(

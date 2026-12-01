@@ -84,6 +84,7 @@ import com.ledger.app.data.LedgerRepository
 import com.ledger.app.data.PartyEntity
 import com.ledger.app.ui.ChatScreen
 import com.ledger.app.ui.HomeScreen
+import com.ledger.app.ui.FeatureScreen
 import com.ledger.app.ui.CalculateScreen
 import com.ledger.app.ui.WriteScreen
 import com.ledger.app.ui.HelpScreen
@@ -547,6 +548,7 @@ override fun onNewIntent(intent: Intent) {
                 var showPlayScreen by remember { mutableStateOf(false) }
                 var showSupplyScreen by remember { mutableStateOf(false) }
                 var showChatScreen by remember { mutableStateOf(false) }
+                var showFeatureScreen by remember { mutableStateOf(false) }
                 var pendingChatConversationId by remember { mutableStateOf<String?>(null) }
                 var createOrderForSupplierConnectionId by remember { mutableStateOf<String?>(null) }
                 var onlineAccountUserId by remember { mutableStateOf<String?>(null) }
@@ -621,6 +623,22 @@ fun setDailyExpenseScreenVisible(visible: Boolean) {
                     showSupplyScreen = false
                     showProfileScreen = false
                     showChatScreen = true
+                    showFeatureScreen = false
+                }
+
+                val openFeatureSection: () -> Unit = {
+                    setDailyExpenseScreenVisible(false)
+                    showAttendanceScreen = false
+                    showStaffAttendanceScreen = false
+                    showGroupSharingScreen = false
+                    showCalculateScreen = false
+                    showWriteScreen = false
+                    showSalesScreen = false
+                    showPlayScreen = false
+                    showSupplyScreen = false
+                    showProfileScreen = false
+                    showChatScreen = false
+                    showFeatureScreen = true
                 }
 
                 val openPlaySection: () -> Unit = {
@@ -637,11 +655,13 @@ fun setDailyExpenseScreenVisible(visible: Boolean) {
                     showPlayScreen = true
                 }
 
-                BackHandler(enabled = showAttendanceScreen || showStaffAttendanceScreen || showDailyExpenseScreen || showGroupSharingScreen || showCalculateScreen || showWriteScreen || showSalesScreen || showPlayScreen || showSupplyScreen || showChatScreen) {
+                BackHandler(enabled = showAttendanceScreen || showStaffAttendanceScreen || showDailyExpenseScreen || showGroupSharingScreen || showCalculateScreen || showWriteScreen || showSalesScreen || showPlayScreen || showSupplyScreen || showChatScreen || showFeatureScreen) {
                     if (showStaffAttendanceScreen) {
                         showStaffAttendanceScreen = false
                     } else if (showAttendanceScreen) {
                         showAttendanceScreen = false
+                    } else if (showFeatureScreen) {
+                        showFeatureScreen = false
                     } else if (showChatScreen) {
                         showChatScreen = false
                     } else if (showSupplyScreen) {
@@ -939,6 +959,7 @@ LaunchedEffect(showOnePartyReport, selectedReportParty?.id) {
                         },
                         onPlayClick = openPlaySection,
                         onChatClick = openChatSection,
+                        onFeatureClick = openFeatureSection,
                         createOrderForSupplierConnectionId = createOrderForSupplierConnectionId,
                         onSupplierOrderScreenOpened = {
                             createOrderForSupplierConnectionId = null
@@ -1084,6 +1105,18 @@ LaunchedEffect(showOnePartyReport, selectedReportParty?.id) {
                     AttendanceScreen(
                         onBack = { showAttendanceScreen = false }
                     )
+                } else if (showFeatureScreen) {
+                    FeatureScreen(
+                        onHomeClick = { showFeatureScreen = false },
+                        onChatClick = openChatSection,
+                        onExpensesClick = { showFeatureScreen = false; setDailyExpenseScreenVisible(true) },
+                        onWriteClick = { showFeatureScreen = false; showWriteScreen = true },
+                        onCalculateClick = { showFeatureScreen = false; showCalculateScreen = true },
+                        onSalesClick = { showFeatureScreen = false; showSalesScreen = true },
+                        onPlayClick = { showFeatureScreen = false; openPlaySection() },
+                        onFeatureClick = openFeatureSection,
+                        isPremium = premiumBillingState.isPremium
+                    )
                 } else if (showChatScreen) {
                     ChatScreen(
                         onBack = {
@@ -1118,6 +1151,7 @@ LaunchedEffect(showOnePartyReport, selectedReportParty?.id) {
                             showChatScreen = false
                             openPlaySection()
                         },
+                        onFeatureClick = openFeatureSection,
                         onMenuClick = {},
                         isPremium = premiumBillingState.isPremium,
                         isLedgerOnline = !onlineAccountUserId.isNullOrBlank(),
@@ -1356,7 +1390,7 @@ LaunchedEffect(showOnePartyReport, selectedReportParty?.id) {
                             showSalesScreen = true
                         },
                         onPlayClick = openPlaySection,
-                        onChatClick = openChatSection)
+                        onChatClick = openChatSection, onFeatureClick = openFeatureSection)
                 } else if (showGroupSharingScreen) {
                     GroupSharingScreen(
                         initialGroupId = selectedSharingGroupId,
@@ -1404,7 +1438,7 @@ LaunchedEffect(showOnePartyReport, selectedReportParty?.id) {
                             showSalesScreen = true
                         },
                         onPlayClick = openPlaySection,
-                        onChatClick = openChatSection)
+                        onChatClick = openChatSection, onFeatureClick = openFeatureSection)
                 } else if (showCalculateScreen) {
                     CalculateScreen(
                         isPremium = premiumBillingState.isPremium,
@@ -1418,7 +1452,7 @@ LaunchedEffect(showOnePartyReport, selectedReportParty?.id) {
                             showSalesScreen = true
                         },
                         onPlayClick = openPlaySection,
-                        onChatClick = openChatSection)
+                        onChatClick = openChatSection, onFeatureClick = openFeatureSection)
                 } else if (showDailyExpenseScreen) {
                     DailyExpenseScreen(
                         onOpenHomeSidebar = {
@@ -1442,6 +1476,7 @@ LaunchedEffect(showOnePartyReport, selectedReportParty?.id) {
                         },
                         onPlayClick = openPlaySection,
                         onChatClick = openChatSection,
+                        onFeatureClick = openFeatureSection,
                         onProfileClick = { showProfileScreen = true },
                         onExpenseDataChanged = {
                             googleDriveSyncCoordinator.requestAutoSync()
@@ -1479,6 +1514,7 @@ LaunchedEffect(showOnePartyReport, selectedReportParty?.id) {
                         onDailyExpenseClick = { setDailyExpenseScreenVisible(true) },
                         onCalculateClick = { showCalculateScreen = true },
                         onWriteClick = { showWriteScreen = true },
+                        onFeatureClick = openFeatureSection,
                             onDailyExpenseReportClick = {
                                 openDailyExpenseReportOnLaunch = true
                                 setDailyExpenseScreenVisible(true)

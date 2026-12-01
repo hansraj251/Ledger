@@ -159,6 +159,10 @@ onSalesClick: () -> Unit = {},
     onChatClick: () -> Unit = {},
     onFeatureClick: () -> Unit = {},
     navigationSelectedTab: String = "parties",
+    hidePartyAndGroupSections: Boolean = false,
+    ledgerPartyGroupOnlySections: Boolean = false,
+    hideReceivablePayableCards: Boolean = false,
+    hideStaffAttendanceCard: Boolean = false,
     onLedgerClick: () -> Unit = {},
     onBusinessClick: () -> Unit = {},
     onHomeClick: () -> Unit = {}) {
@@ -285,17 +289,20 @@ onSalesClick: () -> Unit = {},
     }
 
     val availableHomeFilters = buildList {
-            if (uiState.parties.isNotEmpty()) add("Parties")
-            add("Groups")
-            if (
+            if (!hidePartyAndGroupSections) {
+                if (uiState.parties.isNotEmpty()) add("Parties")
+                add("Groups")
+            }
+            if (!ledgerPartyGroupOnlySections && (
                 staffMembers.isNotEmpty() ||
                 showOwnerAttendanceReport ||
                 hasAttendanceAccess ||
                 pendingAttendanceInvites.isNotEmpty()
-            ) add("Staff")
+            )) add("Staff")
         }
         val activeHomeFilter =
-            if (homeFilter == "All" || homeFilter in availableHomeFilters) homeFilter
+            if (hidePartyAndGroupSections) "All"
+            else if (homeFilter == "All" || homeFilter in availableHomeFilters) homeFilter
             else "All"
 
         val visibleGroups = if (
@@ -1918,6 +1925,7 @@ onSalesClick = onSalesClick,
 
 
 item {
+                if (!hideReceivablePayableCards) {
                 val receivableTotal = receivable
                     + receivableInterestTotal
                     + receivableEmiTotal
@@ -1981,7 +1989,8 @@ item {
                         }
                     }
                 }
-            }
+            
+                }}
 
             item {
 
@@ -2044,7 +2053,7 @@ item {
                 }
             }
 
-            if (showOwnerAttendanceReport && (activeHomeFilter == "All" || activeHomeFilter == "Staff")) {
+            if (!ledgerPartyGroupOnlySections && showOwnerAttendanceReport && (activeHomeFilter == "All" || activeHomeFilter == "Staff")) {
                 item(key = "owner-attendance-report-entry") {
                     val attendancePercent = if (attendanceTodayTotal > 0) {
                         (attendanceTodayPresent * 100 / attendanceTodayTotal).coerceIn(0, 100)
@@ -2131,6 +2140,7 @@ item {
             }
 
             if (
+                !ledgerPartyGroupOnlySections &&
                 activeHomeFilter == "All" &&
                 hasLedgerOnlineAccount &&
                 (
@@ -2249,7 +2259,7 @@ item {
             }
 
 
-            items(
+            if (!hidePartyAndGroupSections) items(
                 items = visibleGroups,
                 key = { "sharing-group-${it.id}" }
             ) { group ->
@@ -2320,7 +2330,7 @@ item {
                 }
             }
 
-            if (activeHomeFilter == "All" || activeHomeFilter == "Parties") {
+            if (!hidePartyAndGroupSections && (activeHomeFilter == "All" || activeHomeFilter == "Parties")) {
                 item(key = "online-party-entry") {
                     Card(
                         modifier = Modifier
@@ -2374,7 +2384,7 @@ item {
                 }
             }
 
-            if (activeHomeFilter == "All" || activeHomeFilter == "Groups") {
+            if (!hidePartyAndGroupSections && (activeHomeFilter == "All" || activeHomeFilter == "Groups")) {
 
                 items(
                     items = visibleOnlineGroups,
@@ -2465,7 +2475,7 @@ item {
                 }
             }
 
-            if (pendingAttendanceInvites.isNotEmpty() && (activeHomeFilter == "All" || activeHomeFilter == "Staff")) {
+            if (!ledgerPartyGroupOnlySections && pendingAttendanceInvites.isNotEmpty() && (activeHomeFilter == "All" || activeHomeFilter == "Staff")) {
                 items(
                     items = pendingAttendanceInvites,
                     key = { "attendance-invite-${it.staffId}" }
@@ -2569,7 +2579,7 @@ item {
                 }
             }
 
-            if (hasAttendanceAccess && (activeHomeFilter == "All" || activeHomeFilter == "Staff")) {
+            if (!ledgerPartyGroupOnlySections && !hideStaffAttendanceCard && hasAttendanceAccess && (activeHomeFilter == "All" || activeHomeFilter == "Staff")) {
                 item(key = "staff-attendance-entry") {
                     Card(
                         modifier = Modifier
@@ -2616,7 +2626,7 @@ item {
                 }
             }
 
-            if (staffMembers.isNotEmpty()) {
+            if (!ledgerPartyGroupOnlySections && staffMembers.isNotEmpty()) {
                 items(items = visibleStaff, key = { "staff-${it.id}" }) { staff ->
                     Card(
                         modifier = Modifier
@@ -2670,6 +2680,7 @@ item {
                     LoadingState()
                 }
             } else if (
+                !hidePartyAndGroupSections &&
                 visibleParties.isEmpty() &&
                 visibleGroups.isEmpty() &&
                 visibleOnlineGroups.isEmpty() &&
@@ -2685,7 +2696,7 @@ item {
                         }
                     )
                 }
-            } else {
+            } else if (!hidePartyAndGroupSections) {
                 items(items = visibleParties,
                     key = {
                         it.id

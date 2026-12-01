@@ -476,7 +476,7 @@ fun ChatScreen(
                                 OutlinedTextField(
                                     value = messageText,
                                     onValueChange = { messageText = it },
-                                    modifier = Modifier.weight(1f).height(50.dp),
+                                    modifier = Modifier.weight(1f).height(56.dp),
                                     placeholder = { Text("Write a message…") },
                                     singleLine = true,
                                     shape = RoundedCornerShape(22.dp),

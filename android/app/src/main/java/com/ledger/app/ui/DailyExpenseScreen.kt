@@ -359,7 +359,11 @@ fun LedgerBottomNavigation(
     val indicatorColor = if (isPremium) Color(0xFFFFF0C2) else Color(0xFFE3F2FD)
 
     NavigationBar(
-        modifier = Modifier.fillMaxWidth().height(80.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(Color.White)
+            .navigationBarsPadding()
+            .height(80.dp),
         containerColor = Color.White,
         tonalElevation = 8.dp,
         windowInsets = WindowInsets(0.dp)

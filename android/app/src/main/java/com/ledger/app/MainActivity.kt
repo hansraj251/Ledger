@@ -549,6 +549,8 @@ override fun onNewIntent(intent: Intent) {
                 var showSupplyScreen by remember { mutableStateOf(false) }
                 var showChatScreen by remember { mutableStateOf(false) }
                 var showFeatureScreen by remember { mutableStateOf(false) }
+                var showLedgerScreen by remember { mutableStateOf(false) }
+                var showBusinessScreen by remember { mutableStateOf(false) }
                 var pendingChatConversationId by remember { mutableStateOf<String?>(null) }
                 var createOrderForSupplierConnectionId by remember { mutableStateOf<String?>(null) }
                 var onlineAccountUserId by remember { mutableStateOf<String?>(null) }
@@ -624,6 +626,8 @@ fun setDailyExpenseScreenVisible(visible: Boolean) {
                     showProfileScreen = false
                     showChatScreen = true
                     showFeatureScreen = false
+                    showLedgerScreen = false
+                    showBusinessScreen = false
                 }
 
                 val openFeatureSection: () -> Unit = {
@@ -639,6 +643,42 @@ fun setDailyExpenseScreenVisible(visible: Boolean) {
                     showProfileScreen = false
                     showChatScreen = false
                     showFeatureScreen = true
+                    showLedgerScreen = false
+                    showBusinessScreen = false
+                }
+
+                val openLedgerSection: () -> Unit = {
+                    setDailyExpenseScreenVisible(false)
+                    showAttendanceScreen = false
+                    showStaffAttendanceScreen = false
+                    showGroupSharingScreen = false
+                    showCalculateScreen = false
+                    showWriteScreen = false
+                    showSalesScreen = false
+                    showPlayScreen = false
+                    showSupplyScreen = false
+                    showProfileScreen = false
+                    showChatScreen = false
+                    showFeatureScreen = false
+                    showBusinessScreen = false
+                    showLedgerScreen = true
+                }
+
+                val openBusinessSection: () -> Unit = {
+                    setDailyExpenseScreenVisible(false)
+                    showAttendanceScreen = false
+                    showStaffAttendanceScreen = false
+                    showGroupSharingScreen = false
+                    showCalculateScreen = false
+                    showWriteScreen = false
+                    showSalesScreen = false
+                    showPlayScreen = false
+                    showSupplyScreen = false
+                    showProfileScreen = false
+                    showChatScreen = false
+                    showFeatureScreen = false
+                    showLedgerScreen = false
+                    showBusinessScreen = true
                 }
 
                 val openPlaySection: () -> Unit = {
@@ -655,11 +695,15 @@ fun setDailyExpenseScreenVisible(visible: Boolean) {
                     showPlayScreen = true
                 }
 
-                BackHandler(enabled = showAttendanceScreen || showStaffAttendanceScreen || showDailyExpenseScreen || showGroupSharingScreen || showCalculateScreen || showWriteScreen || showSalesScreen || showPlayScreen || showSupplyScreen || showChatScreen || showFeatureScreen) {
+                BackHandler(enabled = showAttendanceScreen || showStaffAttendanceScreen || showDailyExpenseScreen || showGroupSharingScreen || showCalculateScreen || showWriteScreen || showSalesScreen || showPlayScreen || showSupplyScreen || showChatScreen || showFeatureScreen || showLedgerScreen || showBusinessScreen) {
                     if (showStaffAttendanceScreen) {
                         showStaffAttendanceScreen = false
                     } else if (showAttendanceScreen) {
                         showAttendanceScreen = false
+                    } else if (showBusinessScreen) {
+                        showBusinessScreen = false
+                    } else if (showLedgerScreen) {
+                        showLedgerScreen = false
                     } else if (showFeatureScreen) {
                         showFeatureScreen = false
                     } else if (showChatScreen) {
@@ -960,6 +1004,8 @@ LaunchedEffect(showOnePartyReport, selectedReportParty?.id) {
                         onPlayClick = openPlaySection,
                         onChatClick = openChatSection,
                         onFeatureClick = openFeatureSection,
+                        onLedgerClick = openLedgerSection,
+                        onBusinessClick = openBusinessSection,
                         createOrderForSupplierConnectionId = createOrderForSupplierConnectionId,
                         onSupplierOrderScreenOpened = {
                             createOrderForSupplierConnectionId = null
@@ -1115,6 +1161,8 @@ LaunchedEffect(showOnePartyReport, selectedReportParty?.id) {
                         onSalesClick = { showFeatureScreen = false; showSalesScreen = true },
                         onPlayClick = { showFeatureScreen = false; openPlaySection() },
                         onFeatureClick = openFeatureSection,
+                        onLedgerClick = { showLedgerScreen = true },
+                        onBusinessClick = openBusinessSection,
                         isPremium = premiumBillingState.isPremium
                     )
                 } else if (showChatScreen) {
@@ -1152,6 +1200,8 @@ LaunchedEffect(showOnePartyReport, selectedReportParty?.id) {
                             openPlaySection()
                         },
                         onFeatureClick = openFeatureSection,
+                        onLedgerClick = openLedgerSection,
+                        onBusinessClick = openBusinessSection,
                         onMenuClick = {},
                         isPremium = premiumBillingState.isPremium,
                         isLedgerOnline = !onlineAccountUserId.isNullOrBlank(),
@@ -1390,7 +1440,9 @@ LaunchedEffect(showOnePartyReport, selectedReportParty?.id) {
                             showSalesScreen = true
                         },
                         onPlayClick = openPlaySection,
-                        onChatClick = openChatSection, onFeatureClick = openFeatureSection)
+                        onChatClick = openChatSection, onFeatureClick = openFeatureSection,
+                        onLedgerClick = openLedgerSection,
+                        onBusinessClick = openBusinessSection)
                 } else if (showGroupSharingScreen) {
                     GroupSharingScreen(
                         initialGroupId = selectedSharingGroupId,
@@ -1438,7 +1490,9 @@ LaunchedEffect(showOnePartyReport, selectedReportParty?.id) {
                             showSalesScreen = true
                         },
                         onPlayClick = openPlaySection,
-                        onChatClick = openChatSection, onFeatureClick = openFeatureSection)
+                        onChatClick = openChatSection, onFeatureClick = openFeatureSection,
+                        onLedgerClick = openLedgerSection,
+                        onBusinessClick = openBusinessSection)
                 } else if (showCalculateScreen) {
                     CalculateScreen(
                         isPremium = premiumBillingState.isPremium,
@@ -1452,7 +1506,9 @@ LaunchedEffect(showOnePartyReport, selectedReportParty?.id) {
                             showSalesScreen = true
                         },
                         onPlayClick = openPlaySection,
-                        onChatClick = openChatSection, onFeatureClick = openFeatureSection)
+                        onChatClick = openChatSection, onFeatureClick = openFeatureSection,
+                        onLedgerClick = openLedgerSection,
+                        onBusinessClick = openBusinessSection)
                 } else if (showDailyExpenseScreen) {
                     DailyExpenseScreen(
                         onOpenHomeSidebar = {
@@ -1477,6 +1533,8 @@ LaunchedEffect(showOnePartyReport, selectedReportParty?.id) {
                         onPlayClick = openPlaySection,
                         onChatClick = openChatSection,
                         onFeatureClick = openFeatureSection,
+                        onLedgerClick = openLedgerSection,
+                        onBusinessClick = openBusinessSection,
                         onProfileClick = { showProfileScreen = true },
                         onExpenseDataChanged = {
                             googleDriveSyncCoordinator.requestAutoSync()
@@ -1497,6 +1555,382 @@ LaunchedEffect(showOnePartyReport, selectedReportParty?.id) {
                         isPremium = premiumBillingState.isPremium,
                         onUpgradeClick = { launchPremiumPurchase() }
                     )
+                } else if (showLedgerScreen && selectedParty == null) {
+                    HomeScreen(
+                        onActivityClick = { showActivityScreen = true },
+                        onHelpClick = { showHelpScreen = true },
+                        viewModel = viewModel,
+                        onPartyClick = { party ->
+                            selectedParty = party
+                        },
+                        onProfileClick = {
+                            showProfileScreen = true
+                        },
+                        onReportsClick = {
+                            showReportTypeSelection = true
+                        },
+                        onDailyExpenseClick = { setDailyExpenseScreenVisible(true) },
+                        onCalculateClick = { showCalculateScreen = true },
+                        onWriteClick = { showWriteScreen = true },
+                        onFeatureClick = openFeatureSection,
+                        navigationSelectedTab = "ledger",
+                        onLedgerClick = { showLedgerScreen = false },
+                        onBusinessClick = openBusinessSection,
+                        onHomeClick = { showLedgerScreen = false },
+                            onDailyExpenseReportClick = {
+                                openDailyExpenseReportOnLaunch = true
+                                setDailyExpenseScreenVisible(true)
+                            },
+                            openSidebarOnLaunch = openHomeSidebarOnLaunch,
+                            onSidebarLaunchHandled = {
+                                openHomeSidebarOnLaunch = false
+                            },
+                        onGroupClick = { groupId ->
+                            selectedSharingGroupId = groupId
+                            openGroupEditorOnOpen = false
+                            showGroupSharingScreen = true
+                        },
+                        onOnlineGroupClick = { groupId ->
+                            openOnlineGroupEditorOnOpen = false
+                            selectedOnlineGroupId = groupId
+                        },
+                        onOnlineGroupLongClick = { groupId ->
+                            openOnlineGroupEditorOnOpen = true
+                            selectedOnlineGroupId = groupId
+                        },
+                        onOnlinePartyClick = {
+                            showOnlinePartyScreen = true
+                        },
+                        onGroupLongClick = { groupId ->
+                            selectedSharingGroupId = groupId
+                            openGroupEditorOnOpen = true
+                            showGroupSharingScreen = true
+                        },
+                        onGroupSharingClick = {
+                            setDailyExpenseScreenVisible(false)
+                            showGroupSharingScreen = true
+                        },
+                        isPremium = premiumBillingState.isPremium,
+                        premiumPrice = premiumBillingState.productPrice,
+                        autoSyncOff = autoSyncOffState.value,
+                        onAutoSyncOff = {
+                            googleDriveSyncCoordinator.pause()
+                            autoSyncOffState.value = true
+                        },
+                        onAutoSyncOn = {
+                            googleDriveSyncCoordinator.resume()
+                            autoSyncOffState.value = false
+                        },
+                        onUpgradeClick = { launchPremiumPurchase() },
+                            onStaffClick = { staffId ->
+                                openStaffEditorOnOpen = false
+                                selectedStaffId = staffId
+                            },
+                            onStaffLongClick = { staffId ->
+                                openStaffEditorOnOpen = true
+                                selectedStaffId = staffId
+                            },
+                            onDriveConnectionRequired = { connectGoogleDrive() },
+                            onAttendanceClick = { showAttendanceScreen = true },
+                            onOnlineAccountSessionReady = { userId ->
+                                onlineAccountUserId = userId
+                                attendanceCacheUserId = userId
+                                if (userId.isNullOrBlank()) {
+                                    attendanceHasOwnerReportEntries = false
+                                    attendanceHasLinkedStaff = false
+                                    attendancePendingInvites = emptyList()
+                                    attendanceCachePrefs.edit().remove("last_user_id").apply()
+                                } else {
+                                    // Swap to this account's cached state immediately;
+                                    // refreshAttendanceForOnlineAccount runs asynchronously.
+                                    attendanceHasOwnerReportEntries =
+                                        attendanceCachePrefs.getBoolean("owner_$userId", false)
+                                    attendanceHasLinkedStaff =
+                                        attendanceCachePrefs.getBoolean("staff_$userId", false)
+                                    attendanceTodayPresent =
+                                        attendanceCachePrefs.getInt("present_$userId", 0)
+                                    attendanceTodayAbsent =
+                                        attendanceCachePrefs.getInt("absent_$userId", 0)
+                                    attendanceTodayTotal =
+                                        attendanceCachePrefs.getInt("total_$userId", 0)
+                                    attendanceCachePrefs.edit()
+                                        .putString("last_user_id", userId)
+                                        .apply()
+                                    attendanceAuthScope.launch {
+                                        refreshAttendanceForOnlineAccount(userId)
+                                    }
+                                }
+                            },
+                            onAttendanceDataChanged = {
+                                val userId = attendanceCacheUserId
+                                if (!userId.isNullOrBlank()) {
+                                    attendanceAuthScope.launch {
+                                        refreshAttendanceForOnlineAccount(userId)
+                                    }
+                                }
+                            },
+                            showOwnerAttendanceReport = attendanceHasOwnerReportEntries,
+                            attendanceTodayPresent = attendanceTodayPresent,
+                            attendanceTodayAbsent = attendanceTodayAbsent,
+                            attendanceTodayTotal = attendanceTodayTotal,
+                            hasAttendanceAccess = attendanceHasLinkedStaff,
+                            onStaffAttendanceClick = { showStaffAttendanceScreen = true },
+                            pendingAttendanceInvites = attendancePendingInvites,
+                            attendanceInviteBusy = attendanceAuthBusy,
+                            onAttendanceInviteAccept = { staffId ->
+                                attendanceAuthScope.launch {
+                                    attendanceAuthBusy = true
+                                    attendanceAuthError = null
+                                    try {
+                                        attendanceRepository.acceptMyInvite(staffId)
+                                        attendancePendingInvites = attendanceRepository.fetchMyInvites()
+                                        val userId = attendanceCacheUserId
+                                        if (!userId.isNullOrBlank()) {
+                                            refreshAttendanceForOnlineAccount(userId)
+                                        }
+                                    } catch (error: Exception) {
+                                        val message =
+                                            error.message ?: "Unable to accept attendance invitation."
+                                        attendanceAuthError = message
+                                        Toast.makeText(
+                                            this@MainActivity,
+                                            message,
+                                            Toast.LENGTH_LONG
+                                        ).show()
+                                    } finally {
+                                        attendanceAuthBusy = false
+                                    }
+                                }
+                            },
+                            onAttendanceInviteReject = { staffId ->
+                                attendanceAuthScope.launch {
+                                    attendanceAuthBusy = true
+                                    attendanceAuthError = null
+                                    try {
+                                        attendanceRepository.rejectMyInvite(staffId)
+                                        attendancePendingInvites =
+                                            attendanceRepository.fetchMyInvites()
+
+                                        Toast.makeText(
+                                            this@MainActivity,
+                                            "Attendance invitation rejected.",
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                    } catch (error: Exception) {
+                                        val message = error.message
+                                            ?: "Unable to reject attendance invitation."
+                                        attendanceAuthError = message
+
+                                        Toast.makeText(
+                                            this@MainActivity,
+                                            message,
+                                            Toast.LENGTH_LONG
+                                        ).show()
+                                    } finally {
+                                        attendanceAuthBusy = false
+                                    }
+                                }
+                            },
+                            onDataChanged = {
+                            android.util.Log.d("LedgerSyncDebug", "MainActivity PartyLedgerScreen callback reached")
+                            googleDriveSyncCoordinator.requestAutoSync()
+                        }
+                    ,
+                        onSalesClick = {
+                            setDailyExpenseScreenVisible(false)
+                            showSalesScreen = true
+                        },
+                        onPlayClick = openPlaySection,
+                        onSupplyClick = { showSupplyScreen = true },
+                        onChatClick = openChatSection)
+                } else if (showBusinessScreen && selectedParty == null) {
+                    HomeScreen(
+                        onActivityClick = { showActivityScreen = true },
+                        onHelpClick = { showHelpScreen = true },
+                        viewModel = viewModel,
+                        onPartyClick = { party ->
+                            selectedParty = party
+                        },
+                        onProfileClick = {
+                            showProfileScreen = true
+                        },
+                        onReportsClick = {
+                            showReportTypeSelection = true
+                        },
+                        onDailyExpenseClick = { setDailyExpenseScreenVisible(true) },
+                        onCalculateClick = { showCalculateScreen = true },
+                        onWriteClick = { showWriteScreen = true },
+                        onFeatureClick = openFeatureSection,
+                        navigationSelectedTab = "business",
+                        onLedgerClick = openLedgerSection,
+                        onBusinessClick = { showBusinessScreen = false },
+                        onHomeClick = { showBusinessScreen = false },
+                            onDailyExpenseReportClick = {
+                                openDailyExpenseReportOnLaunch = true
+                                setDailyExpenseScreenVisible(true)
+                            },
+                            openSidebarOnLaunch = openHomeSidebarOnLaunch,
+                            onSidebarLaunchHandled = {
+                                openHomeSidebarOnLaunch = false
+                            },
+                        onGroupClick = { groupId ->
+                            selectedSharingGroupId = groupId
+                            openGroupEditorOnOpen = false
+                            showGroupSharingScreen = true
+                        },
+                        onOnlineGroupClick = { groupId ->
+                            openOnlineGroupEditorOnOpen = false
+                            selectedOnlineGroupId = groupId
+                        },
+                        onOnlineGroupLongClick = { groupId ->
+                            openOnlineGroupEditorOnOpen = true
+                            selectedOnlineGroupId = groupId
+                        },
+                        onOnlinePartyClick = {
+                            showOnlinePartyScreen = true
+                        },
+                        onGroupLongClick = { groupId ->
+                            selectedSharingGroupId = groupId
+                            openGroupEditorOnOpen = true
+                            showGroupSharingScreen = true
+                        },
+                        onGroupSharingClick = {
+                            setDailyExpenseScreenVisible(false)
+                            showGroupSharingScreen = true
+                        },
+                        isPremium = premiumBillingState.isPremium,
+                        premiumPrice = premiumBillingState.productPrice,
+                        autoSyncOff = autoSyncOffState.value,
+                        onAutoSyncOff = {
+                            googleDriveSyncCoordinator.pause()
+                            autoSyncOffState.value = true
+                        },
+                        onAutoSyncOn = {
+                            googleDriveSyncCoordinator.resume()
+                            autoSyncOffState.value = false
+                        },
+                        onUpgradeClick = { launchPremiumPurchase() },
+                            onStaffClick = { staffId ->
+                                openStaffEditorOnOpen = false
+                                selectedStaffId = staffId
+                            },
+                            onStaffLongClick = { staffId ->
+                                openStaffEditorOnOpen = true
+                                selectedStaffId = staffId
+                            },
+                            onDriveConnectionRequired = { connectGoogleDrive() },
+                            onAttendanceClick = { showAttendanceScreen = true },
+                            onOnlineAccountSessionReady = { userId ->
+                                onlineAccountUserId = userId
+                                attendanceCacheUserId = userId
+                                if (userId.isNullOrBlank()) {
+                                    attendanceHasOwnerReportEntries = false
+                                    attendanceHasLinkedStaff = false
+                                    attendancePendingInvites = emptyList()
+                                    attendanceCachePrefs.edit().remove("last_user_id").apply()
+                                } else {
+                                    // Swap to this account's cached state immediately;
+                                    // refreshAttendanceForOnlineAccount runs asynchronously.
+                                    attendanceHasOwnerReportEntries =
+                                        attendanceCachePrefs.getBoolean("owner_$userId", false)
+                                    attendanceHasLinkedStaff =
+                                        attendanceCachePrefs.getBoolean("staff_$userId", false)
+                                    attendanceTodayPresent =
+                                        attendanceCachePrefs.getInt("present_$userId", 0)
+                                    attendanceTodayAbsent =
+                                        attendanceCachePrefs.getInt("absent_$userId", 0)
+                                    attendanceTodayTotal =
+                                        attendanceCachePrefs.getInt("total_$userId", 0)
+                                    attendanceCachePrefs.edit()
+                                        .putString("last_user_id", userId)
+                                        .apply()
+                                    attendanceAuthScope.launch {
+                                        refreshAttendanceForOnlineAccount(userId)
+                                    }
+                                }
+                            },
+                            onAttendanceDataChanged = {
+                                val userId = attendanceCacheUserId
+                                if (!userId.isNullOrBlank()) {
+                                    attendanceAuthScope.launch {
+                                        refreshAttendanceForOnlineAccount(userId)
+                                    }
+                                }
+                            },
+                            showOwnerAttendanceReport = attendanceHasOwnerReportEntries,
+                            attendanceTodayPresent = attendanceTodayPresent,
+                            attendanceTodayAbsent = attendanceTodayAbsent,
+                            attendanceTodayTotal = attendanceTodayTotal,
+                            hasAttendanceAccess = attendanceHasLinkedStaff,
+                            onStaffAttendanceClick = { showStaffAttendanceScreen = true },
+                            pendingAttendanceInvites = attendancePendingInvites,
+                            attendanceInviteBusy = attendanceAuthBusy,
+                            onAttendanceInviteAccept = { staffId ->
+                                attendanceAuthScope.launch {
+                                    attendanceAuthBusy = true
+                                    attendanceAuthError = null
+                                    try {
+                                        attendanceRepository.acceptMyInvite(staffId)
+                                        attendancePendingInvites = attendanceRepository.fetchMyInvites()
+                                        val userId = attendanceCacheUserId
+                                        if (!userId.isNullOrBlank()) {
+                                            refreshAttendanceForOnlineAccount(userId)
+                                        }
+                                    } catch (error: Exception) {
+                                        val message =
+                                            error.message ?: "Unable to accept attendance invitation."
+                                        attendanceAuthError = message
+                                        Toast.makeText(
+                                            this@MainActivity,
+                                            message,
+                                            Toast.LENGTH_LONG
+                                        ).show()
+                                    } finally {
+                                        attendanceAuthBusy = false
+                                    }
+                                }
+                            },
+                            onAttendanceInviteReject = { staffId ->
+                                attendanceAuthScope.launch {
+                                    attendanceAuthBusy = true
+                                    attendanceAuthError = null
+                                    try {
+                                        attendanceRepository.rejectMyInvite(staffId)
+                                        attendancePendingInvites =
+                                            attendanceRepository.fetchMyInvites()
+
+                                        Toast.makeText(
+                                            this@MainActivity,
+                                            "Attendance invitation rejected.",
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                    } catch (error: Exception) {
+                                        val message = error.message
+                                            ?: "Unable to reject attendance invitation."
+                                        attendanceAuthError = message
+
+                                        Toast.makeText(
+                                            this@MainActivity,
+                                            message,
+                                            Toast.LENGTH_LONG
+                                        ).show()
+                                    } finally {
+                                        attendanceAuthBusy = false
+                                    }
+                                }
+                            },
+                            onDataChanged = {
+                            android.util.Log.d("LedgerSyncDebug", "MainActivity PartyLedgerScreen callback reached")
+                            googleDriveSyncCoordinator.requestAutoSync()
+                        }
+                    ,
+                        onSalesClick = {
+                            setDailyExpenseScreenVisible(false)
+                            showSalesScreen = true
+                        },
+                        onPlayClick = openPlaySection,
+                        onSupplyClick = { showSupplyScreen = true },
+                        onChatClick = openChatSection)
                 } else if (selectedParty == null) {
                     HomeScreen(
                         onActivityClick = { showActivityScreen = true },
@@ -1515,6 +1949,8 @@ LaunchedEffect(showOnePartyReport, selectedReportParty?.id) {
                         onCalculateClick = { showCalculateScreen = true },
                         onWriteClick = { showWriteScreen = true },
                         onFeatureClick = openFeatureSection,
+                        onLedgerClick = { showLedgerScreen = true },
+                        onBusinessClick = openBusinessSection,
                             onDailyExpenseReportClick = {
                                 openDailyExpenseReportOnLaunch = true
                                 setDailyExpenseScreenVisible(true)

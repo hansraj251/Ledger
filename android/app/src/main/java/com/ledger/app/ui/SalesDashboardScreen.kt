@@ -69,6 +69,8 @@ fun SalesDashboardScreen(
     onPlayClick: () -> Unit = {},
     onChatClick: () -> Unit = {},
     onFeatureClick: () -> Unit = {},
+    onLedgerClick: () -> Unit = {},
+    onBusinessClick: () -> Unit = {},
     createOrderForSupplierConnectionId: String? = null,
     onSupplierOrderScreenOpened: () -> Unit = {}
 ) {
@@ -158,7 +160,8 @@ fun SalesDashboardScreen(
                     onPartiesClick = onPartiesClick, onExpensesClick = onExpensesClick,
                     onGroupSharingClick = onGroupSharingClick, onCalculateClick = onCalculateClick,
                     onWriteClick = onWriteClick, onSalesClick = {}, onPlayClick = onPlayClick, onChatClick = onChatClick,
-                onFeatureClick = onFeatureClick
+                onFeatureClick = onFeatureClick,
+                    onLedgerClick = onLedgerClick, onBusinessClick = onBusinessClick
                 )
             }
         ) { innerPadding ->

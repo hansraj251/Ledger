@@ -80,6 +80,8 @@ fun ChatScreen(
     onSalesClick: () -> Unit = {},
     onPlayClick: () -> Unit = {},
     onFeatureClick: () -> Unit = {},
+    onLedgerClick: () -> Unit = {},
+    onBusinessClick: () -> Unit = {},
     onMenuClick: () -> Unit = {},
     isPremium: Boolean = false,
     isLedgerOnline: Boolean = false,
@@ -1338,7 +1340,9 @@ fun ChatScreen(
                 onSalesClick = onSalesClick,
                 onPlayClick = onPlayClick,
                 onChatClick = {},
-                onFeatureClick = onFeatureClick
+                onFeatureClick = onFeatureClick,
+                onLedgerClick = onLedgerClick,
+                onBusinessClick = onBusinessClick
             )
         },
         floatingActionButton = {
@@ -1907,7 +1911,7 @@ private fun ChatHeader(
             OutlinedTextField(
                 value = searchValue,
                 onValueChange = onSearchChange,
-                modifier = Modifier.weight(1f).height(52.dp),
+                modifier = Modifier.weight(1f).height(60.dp),
                 singleLine = true,
                 shape = RoundedCornerShape(16.dp),
                 leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = "Search") },

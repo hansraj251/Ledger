@@ -157,7 +157,11 @@ onSalesClick: () -> Unit = {},
     onPlayClick: () -> Unit = {},
     onSupplyClick: () -> Unit = {},
     onChatClick: () -> Unit = {},
-    onFeatureClick: () -> Unit = {}) {
+    onFeatureClick: () -> Unit = {},
+    navigationSelectedTab: String = "parties",
+    onLedgerClick: () -> Unit = {},
+    onBusinessClick: () -> Unit = {},
+    onHomeClick: () -> Unit = {}) {
     var profileName by rememberSaveable {
         mutableStateOf("")
     }
@@ -1365,7 +1369,7 @@ if (showTipsDialog) {
                     OutlinedTextField(
                         value = uiState.searchQuery,
                         onValueChange = viewModel::setSearchQuery,
-                        modifier = Modifier.weight(1f).height(52.dp),
+                        modifier = Modifier.weight(1f).height(60.dp),
                         singleLine = true,
                         shape = RoundedCornerShape(16.dp),
                         leadingIcon = {
@@ -1851,11 +1855,11 @@ Spacer(Modifier.weight(1f))
         },
         bottomBar = {
             LedgerBottomNavigation(
-                selectedTab = "parties",
+                selectedTab = navigationSelectedTab,
                 isPremium = isPremium,
                 openFooterSettings = openFooterSettingsFromSidebar,
                 onFooterSettingsRequestHandled = { openFooterSettingsFromSidebar = false },
-                onPartiesClick = {},
+                onPartiesClick = onHomeClick,
                 onExpensesClick = onDailyExpenseClick,
                 onGroupSharingClick = onGroupSharingClick,
                 onCalculateClick = onCalculateClick,
@@ -1863,7 +1867,9 @@ Spacer(Modifier.weight(1f))
             ,
 onSalesClick = onSalesClick,
                 onPlayClick = onPlayClick,
-                onChatClick = onChatClick, onFeatureClick = onFeatureClick)
+                onChatClick = onChatClick, onFeatureClick = onFeatureClick,
+                onLedgerClick = onLedgerClick,
+                onBusinessClick = onBusinessClick)
         },
         floatingActionButton = {
             Surface(

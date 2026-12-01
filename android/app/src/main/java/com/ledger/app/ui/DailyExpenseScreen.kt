@@ -39,6 +39,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Chat
+import androidx.compose.material.icons.outlined.BusinessCenter
 import androidx.compose.material.icons.outlined.Extension
 import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.outlined.PointOfSale
@@ -290,6 +291,8 @@ fun LedgerBottomNavigation(
     onPlayClick: () -> Unit = {},
     onChatClick: () -> Unit = {},
     onFeatureClick: () -> Unit = {},
+    onLedgerClick: () -> Unit = {},
+    onBusinessClick: () -> Unit = {},
     openFooterSettings: Boolean = false,
     onFooterSettingsRequestHandled: () -> Unit = {}
 ) {
@@ -316,7 +319,7 @@ fun LedgerBottomNavigation(
                     editor.putBoolean("show_play", prefs.getBoolean("show_play", true))
                 }
                 editor.putBoolean("show_play", true)
-                editor.putString("footer_order", "home,chat,expenses,write,calculate,sales,play,feature")
+                editor.putString("footer_order", "home,ledger,business,chat,expenses,write,calculate,sales,play,feature")
                 editor.putBoolean("footer_settings_initialized_v2", true)
                 editor.apply()
             }
@@ -330,13 +333,14 @@ fun LedgerBottomNavigation(
     var showChat by remember { mutableStateOf(preferences.getBoolean("show_chat", true)) }
     var footerOrder by remember {
         mutableStateOf(
-            preferences.getString("footer_order", "home,chat,expenses,write,calculate,sales,play,feature")
+            preferences.getString("footer_order", "home,ledger,business,chat,expenses,write,calculate,sales,play,feature")
                 .orEmpty().split(",")
-                .filter { it in setOf("home", "chat", "expenses", "write", "calculate", "sales", "play", "feature") }
-                .let { saved -> (saved + listOf("home", "chat", "expenses", "write", "calculate", "sales", "play", "feature")).distinct() }
+                .filter { it in setOf("home", "ledger", "business", "chat", "expenses", "write", "calculate", "sales", "play", "feature") }
+                .let { saved -> (saved + listOf("home", "ledger", "business", "chat", "expenses", "write", "calculate", "sales", "play", "feature")).distinct() }
         )
     }
     var showFooterSettings by remember { mutableStateOf(false) }
+    LaunchedEffect(footerOrder) { preferences.edit().putString("footer_order", footerOrder.joinToString(",")).apply() }
 
     LaunchedEffect(openFooterSettings) {
         if (openFooterSettings) {
@@ -355,6 +359,7 @@ fun LedgerBottomNavigation(
             "sales" -> showSales
             "play" -> showPlay
             "feature" -> true
+            "ledger", "business" -> true
             else -> false
         }
     }
@@ -407,6 +412,8 @@ fun LedgerBottomNavigation(
                     "sales" -> "sales"
                     "play" -> "play"
                     "feature" -> "feature"
+                    "ledger" -> "ledger"
+                    "business" -> "business"
                     else -> "home"
                 }
             ).coerceAtLeast(0)
@@ -451,6 +458,8 @@ fun LedgerBottomNavigation(
                         "calculate" -> selectedTab == "calculate"
                         "sales" -> selectedTab == "sales"
                         "play" -> selectedTab == "play"
+                        "ledger" -> selectedTab == "ledger"
+                        "business" -> selectedTab == "business"
                         else -> selectedTab == "feature"
                     }
                     val label = when (destination) {
@@ -461,6 +470,8 @@ fun LedgerBottomNavigation(
                         "calculate" -> "Calculate"
                         "sales" -> "Sales"
                         "play" -> "Play"
+                        "ledger" -> "Ledger"
+                        "business" -> "Business"
                         else -> "Feature"
                     }
                     val icon = when (destination) {
@@ -471,6 +482,8 @@ fun LedgerBottomNavigation(
                         "calculate" -> Icons.Outlined.Calculate
                         "sales" -> Icons.Outlined.PointOfSale
                         "play" -> Icons.Outlined.SportsEsports
+                        "ledger" -> Icons.Outlined.MenuBook
+                        "business" -> Icons.Outlined.BusinessCenter
                         else -> Icons.Outlined.Extension
                     }
                     val action = when (destination) {
@@ -481,6 +494,8 @@ fun LedgerBottomNavigation(
                         "calculate" -> onCalculateClick
                         "sales" -> onSalesClick
                         "play" -> onPlayClick
+                        "ledger" -> onLedgerClick
+                        "business" -> onBusinessClick
                         else -> onFeatureClick
                     }
 
@@ -559,6 +574,8 @@ fun LedgerBottomNavigation(
                             "calculate" -> "Calculate"
                             "sales" -> "Sales"
                             "play" -> "Play"
+                            "ledger" -> "Ledger"
+                            "business" -> "Business"
                             else -> "Feature"
                         }
                         val sectionEnabled = when (section) {
@@ -569,15 +586,16 @@ fun LedgerBottomNavigation(
                             "calculate" -> showCalculate
                             "sales" -> showSales
                             "feature" -> true
+                            "ledger", "business" -> true
                             else -> showPlay
                         }
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 Text(sectionTitle, fontWeight = FontWeight.Medium, color = Color(0xFF172033))
-                                if (section == "home" || section == "feature") Text("Always visible",
+                                if (section == "home" || section == "feature" || section == "ledger" || section == "business") Text("Always visible",
                                     color = Color(0xFF697386), style = MaterialTheme.typography.bodySmall)
                             }
-                            if (section != "home" && section != "feature") {
+                            if (section != "home" && section != "feature" && section != "ledger" && section != "business") {
                                 androidx.compose.material3.Checkbox(
                                     checked = sectionEnabled,
                                     onCheckedChange = { enabled ->
@@ -649,6 +667,8 @@ fun DailyExpenseScreen(
     onPlayClick: () -> Unit = {},
     onChatClick: () -> Unit = {},
     onFeatureClick: () -> Unit = {},
+    onLedgerClick: () -> Unit = {},
+    onBusinessClick: () -> Unit = {},
     onProfileClick: () -> Unit,
     onExpenseDataChanged: () -> Unit,
     onDriveConnectionRequired: () -> Unit = {},
@@ -1585,7 +1605,7 @@ var isReportLimitReached by remember { mutableStateOf(false) }
                     OutlinedTextField(
                         value = searchQuery,
                         onValueChange = { searchQuery = it },
-                        modifier = Modifier.weight(1f).height(52.dp),
+                        modifier = Modifier.weight(1f).height(60.dp),
                         singleLine = true,
                         shape = RoundedCornerShape(16.dp),
                         leadingIcon = {
@@ -1692,7 +1712,9 @@ var isReportLimitReached by remember { mutableStateOf(false) }
                 onSalesClick = onSalesClick,
                 onPlayClick = onPlayClick,
                 onChatClick = onChatClick,
-                onFeatureClick = onFeatureClick
+                onFeatureClick = onFeatureClick,
+                onLedgerClick = onLedgerClick,
+                onBusinessClick = onBusinessClick
             )
         },
         floatingActionButton = {

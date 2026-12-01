@@ -30,6 +30,8 @@ fun FeatureScreen(
     onSalesClick: () -> Unit,
     onPlayClick: () -> Unit,
     onFeatureClick: () -> Unit,
+    onLedgerClick: () -> Unit = {},
+    onBusinessClick: () -> Unit = {},
     isPremium: Boolean
 ) {
     val context = LocalContext.current
@@ -69,7 +71,7 @@ fun FeatureScreen(
             ) {
                 OutlinedTextField(
                     value = query, onValueChange = { query = it },
-                    modifier = Modifier.weight(1f).height(52.dp), singleLine = true,
+                    modifier = Modifier.weight(1f).height(60.dp), singleLine = true,
                     shape = RoundedCornerShape(16.dp),
                     leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = "Search") },
                     placeholder = { Text("Search", fontSize = 14.sp) },
@@ -95,7 +97,9 @@ fun FeatureScreen(
                 onPartiesClick = onHomeClick, onExpensesClick = onExpensesClick,
                 onWriteClick = onWriteClick, onCalculateClick = onCalculateClick,
                 onSalesClick = onSalesClick, onPlayClick = onPlayClick,
-                onChatClick = onChatClick, onFeatureClick = onFeatureClick
+                onChatClick = onChatClick, onFeatureClick = onFeatureClick,
+                onLedgerClick = onLedgerClick,
+                onBusinessClick = onBusinessClick
             )
         }
     ) { padding ->

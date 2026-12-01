@@ -319,26 +319,41 @@ fun LedgerBottomNavigation(
                     editor.putBoolean("show_play", prefs.getBoolean("show_play", true))
                 }
                 editor.putBoolean("show_play", true)
-                editor.putString("footer_order", "home,ledger,business,chat,expenses,write,calculate,sales,play,feature")
+                editor.putBoolean("show_ledger", true)
+                editor.putBoolean("show_business", true)
+                editor.putString("footer_order", "home,ledger,business,expenses,chat,sales,calculate,write,play,feature")
                 editor.putBoolean("footer_settings_initialized_v2", true)
                 editor.apply()
             }
+            if (!prefs.contains("show_ledger") || !prefs.contains("show_business")) {
+                prefs.edit()
+                    .putBoolean("show_ledger", prefs.getBoolean("show_ledger", true))
+                    .putBoolean("show_business", prefs.getBoolean("show_business", true))
+                    .apply()
+            }
         }
     }
+    val defaultFooterOrder = listOf("home", "ledger", "business", "expenses", "chat", "sales", "calculate", "write", "play", "feature")
     var showExpense by remember { mutableStateOf(preferences.getBoolean("show_expense", true)) }
     var showWrite by remember { mutableStateOf(preferences.getBoolean("show_write", true)) }
     var showCalculate by remember { mutableStateOf(preferences.getBoolean("show_calculate", true)) }
     var showSales by remember { mutableStateOf(preferences.getBoolean("show_sales", true)) }
     var showPlay by remember { mutableStateOf(preferences.getBoolean("show_play", true)) }
     var showChat by remember { mutableStateOf(preferences.getBoolean("show_chat", true)) }
+    var showLedger by remember { mutableStateOf(preferences.getBoolean("show_ledger", true)) }
+    var showBusiness by remember { mutableStateOf(preferences.getBoolean("show_business", true)) }
     var footerOrder by remember {
         mutableStateOf(
-            preferences.getString("footer_order", "home,ledger,business,chat,expenses,write,calculate,sales,play,feature")
+            preferences.getString("footer_order", defaultFooterOrder.joinToString(","))
                 .orEmpty().split(",")
                 .filter { it in setOf("home", "ledger", "business", "chat", "expenses", "write", "calculate", "sales", "play", "feature") }
-                .let { saved -> (saved + listOf("home", "ledger", "business", "chat", "expenses", "write", "calculate", "sales", "play", "feature")).distinct() }
+                .let { saved -> (saved + defaultFooterOrder).distinct() }
         )
     }
+    var defaultOpeningSection by remember {
+        mutableStateOf(preferences.getString("default_opening_section", "home") ?: "home")
+    }
+    var showDefaultSectionMenu by remember { mutableStateOf(false) }
     var showFooterSettings by remember { mutableStateOf(false) }
     LaunchedEffect(footerOrder) { preferences.edit().putString("footer_order", footerOrder.joinToString(",")).apply() }
 
@@ -359,7 +374,8 @@ fun LedgerBottomNavigation(
             "sales" -> showSales
             "play" -> showPlay
             "feature" -> true
-            "ledger", "business" -> true
+            "ledger" -> showLedger
+            "business" -> showBusiness
             else -> false
         }
     }
@@ -505,9 +521,7 @@ fun LedgerBottomNavigation(
                             .height(86.dp)
                             .combinedClickable(
                                 onClick = action,
-                                onLongClick = {
-                                    if (destination == "home") showFooterSettings = true
-                                }
+                                onLongClick = { showFooterSettings = true }
                             )
                             .padding(top = 7.dp, bottom = 5.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -547,111 +561,261 @@ fun LedgerBottomNavigation(
     }
 
     if (showFooterSettings) {
-        AlertDialog(
+        val sectionLabel: (String) -> String = { section ->
+            when (section) {
+                "home" -> "Home"
+                "ledger" -> "Ledger"
+                "business" -> "Business"
+                "expenses" -> "Expense"
+                "chat" -> "Chat"
+                "sales" -> "Sales"
+                "calculate" -> "Calculate"
+                "write" -> "Write"
+                "play" -> "Play"
+                else -> "Feature"
+            }
+        }
+        val sectionEnabled: (String) -> Boolean = { section ->
+            when (section) {
+                "home", "feature" -> true
+                "ledger" -> showLedger
+                "business" -> showBusiness
+                "expenses" -> showExpense
+                "chat" -> showChat
+                "sales" -> showSales
+                "calculate" -> showCalculate
+                "write" -> showWrite
+                else -> showPlay
+            }
+        }
+        val availableDefaultSections = footerOrder.filter(sectionEnabled)
+        if (defaultOpeningSection !in availableDefaultSections) {
+            defaultOpeningSection = "home"
+            preferences.edit().putString("default_opening_section", "home").apply()
+        }
+
+        Dialog(
             onDismissRequest = { showFooterSettings = false },
-            containerColor = Color.White,
-            title = {
-                Text("Footer Settings", fontWeight = FontWeight.Bold, color = Color(0xFF172033))
-            },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                        "Choose which sections appear in the bottom navigation.",
-                        color = Color(0xFF697386),
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                    Text(
-                        "Choose sections and set their order. Use the arrows to move a section up or down.",
-                        color = Color(0xFF697386),
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                    footerOrder.forEachIndexed { index, section ->
-                        val sectionTitle = when (section) {
-                            "home" -> "Home"
-                            "chat" -> "Chat"
-                            "expenses" -> "Expense"
-                            "write" -> "Write"
-                            "calculate" -> "Calculate"
-                            "sales" -> "Sales"
-                            "play" -> "Play"
-                            "ledger" -> "Ledger"
-                            "business" -> "Business"
-                            else -> "Feature"
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Surface(
+                modifier = Modifier.fillMaxSize(),
+                color = Color(0xFFF7F9FC),
+                shape = RoundedCornerShape(0.dp)
+            ) {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(Color.White)
+                            .padding(horizontal = 18.dp, vertical = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        androidx.compose.material3.IconButton(onClick = { showFooterSettings = false }) {
+                            Icon(Icons.Outlined.ArrowBack, contentDescription = "Back", tint = Color(0xFF172033))
                         }
-                        val sectionEnabled = when (section) {
-                            "home" -> true
-                            "chat" -> showChat
-                            "expenses" -> showExpense
-                            "write" -> showWrite
-                            "calculate" -> showCalculate
-                            "sales" -> showSales
-                            "feature" -> true
-                            "ledger", "business" -> true
-                            else -> showPlay
-                        }
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) {
-                                Text(sectionTitle, fontWeight = FontWeight.Medium, color = Color(0xFF172033))
-                                if (section == "home" || section == "feature" || section == "ledger" || section == "business") Text("Always visible",
-                                    color = Color(0xFF697386), style = MaterialTheme.typography.bodySmall)
-                            }
-                            if (section != "home" && section != "feature" && section != "ledger" && section != "business") {
-                                androidx.compose.material3.Checkbox(
-                                    checked = sectionEnabled,
-                                    onCheckedChange = { enabled ->
-                                        when (section) {
-                                            "chat" -> { showChat = enabled; preferences.edit().putBoolean("show_chat", enabled).apply() }
-                                            "expenses" -> { showExpense = enabled; preferences.edit().putBoolean("show_expense", enabled).apply() }
-                                            "write" -> { showWrite = enabled; preferences.edit().putBoolean("show_write", enabled).apply() }
-                                            "calculate" -> { showCalculate = enabled; preferences.edit().putBoolean("show_calculate", enabled).apply() }
-                                            "sales" -> { showSales = enabled; preferences.edit().putBoolean("show_sales", enabled).apply() }
-                                            "play" -> { showPlay = enabled; preferences.edit().putBoolean("show_play", enabled).apply() }
-                                        }
-                                    }
-                                )
-                            }
-                            androidx.compose.material3.IconButton(
-                                onClick = {
-                                    if (index > 0) {
-                                        val list = footerOrder.toMutableList()
-                                        val moved = list.removeAt(index)
-                                        list.add(index - 1, moved)
-                                        footerOrder = list
-                                        preferences.edit().putString("footer_order", list.joinToString(",")).apply()
-                                    }
-                                },
-                                enabled = index > 0
-                            ) { Text("↑", color = if (index > 0) Color(0xFF172033) else Color(0xFFB8BEC8),
-                                fontSize = 20.sp, fontWeight = FontWeight.Bold) }
-                            androidx.compose.material3.IconButton(
-                                onClick = {
-                                    if (index < footerOrder.lastIndex) {
-                                        val list = footerOrder.toMutableList()
-                                        val moved = list.removeAt(index)
-                                        list.add(index + 1, moved)
-                                        footerOrder = list
-                                        preferences.edit().putString("footer_order", list.joinToString(",")).apply()
-                                    }
-                                },
-                                enabled = index < footerOrder.lastIndex
-                            ) { Text("↓", color = if (index < footerOrder.lastIndex) Color(0xFF172033) else Color(0xFFB8BEC8),
-                                fontSize = 20.sp, fontWeight = FontWeight.Bold) }
+                        Text(
+                            "Footer Settings",
+                            modifier = Modifier.weight(1f),
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 20.sp,
+                            color = Color(0xFF172033)
+                        )
+                        TextButton(onClick = { showFooterSettings = false }) {
+                            Text("Done", color = selectedColor, fontWeight = FontWeight.SemiBold)
                         }
                     }
-                    Text(
-                        "Up to 3 items are visible at once. Swipe sideways to see additional items.",
-                        color = Color(0xFF697386),
-                        style = MaterialTheme.typography.bodySmall
-                    )
+
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = 18.dp, vertical = 18.dp),
+                        verticalArrangement = Arrangement.spacedBy(16.dp)
+                    ) {
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(18.dp),
+                            colors = CardDefaults.cardColors(containerColor = Color.White),
+                            border = BorderStroke(1.dp, Color(0xFFE6EAF0)),
+                            elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+                        ) {
+                            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Text("Default Opening Section", fontWeight = FontWeight.SemiBold, color = Color(0xFF172033), fontSize = 16.sp)
+                                Surface(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { showDefaultSectionMenu = true },
+                                    shape = RoundedCornerShape(13.dp),
+                                    border = BorderStroke(1.dp, Color(0xFFDCE3ED)),
+                                    color = Color(0xFFFAFBFD)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 14.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(sectionLabel(defaultOpeningSection), modifier = Modifier.weight(1f), color = Color(0xFF172033), fontWeight = FontWeight.Medium)
+                                        Text("▾", color = Color(0xFF697386), fontSize = 20.sp)
+                                    }
+                                }
+                            }
+                        }
+
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(18.dp),
+                            colors = CardDefaults.cardColors(containerColor = Color.White),
+                            border = BorderStroke(1.dp, Color(0xFFE6EAF0)),
+                            elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+                        ) {
+                            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text("Footer Sections", modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold, color = Color(0xFF172033), fontSize = 16.sp)
+                                    TextButton(onClick = {
+                                        footerOrder = defaultFooterOrder
+                                        preferences.edit().putString("footer_order", defaultFooterOrder.joinToString(",")).apply()
+                                    }) {
+                                        Text("Reset order", color = selectedColor)
+                                    }
+                                }
+                                footerOrder.forEachIndexed { index, section ->
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .background(Color(0xFFFAFBFD), RoundedCornerShape(12.dp))
+                                            .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(Modifier.weight(1f).padding(vertical = 7.dp)) {
+                                            Text(sectionLabel(section), fontWeight = FontWeight.Medium, color = Color(0xFF172033))
+                                        }
+                                        if (section != "home" && section != "feature") {
+                                            androidx.compose.material3.Switch(
+                                                checked = sectionEnabled(section),
+                                                onCheckedChange = { enabled ->
+                                                    when (section) {
+                                                        "ledger" -> { showLedger = enabled; preferences.edit().putBoolean("show_ledger", enabled).apply() }
+                                                        "business" -> { showBusiness = enabled; preferences.edit().putBoolean("show_business", enabled).apply() }
+                                                        "chat" -> { showChat = enabled; preferences.edit().putBoolean("show_chat", enabled).apply() }
+                                                        "expenses" -> { showExpense = enabled; preferences.edit().putBoolean("show_expense", enabled).apply() }
+                                                        "write" -> { showWrite = enabled; preferences.edit().putBoolean("show_write", enabled).apply() }
+                                                        "calculate" -> { showCalculate = enabled; preferences.edit().putBoolean("show_calculate", enabled).apply() }
+                                                        "sales" -> { showSales = enabled; preferences.edit().putBoolean("show_sales", enabled).apply() }
+                                                        "play" -> { showPlay = enabled; preferences.edit().putBoolean("show_play", enabled).apply() }
+                                                    }
+                                                    if (!enabled && defaultOpeningSection == section) {
+                                                        defaultOpeningSection = "home"
+                                                        preferences.edit().putString("default_opening_section", "home").apply()
+                                                    }
+                                                }
+                                            )
+                                        }
+                                        androidx.compose.material3.IconButton(
+                                            onClick = {
+                                                if (index > 0) {
+                                                    val list = footerOrder.toMutableList()
+                                                    val moved = list.removeAt(index)
+                                                    list.add(index - 1, moved)
+                                                    footerOrder = list
+                                                    preferences.edit().putString("footer_order", list.joinToString(",")).apply()
+                                                }
+                                            },
+                                            enabled = index > 0
+                                        ) { Text("↑", color = if (index > 0) Color(0xFF172033) else Color(0xFFB8BEC8), fontSize = 20.sp, fontWeight = FontWeight.Bold) }
+                                        androidx.compose.material3.IconButton(
+                                            onClick = {
+                                                if (index < footerOrder.lastIndex) {
+                                                    val list = footerOrder.toMutableList()
+                                                    val moved = list.removeAt(index)
+                                                    list.add(index + 1, moved)
+                                                    footerOrder = list
+                                                    preferences.edit().putString("footer_order", list.joinToString(",")).apply()
+                                                }
+                                            },
+                                            enabled = index < footerOrder.lastIndex
+                                        ) { Text("↓", color = if (index < footerOrder.lastIndex) Color(0xFF172033) else Color(0xFFB8BEC8), fontSize = 20.sp, fontWeight = FontWeight.Bold) }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
-            },
-            confirmButton = {
-                TextButton(onClick = { showFooterSettings = false }) {
-                    Text("Done", color = selectedColor, fontWeight = FontWeight.SemiBold)
+            }
+        }
+    }
+
+    if (showDefaultSectionMenu) {
+        val pickerSectionLabel: (String) -> String = { section ->
+            when (section) {
+                "home" -> "Home"
+                "ledger" -> "Ledger"
+                "business" -> "Business"
+                "expenses" -> "Expense"
+                "chat" -> "Chat"
+                "sales" -> "Sales"
+                "calculate" -> "Calculate"
+                "write" -> "Write"
+                "play" -> "Play"
+                else -> "Feature"
+            }
+        }
+        val pickerSections = footerOrder.filter { section ->
+            when (section) {
+                "home", "feature" -> true
+                "ledger" -> showLedger
+                "business" -> showBusiness
+                "expenses" -> showExpense
+                "chat" -> showChat
+                "sales" -> showSales
+                "calculate" -> showCalculate
+                "write" -> showWrite
+                else -> showPlay
+            }
+        }
+        Dialog(
+            onDismissRequest = { showDefaultSectionMenu = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Surface(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 28.dp),
+                shape = RoundedCornerShape(24.dp),
+                color = Color.White,
+                border = BorderStroke(1.dp, Color(0xFFE5EAF1)),
+                shadowElevation = 12.dp
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text("Default Opening Section", fontWeight = FontWeight.Bold, fontSize = 18.sp, color = Color(0xFF172033))
+                    pickerSections.forEach { section ->
+                        val selected = defaultOpeningSection == section
+                        Surface(
+                            modifier = Modifier.fillMaxWidth().clickable {
+                                defaultOpeningSection = section
+                                preferences.edit().putString("default_opening_section", section).apply()
+                                showDefaultSectionMenu = false
+                            },
+                            shape = RoundedCornerShape(13.dp),
+                            color = if (selected) Color(0xFFEAF2FF) else Color.White,
+                            border = BorderStroke(1.dp, if (selected) Color(0xFFB8CDED) else Color(0xFFE9EDF3))
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 13.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(pickerSectionLabel(section), modifier = Modifier.weight(1f), color = if (selected) Color(0xFF234E8A) else Color(0xFF263244), fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium)
+                                if (selected) Text("✓", color = Color(0xFF234E8A), fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                            }
+                        }
+                    }
+                    TextButton(
+                        modifier = Modifier.align(Alignment.End),
+                        onClick = { showDefaultSectionMenu = false }
+                    ) { Text("Cancel", color = Color(0xFF697386)) }
                 }
-            },
-            shape = RoundedCornerShape(22.dp)
-        )
+            }
+        }
     }
 }
 

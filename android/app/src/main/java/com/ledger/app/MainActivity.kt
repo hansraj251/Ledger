@@ -540,24 +540,44 @@ override fun onNewIntent(intent: Intent) {
                     )
                 }
 
+                val footerStartupPrefs = remember {
+                    getSharedPreferences("ledger_footer_settings", android.content.Context.MODE_PRIVATE)
+                }
+                val startupFooterSection = remember {
+                    val saved = footerStartupPrefs.getString("default_opening_section", "home") ?: "home"
+                    val enabled = when (saved) {
+                        "chat" -> footerStartupPrefs.getBoolean("show_chat", true)
+                        "expenses" -> footerStartupPrefs.getBoolean("show_expense", true)
+                        "write" -> footerStartupPrefs.getBoolean("show_write", true)
+                        "calculate" -> footerStartupPrefs.getBoolean("show_calculate", true)
+                        "sales" -> footerStartupPrefs.getBoolean("show_sales", true)
+                        "play" -> footerStartupPrefs.getBoolean("show_play", true)
+                        "ledger" -> footerStartupPrefs.getBoolean("show_ledger", true)
+                        "business" -> footerStartupPrefs.getBoolean("show_business", true)
+                        "home", "feature" -> true
+                        else -> false
+                    }
+                    if (enabled) saved else "home"
+                }
+
                 var openDailyExpenseReportOnLaunch by remember { mutableStateOf(false) }
                 var openHomeSidebarOnLaunch by remember { mutableStateOf(false) }
-                var showCalculateScreen by remember { mutableStateOf(false) }
-                var showWriteScreen by remember { mutableStateOf(false) }
-                var showSalesScreen by remember { mutableStateOf(false) }
-                var showPlayScreen by remember { mutableStateOf(false) }
+                var showCalculateScreen by remember { mutableStateOf(startupFooterSection == "calculate") }
+                var showWriteScreen by remember { mutableStateOf(startupFooterSection == "write") }
+                var showSalesScreen by remember { mutableStateOf(startupFooterSection == "sales") }
+                var showPlayScreen by remember { mutableStateOf(startupFooterSection == "play") }
                 var showSupplyScreen by remember { mutableStateOf(false) }
-                var showChatScreen by remember { mutableStateOf(false) }
-                var showFeatureScreen by remember { mutableStateOf(false) }
-                var showLedgerScreen by remember { mutableStateOf(false) }
-                var showBusinessScreen by remember { mutableStateOf(false) }
+                var showChatScreen by remember { mutableStateOf(startupFooterSection == "chat") }
+                var showFeatureScreen by remember { mutableStateOf(startupFooterSection == "feature") }
+                var showLedgerScreen by remember { mutableStateOf(startupFooterSection == "ledger") }
+                var showBusinessScreen by remember { mutableStateOf(startupFooterSection == "business") }
                 var pendingChatConversationId by remember { mutableStateOf<String?>(null) }
                 var createOrderForSupplierConnectionId by remember { mutableStateOf<String?>(null) }
-                var onlineAccountUserId by remember { mutableStateOf<String?>(null) }
+                var onlineAccountUserId by remember(startupFooterSection) {
+                    mutableStateOf(if (startupFooterSection == "play") CloudAuthManager(this@MainActivity).currentUser()?.userId.orEmpty() else null)
+                }
                 var showDailyExpenseScreen by remember {
-                    mutableStateOf(
-                        mainPagePrefs.getBoolean("show_daily_expense", false)
-                    )
+                    mutableStateOf(startupFooterSection == "expenses")
                 }
 
 
@@ -1163,7 +1183,7 @@ LaunchedEffect(showOnePartyReport, selectedReportParty?.id) {
                         onSalesClick = { showFeatureScreen = false; showSalesScreen = true },
                         onPlayClick = { showFeatureScreen = false; openPlaySection() },
                         onFeatureClick = openFeatureSection,
-                        onLedgerClick = { showLedgerScreen = true },
+                        onLedgerClick = openLedgerSection,
                         onBusinessClick = openBusinessSection,
                         isPremium = premiumBillingState.isPremium
                     )

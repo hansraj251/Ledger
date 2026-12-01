@@ -563,6 +563,7 @@ override fun onNewIntent(intent: Intent) {
 
                 var showGroupSharingScreen by remember { mutableStateOf(false) }
                 var showOnlinePartyScreen by remember { mutableStateOf(false) }
+                var openOnlinePartyInviteOnOpen by remember { mutableStateOf(false) }
                 var selectedOnlinePartyConnectionId by remember { mutableStateOf<String?>(null) }
                 var selectedOnlineGroupId by remember { mutableStateOf<String?>(null) }
                 var selectedOnlineApprovalRequestId by remember {
@@ -915,6 +916,7 @@ LaunchedEffect(showOnePartyReport, selectedReportParty?.id) {
                     notificationOnlinePartyRequestIdState.value
                 ) {
                     if (notificationTypeState.value?.startsWith("online_party_") == true) {
+                        openOnlinePartyInviteOnOpen = false
                         selectedOnlinePartyConnectionId =
                             notificationOnlinePartyConnectionIdState.value
                         showOnlinePartyScreen = true
@@ -1410,9 +1412,11 @@ LaunchedEffect(showOnePartyReport, selectedReportParty?.id) {
                     OnlinePartyScreen(
                         onBack = {
                             showOnlinePartyScreen = false
+                            openOnlinePartyInviteOnOpen = false
                             selectedOnlinePartyConnectionId = null
                         },
-                        initialConnectionId = selectedOnlinePartyConnectionId
+                        initialConnectionId = selectedOnlinePartyConnectionId,
+                        openInviteOnStart = openOnlinePartyInviteOnOpen
                     )
                 } else if (selectedOnlineGroupId != null) {
                     OnlineGroupDetailScreen(
@@ -1600,6 +1604,13 @@ LaunchedEffect(showOnePartyReport, selectedReportParty?.id) {
                             selectedOnlineGroupId = groupId
                         },
                         onOnlinePartyClick = {
+                            selectedOnlinePartyConnectionId = null
+                            openOnlinePartyInviteOnOpen = true
+                            showOnlinePartyScreen = true
+                        },
+                        onOnlinePartyConnectionClick = { connectionId ->
+                            openOnlinePartyInviteOnOpen = false
+                            selectedOnlinePartyConnectionId = connectionId
                             showOnlinePartyScreen = true
                         },
                         onGroupLongClick = { groupId ->
@@ -1791,6 +1802,8 @@ LaunchedEffect(showOnePartyReport, selectedReportParty?.id) {
                             selectedOnlineGroupId = groupId
                         },
                         onOnlinePartyClick = {
+                            selectedOnlinePartyConnectionId = null
+                            openOnlinePartyInviteOnOpen = true
                             showOnlinePartyScreen = true
                         },
                         onGroupLongClick = { groupId ->
@@ -1978,6 +1991,8 @@ LaunchedEffect(showOnePartyReport, selectedReportParty?.id) {
                             selectedOnlineGroupId = groupId
                         },
                         onOnlinePartyClick = {
+                            selectedOnlinePartyConnectionId = null
+                            openOnlinePartyInviteOnOpen = true
                             showOnlinePartyScreen = true
                         },
                         onGroupLongClick = { groupId ->

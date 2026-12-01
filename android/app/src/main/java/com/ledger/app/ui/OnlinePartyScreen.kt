@@ -85,43 +85,24 @@ private data class PartyEntryDraft(
 @Composable
 fun OnlinePartyScreen(
     onBack: () -> Unit,
-    initialConnectionId: String? = null
+    initialConnectionId: String? = null,
+    openInviteOnStart: Boolean = false
 ) {
-    val repository = remember { OnlinePartyRepository() }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val repository = remember(context) { OnlinePartyRepository(context) }
     val scope = rememberCoroutineScope()
     var currentUserId by remember { mutableStateOf<String?>(null) }
-    var currentUserEmail by remember { mutableStateOf("") }
-    var connections by remember { mutableStateOf<List<OnlinePartyConnection>>(emptyList()) }
     var selected by remember { mutableStateOf<OnlinePartyConnection?>(null) }
+    var partyDisplayName by remember { mutableStateOf<String?>(null) }
     var ledger by remember { mutableStateOf<OnlinePartyLedgerData?>(null) }
     var loading by remember { mutableStateOf(true) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    var inviteDialog by remember { mutableStateOf(false) }
+    var inviteDialog by remember { mutableStateOf(openInviteOnStart) }
     var inviteEmail by remember { mutableStateOf("") }
     var entryDraft by remember { mutableStateOf<PartyEntryDraft?>(null) }
     var responseNote by remember { mutableStateOf("") }
     var showInterestAccount by remember { mutableStateOf(false) }
-
-    fun refreshConnections() {
-        scope.launch {
-            loading = true
-            error = null
-            try {
-                val result = withContext(Dispatchers.IO) {
-                    currentUserId = repository.currentUserId()
-                    currentUserEmail = repository.currentUserEmail()
-                    repository.loadConnections()
-                }
-                connections = result
-                selected?.let { old -> selected = result.firstOrNull { it.id == old.id } }
-            } catch (e: Exception) {
-                error = e.message ?: "Unable to load Online Parties."
-            } finally {
-                loading = false
-            }
-        }
-    }
 
     fun refreshLedger(connection: OnlinePartyConnection) {
         scope.launch {
@@ -192,24 +173,80 @@ fun OnlinePartyScreen(
         }
     }
 
-    LaunchedEffect(Unit) { refreshConnections() }
-
-    LaunchedEffect(initialConnectionId, connections) {
-        val target = connections.firstOrNull {
-            it.id == initialConnectionId && it.status == "accepted"
-        }
-        if (target != null && selected?.id != target.id) {
-            selected = target
-            refreshLedger(target)
+    // Resolve the requested connection and fetch its ledger in one background
+    // operation. Do not publish an intermediate connections-list state.
+    LaunchedEffect(initialConnectionId, openInviteOnStart) {
+        if (initialConnectionId == null) {
+            loading = false
+        } else {
+            loading = true
+            error = null
+            selected = null
+            ledger = null
+            try {
+                val resolvedUserId = withContext(Dispatchers.IO) { repository.currentUserId() }
+                currentUserId = resolvedUserId
+                val cachedLedger = withContext(Dispatchers.IO) {
+                    repository.cachedLedger(resolvedUserId, initialConnectionId)
+                }
+                val cachedConnection = withContext(Dispatchers.IO) {
+                    repository.cachedConnections(resolvedUserId)?.firstOrNull { it.id == initialConnectionId && it.status == "accepted" }
+                }
+                if (cachedConnection != null) {
+                    val cachedNames = withContext(Dispatchers.IO) {
+                        repository.cachedPartyNames(resolvedUserId, listOf(cachedConnection))
+                    }
+                    val cachedOtherUserId = if (cachedConnection.inviterUserId == resolvedUserId) {
+                        cachedConnection.inviteeUserId
+                    } else {
+                        cachedConnection.inviterUserId
+                    }
+                    partyDisplayName = cachedOtherUserId?.let { cachedNames[it] }
+                }
+                if (cachedConnection != null && cachedLedger != null) {
+                    selected = cachedConnection
+                    ledger = cachedLedger
+                    loading = false
+                }
+                val result = withContext(Dispatchers.IO) {
+                    val connections = repository.loadConnections()
+                    repository.cacheConnections(resolvedUserId, connections)
+                    val connection = connections.firstOrNull { it.id == initialConnectionId && it.status == "accepted" }
+                    val loadedLedger = connection?.let { repository.loadLedger(it.id) }
+                    val names = if (connection == null) emptyMap() else repository.refreshPartyNames(resolvedUserId, listOf(connection))
+                    Triple(connection, loadedLedger, names)
+                }
+                // Copy nullable public Pair/Triple properties into local vals so
+                // Kotlin can safely smart-cast them across module boundaries.
+                val refreshedConnection = result.first
+                val refreshedLedger = result.second
+                val refreshedNames = result.third
+                if (refreshedConnection == null || refreshedLedger == null) {
+                    if (cachedConnection == null || cachedLedger == null) {
+                        error = "This Online Party could not be opened. It may no longer be available."
+                    }
+                } else {
+                    repository.cacheLedger(resolvedUserId, initialConnectionId, refreshedLedger)
+                    val refreshedOtherUserId = if (refreshedConnection.inviterUserId == resolvedUserId) {
+                        refreshedConnection.inviteeUserId
+                    } else {
+                        refreshedConnection.inviterUserId
+                    }
+                    partyDisplayName = refreshedOtherUserId?.let { refreshedNames[it] } ?: partyDisplayName
+                    ledger = refreshedLedger
+                    selected = refreshedConnection
+                }
+            } catch (e: Exception) {
+                error = e.message ?: "Unable to open this Online Party."
+            } finally {
+                loading = false
+            }
         }
     }
 
     BackHandler {
         if (showInterestAccount) {
             showInterestAccount = false
-        } else if (selected != null) {
-            selected = null
-            ledger = null
         } else {
             onBack()
         }
@@ -217,13 +254,36 @@ fun OnlinePartyScreen(
 
     val userId = currentUserId
     val activeConnection = selected
+
+    // A direct connection route must never compose the generic Online Party
+    // page or toolbar. Resolve the connection and ledger off-screen first.
+    if (initialConnectionId != null && (activeConnection?.id != initialConnectionId || ledger == null)) {
+        if (!loading) {
+            Column(
+                modifier = Modifier.fillMaxSize().padding(24.dp),
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    error ?: "This Online Party could not be opened.",
+                    color = MaterialTheme.colorScheme.error
+                )
+                TextButton(onClick = onBack) { Text("Back to Ledger Home") }
+            }
+        } else {
+            // Keep the destination surface stable while background lookup runs.
+            Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background))
+        }
+        return
+    }
+
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
                 title = {
                     Column {
-                        Text(if (showInterestAccount) "Interest Account" else activeConnection?.let { partyTitle(it, userId) } ?: "Online Party")
+                        Text(if (showInterestAccount) "Interest Account" else partyDisplayName?.takeIf { it.isNotBlank() } ?: activeConnection?.let { partyTitle(it, userId) } ?: if (openInviteOnStart) "Invite Online Party" else "Online Party")
                         if (showInterestAccount && activeConnection != null) {
                             Text(partyTitle(activeConnection, userId), style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -234,27 +294,18 @@ fun OnlinePartyScreen(
                     IconButton(onClick = {
                         if (showInterestAccount) {
                             showInterestAccount = false
-                        } else if (activeConnection != null) {
-                            selected = null
-                            ledger = null
                         } else onBack()
                     }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                     }
                 },
                 actions = {
-                    IconButton(
-                        enabled = !busy && !loading,
-                        onClick = {
-                            if (activeConnection == null) refreshConnections()
-                            else refreshLedger(activeConnection)
-                        }
-                    ) {
-                        Icon(Icons.Outlined.Refresh, contentDescription = "Refresh Online Party")
-                    }
-                    if (activeConnection == null) {
-                        IconButton(onClick = { inviteDialog = true }) {
-                            Icon(Icons.Outlined.PersonAdd, contentDescription = "Invite")
+                    if (activeConnection != null) {
+                        IconButton(
+                            enabled = !busy && !loading,
+                            onClick = { refreshLedger(activeConnection) }
+                        ) {
+                            Icon(Icons.Outlined.Refresh, contentDescription = "Refresh Online Party")
                         }
                     }
                 }
@@ -265,7 +316,7 @@ fun OnlinePartyScreen(
         if (showInterestAccount && activeConnection != null && ledger != null && userId != null) {
             OnlinePartyInterestAccountPage(
                 modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface).padding(padding),
-                partyTitle = partyTitle(activeConnection, userId),
+                partyTitle = partyDisplayName?.takeIf { it.isNotBlank() } ?: partyTitle(activeConnection, userId),
                 data = ledger!!,
                 currentUserId = userId,
                 busy = busy,
@@ -283,75 +334,10 @@ fun OnlinePartyScreen(
             if (loading && (activeConnection == null || ledger == null)) {
                 CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally))
             } else if (activeConnection == null) {
-                Text("Invite another Ledger user by their confirmed Gmail address.")
-                if (connections.isEmpty()) {
-                    Text("No Online Party connections yet.")
-                }
-                LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(connections, key = { it.id }) { connection ->
-                        val incoming = connection.inviteeUserId == userId ||
-                            (connection.inviteeUserId == null &&
-                                connection.inviteeEmail.equals(currentUserEmail, ignoreCase = true))
-                        Card(
-                            Modifier.fillMaxWidth().clickable {
-                                if (connection.status == "accepted") {
-                                    selected = connection
-                                    refreshLedger(connection)
-                                }
-                            },
-                            colors = CardDefaults.cardColors()
-                        ) {
-                            Column(Modifier.fillMaxWidth().padding(14.dp)) {
-                                Text(partyTitle(connection, userId), fontWeight = FontWeight.SemiBold)
-                                Text(
-                                    when (connection.status) {
-                                        "pending" -> if (incoming) "Invitation received" else "Invitation sent"
-                                        "accepted" -> "Connected"
-                                        "rejected" -> "Rejected"
-                                        "cancelled" -> "Cancelled"
-                                        else -> connection.status
-                                    },
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                if (connection.status == "pending" && incoming) {
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        TextButton(onClick = {
-                                            scope.launch {
-                                                busy = true
-                                                try {
-                                                    withContext(Dispatchers.IO) {
-                                                        repository.respondInvitation(connection.id, true)
-                                                    }
-                                                    refreshConnections()
-                                                } catch (e: Exception) { error = e.message }
-                                                finally { busy = false }
-                                            }
-                                        }, enabled = !busy) { Text("Accept") }
-                                        TextButton(onClick = {
-                                            scope.launch {
-                                                busy = true
-                                                try {
-                                                    withContext(Dispatchers.IO) {
-                                                        repository.respondInvitation(connection.id, false)
-                                                    }
-                                                    refreshConnections()
-                                                } catch (e: Exception) { error = e.message }
-                                                finally { busy = false }
-                                            }
-                                        }, enabled = !busy) { Text("Reject") }
-                                    }
-                                } else if (connection.status == "pending" && connection.inviterUserId == userId) {
-                                    TextButton(onClick = {
-                                        scope.launch {
-                                            try {
-                                                withContext(Dispatchers.IO) { repository.cancelInvitation(connection.id) }
-                                                refreshConnections()
-                                            } catch (e: Exception) { error = e.message }
-                                        }
-                                    }) { Text("Cancel invitation") }
-                                }
-                            }
-                        }
+                if (!openInviteOnStart) {
+                    Text("Open an Online Party from Ledger Home.")
+                    TextButton(onClick = onBack) {
+                        Text("Back to Ledger Home")
                     }
                 }
             } else if (ledger != null) {
@@ -653,7 +639,7 @@ fun OnlinePartyScreen(
 
     if (inviteDialog) {
         AlertDialog(
-            onDismissRequest = { inviteDialog = false },
+            onDismissRequest = { onBack() },
             title = { Text("Invite Online Party") },
             text = {
                 OutlinedTextField(
@@ -671,13 +657,13 @@ fun OnlinePartyScreen(
                             withContext(Dispatchers.IO) { repository.sendInvitation(inviteEmail) }
                             inviteDialog = false
                             inviteEmail = ""
-                            refreshConnections()
+                            onBack()
                         } catch (e: Exception) { error = e.message }
                         finally { busy = false }
                     }
                 }) { Text("Send invitation") }
             },
-            dismissButton = { TextButton(onClick = { inviteDialog = false }) { Text("Cancel") } }
+            dismissButton = { TextButton(onClick = { onBack() }) { Text("Cancel") } }
         )
     }
 

@@ -1,10 +1,15 @@
 package com.ledger.app.onlineparty
 
+import android.content.Context
 import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.postgrest.from
 import io.github.jan.supabase.postgrest.postgrest
 import io.github.jan.supabase.postgrest.rpc
 import com.ledger.app.cloudgroup.CloudSupabaseClient
+import com.ledger.app.chat.ChatRepository
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonNull
@@ -97,6 +102,7 @@ data class OnlinePartyInterestPosition(
     @SerialName("remaining_payable") val remainingPayable: Double = 0.0
 )
 
+@Serializable
 data class OnlinePartyLedgerData(
     val transactions: List<OnlinePartyTransaction>,
     val settlements: List<OnlinePartySettlement>,
@@ -106,8 +112,79 @@ data class OnlinePartyLedgerData(
     val interestPosition: OnlinePartyInterestPosition
 )
 
-class OnlinePartyRepository {
+class OnlinePartyRepository(context: Context) {
+    private val appContext = context.applicationContext
     private val client = CloudSupabaseClient.client
+    private val prefs = appContext.getSharedPreferences("ledger_online_party_cache", Context.MODE_PRIVATE)
+    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+    private val chatRepository = ChatRepository(appContext)
+
+    fun cachedConnections(userId: String): List<OnlinePartyConnection>? {
+        val raw = prefs.getString("connections_$userId", null) ?: return null
+        return runCatching { json.decodeFromString<List<OnlinePartyConnection>>(raw) }.getOrNull()
+    }
+
+    fun cacheConnections(userId: String, connections: List<OnlinePartyConnection>) {
+        if (userId.isBlank()) return
+        runCatching { prefs.edit().putString("connections_$userId", json.encodeToString(connections)).apply() }
+    }
+
+    fun cachedLedger(userId: String, connectionId: String): OnlinePartyLedgerData? {
+        val raw = prefs.getString("ledger_${userId}_$connectionId", null) ?: return null
+        return runCatching { json.decodeFromString<OnlinePartyLedgerData>(raw) }.getOrNull()
+    }
+
+    fun cacheLedger(userId: String, connectionId: String, ledger: OnlinePartyLedgerData) {
+        if (userId.isBlank() || connectionId.isBlank()) return
+        runCatching { prefs.edit().putString("ledger_${userId}_$connectionId", json.encodeToString(ledger)).apply() }
+    }
+
+    private fun otherPartyUserIds(userId: String, connections: List<OnlinePartyConnection>): List<String> =
+        connections.mapNotNull { connection ->
+            when (userId) {
+                connection.inviterUserId -> connection.inviteeUserId
+                connection.inviteeUserId -> connection.inviterUserId
+                else -> null
+            }
+        }.filter { it.isNotBlank() }.distinct()
+
+    /** Synchronous persistent name cache used during the first Home composition. */
+    fun cachedPartyNamesFromDisk(userId: String, connections: List<OnlinePartyConnection>): Map<String, String> {
+        if (userId.isBlank()) return emptyMap()
+        val raw = prefs.getString("party_names_$userId", null) ?: return emptyMap()
+        val stored = runCatching { json.decodeFromString<Map<String, String>>(raw) }.getOrDefault(emptyMap())
+        val allowedIds = otherPartyUserIds(userId, connections).toSet()
+        return stored.filter { (id, name) -> id in allowedIds && name.isNotBlank() }
+    }
+
+    private fun cachePartyNames(userId: String, names: Map<String, String>) {
+        if (userId.isBlank() || names.isEmpty()) return
+        val key = "party_names_$userId"
+        val existing = prefs.getString(key, null)?.let {
+            runCatching { json.decodeFromString<Map<String, String>>(it) }.getOrDefault(emptyMap())
+        }.orEmpty()
+        val merged = existing + names.filterValues { it.isNotBlank() }
+        runCatching { prefs.edit().putString(key, json.encodeToString(merged)).apply() }
+    }
+
+    suspend fun cachedPartyNames(userId: String, connections: List<OnlinePartyConnection>): Map<String, String> {
+        val ids = otherPartyUserIds(userId, connections)
+        if (ids.isEmpty()) return emptyMap()
+        val stored = cachedPartyNamesFromDisk(userId, connections)
+        val chatCached = ids.mapNotNull { id -> chatRepository.cachedProfile(id)?.name
+            ?.takeIf { it.isNotBlank() }?.let { id to it } }.toMap()
+        val merged = stored + chatCached
+        cachePartyNames(userId, merged)
+        return merged
+    }
+
+    suspend fun refreshPartyNames(userId: String, connections: List<OnlinePartyConnection>): Map<String, String> {
+        val ids = otherPartyUserIds(userId, connections)
+        if (ids.isEmpty()) return emptyMap()
+        val refreshed = chatRepository.userProfiles(ids).mapValues { it.value.name }.filterValues { it.isNotBlank() }
+        cachePartyNames(userId, refreshed)
+        return refreshed
+    }
 
     suspend fun currentUserId(): String =
         client.auth.currentUserOrNull()?.id

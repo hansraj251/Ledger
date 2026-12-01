@@ -14,6 +14,8 @@ import com.ledger.app.attendance.AttendanceOwnerRepository
 import com.ledger.app.attendance.AttendanceInviteRecord
 import com.ledger.app.supplier.SupplierOrderRepository
 import com.ledger.app.supplier.SupplierInviteRecord
+import com.ledger.app.onlineparty.OnlinePartyRepository
+import com.ledger.app.onlineparty.OnlinePartyConnection
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -122,6 +124,7 @@ fun HomeScreen(
     onOnlineGroupClick: (String) -> Unit = {},
     onOnlineGroupLongClick: (String) -> Unit = {},
     onOnlinePartyClick: () -> Unit = {},
+    onOnlinePartyConnectionClick: (String) -> Unit = {},
     isPremium: Boolean,
     premiumPrice: String,
     onUpgradeClick: () -> Unit,
@@ -246,6 +249,26 @@ onSalesClick: () -> Unit = {},
     var newSupplierEmail by rememberSaveable { mutableStateOf("") }
     var supplierDialogError by remember { mutableStateOf<String?>(null) }
     var supplierDialogBusy by remember { mutableStateOf(false) }
+    val onlinePartyRepository = remember(context) { OnlinePartyRepository(context) }
+    val cachedOnlinePartyUserId = remember { cloudAuthManager.currentUser()?.userId }
+    var onlinePartyConnections by remember(onlinePartyRepository, cachedOnlinePartyUserId) {
+        mutableStateOf(cachedOnlinePartyUserId?.let { onlinePartyRepository.cachedConnections(it) }.orEmpty())
+    }
+    var onlinePartyNames by remember(onlinePartyRepository, cachedOnlinePartyUserId, onlinePartyConnections) {
+        mutableStateOf(
+            cachedOnlinePartyUserId?.let { userId ->
+                onlinePartyRepository.cachedPartyNamesFromDisk(userId, onlinePartyConnections)
+            }.orEmpty()
+        )
+    }
+    var onlinePartyUserId by remember { mutableStateOf(cachedOnlinePartyUserId) }
+    var onlinePartyUserEmail by remember { mutableStateOf("") }
+    var isOnlinePartiesLoading by remember {
+        mutableStateOf(cachedOnlinePartyUserId?.let { onlinePartyRepository.cachedConnections(it) == null } ?: false)
+    }
+    var onlinePartiesError by remember { mutableStateOf<String?>(null) }
+    var onlinePartyActionBusy by remember { mutableStateOf(false) }
+    var onlinePartyRefreshTrigger by remember { mutableStateOf(0) }
     var onlineGroups by remember {
         mutableStateOf(cachedOnlineGroups.orEmpty())
     }
@@ -260,6 +283,7 @@ onSalesClick: () -> Unit = {},
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 onlineGroupsLoadTrigger++
+                onlinePartyRefreshTrigger++
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -485,6 +509,40 @@ onSalesClick: () -> Unit = {},
         } finally {
             isOnlineGroupsLoading = false
             isOnlineConnectionChecking = false
+        }
+    }
+
+    LaunchedEffect(onlineSessionResolved, onlinePartyRefreshTrigger) {
+        if (!onlineSessionResolved) return@LaunchedEffect
+
+        onlinePartiesError = null
+        try {
+            val userId = withContext(Dispatchers.IO) { onlinePartyRepository.currentUserId() }
+            onlinePartyUserId = userId
+            val cached = withContext(Dispatchers.IO) { onlinePartyRepository.cachedConnections(userId) }
+            if (cached != null) {
+                onlinePartyConnections = cached
+                onlinePartyNames = withContext(Dispatchers.IO) { onlinePartyRepository.cachedPartyNames(userId, cached) }
+                isOnlinePartiesLoading = false
+            } else {
+                isOnlinePartiesLoading = true
+            }
+            val result = withContext(Dispatchers.IO) {
+                val email = onlinePartyRepository.currentUserEmail()
+                val connections = onlinePartyRepository.loadConnections()
+                onlinePartyRepository.cacheConnections(userId, connections)
+                val names = onlinePartyRepository.refreshPartyNames(userId, connections)
+                Triple(email, connections, names)
+            }
+            onlinePartyUserEmail = result.first
+            onlinePartyConnections = result.second
+            onlinePartyNames = onlinePartyNames + result.third
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            onlinePartiesError = error.message ?: "Unable to load Online Parties."
+        } finally {
+            isOnlinePartiesLoading = false
         }
     }
 
@@ -2394,54 +2452,201 @@ item {
             }
 
             if (!hideHomeDashboardCards && !hidePartyAndGroupSections && (activeHomeFilter == "All" || activeHomeFilter == "Parties")) {
-                item(key = "online-party-entry") {
+                if (onlinePartiesError != null) {
+                    item(key = "online-party-load-error") {
+                        Text(
+                            text = onlinePartiesError.orEmpty(),
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                }
+                if (isOnlinePartiesLoading) {
+                    item(key = "online-party-loading") {
+                        CircularProgressIndicator(
+                            modifier = Modifier.padding(12.dp),
+                            strokeWidth = 2.dp
+                        )
+                    }
+                }
+                if (!isOnlinePartiesLoading && onlinePartyConnections.isEmpty() && onlinePartiesError == null) {
+                    item(key = "online-party-empty") {
+                        Text(
+                            text = "No Online Party connections yet.",
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                items(
+                    items = onlinePartyConnections,
+                    key = { "online-party-${it.id}" }
+                ) { connection ->
+                    val incoming = connection.inviteeUserId == onlinePartyUserId ||
+                        (connection.inviteeUserId == null &&
+                            connection.inviteeEmail.equals(onlinePartyUserEmail, ignoreCase = true))
+                    val otherUserId = if (connection.inviterUserId == onlinePartyUserId) {
+                        connection.inviteeUserId
+                    } else {
+                        connection.inviterUserId
+                    }
+                    val partyTitle = otherUserId?.let { onlinePartyNames[it] }
+                        ?.takeIf { it.isNotBlank() }
+                        ?: if (connection.inviterUserId == onlinePartyUserId) connection.inviteeEmail else "Connected party"
+
                     Card(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable { onOnlinePartyClick() },
+                            .combinedClickable(
+                                onClick = {
+                                    if (connection.status == "accepted") {
+                                        onOnlinePartyConnectionClick(connection.id)
+                                    }
+                                },
+                                onLongClick = {
+                                    if (connection.status == "accepted") {
+                                        onOnlinePartyConnectionClick(connection.id)
+                                    }
+                                }
+                            ),
                         shape = RoundedCornerShape(18.dp),
                         colors = CardDefaults.cardColors(
                             containerColor = MaterialTheme.colorScheme.surface
                         ),
                         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
                     ) {
-                        Row(
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 15.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalArrangement = Arrangement.spacedBy(7.dp)
                         ) {
-                            Surface(
-                                modifier = Modifier.size(46.dp),
-                                shape = CircleShape,
-                                color = MaterialTheme.colorScheme.secondaryContainer
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Surface(
+                                    modifier = Modifier.size(44.dp),
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.secondaryContainer
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Person,
+                                            contentDescription = "Online Party",
+                                            tint = MaterialTheme.colorScheme.onSecondaryContainer
+                                        )
+                                    }
+                                }
+                                Spacer(Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = partyTitle,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = when (connection.status) {
+                                            "pending" -> if (incoming) "Invitation received" else "Invitation sent"
+                                            "accepted" -> "Connected"
+                                            "rejected" -> "Rejected"
+                                            "cancelled" -> "Cancelled"
+                                            else -> connection.status
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = if (connection.status == "pending") {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        }
+                                    )
+                                }
+                                if (connection.status == "accepted") {
                                     Icon(
-                                        imageVector = Icons.Outlined.Person,
-                                        contentDescription = "Online Party",
-                                        tint = MaterialTheme.colorScheme.onSecondaryContainer
+                                        imageVector = Icons.Outlined.CloudDone,
+                                        contentDescription = "Online",
+                                        modifier = Modifier.size(18.dp),
+                                        tint = MaterialTheme.colorScheme.primary
                                     )
                                 }
                             }
-                            Spacer(Modifier.width(12.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(
-                                    "Online Party",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                                Text(
-                                    "Shared party ledgers and approvals",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+
+                            if (connection.status == "pending" && incoming) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    OutlinedButton(
+                                        modifier = Modifier.weight(1f),
+                                        enabled = !onlinePartyActionBusy,
+                                        onClick = {
+                                            scope.launch {
+                                                onlinePartyActionBusy = true
+                                                try {
+                                                    withContext(Dispatchers.IO) {
+                                                        onlinePartyRepository.respondInvitation(connection.id, false)
+                                                    }
+                                                    onlinePartyRefreshTrigger++
+                                                } catch (error: Exception) {
+                                                    onlinePartiesError = error.message ?: "Unable to reject invitation."
+                                                } finally {
+                                                    onlinePartyActionBusy = false
+                                                }
+                                            }
+                                        }
+                                    ) { Text("Reject") }
+                                    Button(
+                                        modifier = Modifier.weight(1f),
+                                        enabled = !onlinePartyActionBusy,
+                                        onClick = {
+                                            scope.launch {
+                                                onlinePartyActionBusy = true
+                                                try {
+                                                    withContext(Dispatchers.IO) {
+                                                        onlinePartyRepository.respondInvitation(connection.id, true)
+                                                    }
+                                                    onlinePartyRefreshTrigger++
+                                                } catch (error: Exception) {
+                                                    onlinePartiesError = error.message ?: "Unable to accept invitation."
+                                                } finally {
+                                                    onlinePartyActionBusy = false
+                                                }
+                                            }
+                                        }
+                                    ) {
+                                        if (onlinePartyActionBusy) {
+                                            CircularProgressIndicator(
+                                                modifier = Modifier.size(15.dp),
+                                                strokeWidth = 2.dp
+                                            )
+                                            Spacer(Modifier.width(6.dp))
+                                        }
+                                        Text("Accept")
+                                    }
+                                }
+                            } else if (
+                                connection.status == "pending" &&
+                                connection.inviterUserId == onlinePartyUserId
+                            ) {
+                                TextButton(
+                                    enabled = !onlinePartyActionBusy,
+                                    onClick = {
+                                        scope.launch {
+                                            onlinePartyActionBusy = true
+                                            try {
+                                                withContext(Dispatchers.IO) {
+                                                    onlinePartyRepository.cancelInvitation(connection.id)
+                                                }
+                                                onlinePartyRefreshTrigger++
+                                            } catch (error: Exception) {
+                                                onlinePartiesError = error.message ?: "Unable to cancel invitation."
+                                            } finally {
+                                                onlinePartyActionBusy = false
+                                            }
+                                        }
+                                    }
+                                ) { Text("Cancel invitation") }
                             }
-                            Icon(
-                                imageVector = Icons.Outlined.CloudDone,
-                                contentDescription = "Online",
-                                tint = MaterialTheme.colorScheme.primary
-                            )
                         }
                     }
                 }
@@ -2818,6 +3023,22 @@ item {
                         )
                         Spacer(Modifier.width(8.dp))
                         Text("Add Party")
+                    }
+
+                    androidx.compose.material3.OutlinedButton(
+                        onClick = {
+                            showAddOptionsDialog = false
+                            onOnlinePartyClick()
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.PersonAdd,
+                            contentDescription = null
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text("Add Online Party")
                     }
 
                     androidx.compose.material3.OutlinedButton(

@@ -261,10 +261,20 @@ class ChatRepository(context: Context) {
         }).decodeAs<Boolean>()
     }
 
+    /** Adds/restores this person in the current user's Chat Contacts without changing their name. */
+    suspend fun saveContact(userId: String) {
+        requireUser()
+        require(userId.isNotBlank()) { "Contact details are unavailable. Refresh the inbox." }
+        client.postgrest.rpc("chat_restore_contact", buildJsonObject {
+            put("p_user_id", userId)
+        }).decodeAs<Boolean>()
+    }
+
     /** Opens or reuses a direct chat; the server immediately accepts both participants. */
     suspend fun openDirect(userId: String): ChatConversation {
         requireUser()
         val result = client.postgrest.rpc("chat_open_direct", buildJsonObject { put("p_user_id", userId) }).decodeAs<JsonObject>()
+        client.postgrest.rpc("chat_restore_contact", buildJsonObject { put("p_user_id", userId) }).decodeAs<Boolean>()
         val id = result.str("conversation_id")
         client.postgrest.rpc("chat_restore_hidden_direct", buildJsonObject { put("p_conversation_id", id) }).decodeAs<Boolean>()
         return inbox().firstOrNull { it.id == id } ?: error("Chat could not be found in your inbox. Refresh and try again.")
@@ -348,6 +358,14 @@ class ChatRepository(context: Context) {
             put("p_conversation_id", conversationId)
         }).decodeAs<Boolean>()
         clearMessagesCache(conversationId)
+    }
+
+    /** Removes only the Chat Contacts entry; the direct conversation and history remain intact. */
+    suspend fun removeChatContact(userId: String) {
+        requireUser()
+        client.postgrest.rpc("chat_remove_contact", buildJsonObject {
+            put("p_user_id", userId)
+        }).decodeAs<Boolean>()
     }
 
     suspend fun deleteContact(conversationId: String) {

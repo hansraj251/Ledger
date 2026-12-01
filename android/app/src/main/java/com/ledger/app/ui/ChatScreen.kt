@@ -100,6 +100,9 @@ fun ChatScreen(
     var contacts by remember { mutableStateOf<List<ChatLinkedContact>>(emptyList()) }
     var contactsLoading by remember { mutableStateOf(false) }
     var contactsError by remember { mutableStateOf<String?>(null) }
+    var selectedContactIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var confirmDeleteSelectedContacts by remember { mutableStateOf(false) }
+    var deletingSelectedContacts by remember { mutableStateOf(false) }
     var messages by remember { mutableStateOf<List<ChatMessage>>(emptyList()) }
     var peerHasReadLatest by remember { mutableStateOf(false) }
     var tab by remember { mutableStateOf("All") }
@@ -187,13 +190,21 @@ fun ChatScreen(
                 latestInbox
                     .filter { it.type == "direct" && it.requestStatus == "accepted" && it.peerUserId.isNotBlank() }
                     .forEach { conversation ->
-                        if (conversation.peerUserId !in merged) {
+                        val existing = merged[conversation.peerUserId]
+                        if (existing == null) {
                             merged[conversation.peerUserId] = ChatLinkedContact(
                                 userId = conversation.peerUserId,
                                 email = "",
                                 displayName = conversation.title.ifBlank { "Ledger contact" },
                                 sources = "Chat"
                             )
+                        } else {
+                            val sourceNames = existing.sources.split(",").map { it.trim() }.filter { it.isNotBlank() }
+                            if (sourceNames.none { it.equals("Chat", ignoreCase = true) }) {
+                                merged[conversation.peerUserId] = existing.copy(
+                                    sources = (sourceNames + "Chat").joinToString(", ")
+                                )
+                            }
                         }
                     }
                 contacts = merged.values.sortedBy { it.displayName.lowercase() }
@@ -255,6 +266,11 @@ fun ChatScreen(
 
     BackHandler(enabled = contactsOpen && selected == null) {
         contactsOpen = false
+        selectedContactIds = emptySet()
+    }
+
+    BackHandler(enabled = contactsOpen && selected == null && selectedContactIds.isNotEmpty()) {
+        selectedContactIds = emptySet()
     }
 
     BackHandler(enabled = selected != null) {
@@ -1207,10 +1223,27 @@ fun ChatScreen(
                         IconButton(onClick = { contactsOpen = false }) {
                             Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
                         }
-                        Text("Contacts", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = Color(0xFF182230))
+                        Text(
+                            if (selectedContactIds.isNotEmpty()) "${selectedContactIds.size} selected" else "Contacts",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF182230)
+                        )
                         Spacer(Modifier.weight(1f))
-                        IconButton(onClick = { loadContacts() }) {
-                            Icon(Icons.Outlined.Refresh, contentDescription = "Refresh contacts")
+                        if (selectedContactIds.isNotEmpty()) {
+                            IconButton(
+                                onClick = { confirmDeleteSelectedContacts = true },
+                                enabled = !deletingSelectedContacts
+                            ) {
+                                Icon(Icons.Outlined.Delete, contentDescription = "Delete selected Chat contacts", tint = Color(0xFFB42318))
+                            }
+                            IconButton(onClick = { selectedContactIds = emptySet() }, enabled = !deletingSelectedContacts) {
+                                Icon(Icons.Outlined.Close, contentDescription = "Cancel selection")
+                            }
+                        } else {
+                            IconButton(onClick = { loadContacts() }) {
+                                Icon(Icons.Outlined.Refresh, contentDescription = "Refresh contacts")
+                            }
                         }
                     }
                 }
@@ -1317,33 +1350,50 @@ fun ChatScreen(
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         items(contacts, key = { it.userId }) { contact ->
+                            val isContactSelected = contact.userId in selectedContactIds
                             Surface(
-                                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(17.dp)).clickable {
-                                    scope.launch {
-                                        busy = true
-                                        try {
-                                            val existing = conversations.firstOrNull { it.type == "direct" && it.peerUserId == contact.userId && it.requestStatus == "accepted" }
-                                            val item = existing ?: repository.openDirect(contact.userId)
-                                            loadMessages(item, fromContacts = true)
-                                        } catch (e: Exception) {
-                                            contactsError = e.message ?: "Chat could not be opened."
-                                        } finally {
-                                            busy = false
+                                modifier = Modifier.fillMaxWidth()
+                                    .clip(RoundedCornerShape(17.dp))
+                                    .combinedClickable(
+                                        onClick = {
+                                            if (selectedContactIds.isNotEmpty()) {
+                                                selectedContactIds = if (isContactSelected) selectedContactIds - contact.userId else selectedContactIds + contact.userId
+                                            } else {
+                                                scope.launch {
+                                                    busy = true
+                                                    try {
+                                                        val existing = conversations.firstOrNull { it.type == "direct" && it.peerUserId == contact.userId && it.requestStatus == "accepted" }
+                                                        val item = existing ?: repository.openDirect(contact.userId)
+                                                        loadMessages(item, fromContacts = true)
+                                                    } catch (e: Exception) {
+                                                        contactsError = e.message ?: "Chat could not be opened."
+                                                    } finally {
+                                                        busy = false
+                                                    }
+                                                }
+                                            }
+                                        },
+                                        onLongClick = {
+                                            selectedContactIds = if (isContactSelected) selectedContactIds - contact.userId else selectedContactIds + contact.userId
                                         }
-                                    }
-                                },
-                                color = Color.White,
+                                    ),
+                                color = if (isContactSelected) Color(0xFFFFF5D9) else Color.White,
                                 shape = RoundedCornerShape(17.dp),
-                                shadowElevation = 1.dp
+                                shadowElevation = 1.dp,
+                                border = if (isContactSelected) androidx.compose.foundation.BorderStroke(1.5.dp, Color(0xFFE2A323)) else null
                             ) {
                                 Row(Modifier.fillMaxWidth().padding(horizontal = 13.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                                     ChatAvatar(contact.displayName.ifBlank { contact.email }, size = 48, avatarUrl = contact.avatarUrl)
                                     Column(Modifier.weight(1f).padding(start = 11.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                         Text(contact.displayName.ifBlank { contact.email.substringBefore('@').ifBlank { "Ledger contact" } }, fontWeight = FontWeight.SemiBold, color = Color(0xFF182230), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         if (contact.email.isNotBlank()) Text(contact.email, style = MaterialTheme.typography.bodySmall, color = Color(0xFF667085), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        Text(contact.sources.ifBlank { "Chat" }, style = MaterialTheme.typography.labelSmall, color = Color(0xFF175CD3), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(contact.sources.ifBlank { "Chat" }.replace("Online Group", "Expense Group", ignoreCase = true), style = MaterialTheme.typography.labelSmall, color = Color(0xFF175CD3), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     }
-                                    Icon(Icons.Outlined.ChatBubbleOutline, contentDescription = "Open chat", tint = Color(0xFF175CD3))
+                                    if (isContactSelected) {
+                                        Icon(Icons.Outlined.Check, contentDescription = "Selected", tint = Color(0xFFB7791F))
+                                    } else {
+                                        Icon(Icons.Outlined.ChatBubbleOutline, contentDescription = "Open chat", tint = Color(0xFF175CD3))
+                                    }
                                 }
                             }
                         }
@@ -1576,7 +1626,7 @@ fun ChatScreen(
             ) {
                 Column(Modifier.padding(22.dp), verticalArrangement = Arrangement.spacedBy(13.dp)) {
                     Text("Add People", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = Color(0xFF182230))
-                    Text("Enter the email linked to an existing Ledger account. Add opens a direct chat immediately.", style = MaterialTheme.typography.bodySmall, color = Color(0xFF667085))
+                    Text("Enter an email to find an existing Ledger account. If no account is found, you can invite them by SMS.", style = MaterialTheme.typography.bodySmall, color = Color(0xFF667085))
                     OutlinedTextField(
                         value = searchName,
                         onValueChange = { searchName = it },
@@ -1647,8 +1697,31 @@ fun ChatScreen(
                         }
                         searchChecked && results.isEmpty() -> {
                             Text(
-                                "No Align Ledger account is registered with this email. Add People works only with existing Ledger accounts.",
+                                "No Align Ledger account is registered with this email.",
                                 color = Color(0xFF667085),
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                            OutlinedButton(
+                                onClick = {
+                                    val inviteMessage = "Hi! Join me on Align Ledger. Register with your Gmail account to connect with me and manage your ledger activities."
+                                    try {
+                                        val intent = Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:"))
+                                            .putExtra("sms_body", inviteMessage)
+                                        context.startActivity(intent)
+                                    } catch (e: Exception) {
+                                        error = e.message ?: "SMS app could not be opened."
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(14.dp)
+                            ) {
+                                Icon(Icons.Outlined.PersonAdd, contentDescription = null)
+                                Spacer(Modifier.width(8.dp))
+                                Text("Invite")
+                            }
+                            Text(
+                                "Enter the mobile number in your SMS app and send the invitation.",
+                                color = Color(0xFF98A2B3),
                                 style = MaterialTheme.typography.bodySmall
                             )
                         }
@@ -1659,6 +1732,71 @@ fun ChatScreen(
                 }
             }
         }
+    }
+
+    if (confirmDeleteSelectedContacts) {
+        AlertDialog(
+            onDismissRequest = { if (!deletingSelectedContacts) confirmDeleteSelectedContacts = false },
+            title = { Text("Delete selected Chat contacts?") },
+            text = {
+                Text("This removes only the Chat connection for the selected people. Their Online Groups, Attendance, Supplier and other connections will remain in Contacts.")
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !deletingSelectedContacts,
+                    onClick = {
+                        confirmDeleteSelectedContacts = false
+                        scope.launch {
+                            deletingSelectedContacts = true
+                            var deletedCount = 0
+                            var failedCount = 0
+                            try {
+                                val targets = contacts.filter { it.userId in selectedContactIds }
+                                targets.forEach { contact ->
+                                    val hasChatSource = contact.sources.split(",").any { it.trim().equals("Chat", ignoreCase = true) }
+                                    if (hasChatSource) {
+                                        val direct = conversations.firstOrNull {
+                                            it.type == "direct" &&
+                                                it.peerUserId == contact.userId &&
+                                                it.requestStatus == "accepted"
+                                        }
+                                        if (direct != null) {
+                                            try {
+                                                repository.deleteContact(direct.id)
+                                                deletedCount++
+                                            } catch (_: Exception) {
+                                                failedCount++
+                                            }
+                                        } else {
+                                            failedCount++
+                                        }
+                                    }
+                                }
+                                selectedContactIds = emptySet()
+                                conversations = repository.inbox()
+                                loadContacts()
+                                contactsError = when {
+                                    failedCount > 0 -> "$deletedCount Chat contact(s) deleted; $failedCount could not be deleted."
+                                    deletedCount > 0 -> null
+                                    else -> "No selected contact had a removable Chat connection."
+                                }
+                            } catch (e: Exception) {
+                                contactsError = e.message ?: "Selected contacts could not be deleted."
+                            } finally {
+                                deletingSelectedContacts = false
+                            }
+                        }
+                    }
+                ) {
+                    Text(if (deletingSelectedContacts) "Deleting…" else "Delete", color = Color(0xFFB42318))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDeleteSelectedContacts = false }, enabled = !deletingSelectedContacts) {
+                    Text("Cancel")
+                }
+            }
+        )
     }
 
     if (groupOpen) {

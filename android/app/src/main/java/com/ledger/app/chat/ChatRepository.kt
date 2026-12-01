@@ -12,6 +12,8 @@ import io.github.jan.supabase.realtime.postgresChangeFlow
 import io.github.jan.supabase.realtime.realtime
 import io.github.jan.supabase.storage.storage
 import com.ledger.app.cloudgroup.CloudSupabaseClient
+import com.ledger.app.data.LedgerDatabaseProvider
+import com.ledger.app.data.ChatLocalCacheEntity
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.decodeFromString
@@ -44,6 +46,7 @@ data class ChatConversation(
 
 data class ChatPerson(val userId: String, val email: String, val displayName: String, val avatarUrl: String = "")
 
+@Serializable
 data class ChatLinkedContact(
     val userId: String,
     val email: String,
@@ -52,6 +55,7 @@ data class ChatLinkedContact(
     val avatarUrl: String = ""
 )
 
+@Serializable
 data class ChatUserProfile(
     val userId: String,
     val email: String,
@@ -96,40 +100,73 @@ class ChatRepository(context: Context) {
     private val client = CloudSupabaseClient.client
     private val cachePrefs = context.applicationContext.getSharedPreferences("ledger_chat_local_cache", MODE_PRIVATE)
     private val cacheJson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+    private val localCacheDao = LedgerDatabaseProvider.get(appContext).chatLocalCacheDao()
+    private fun localKey(userId: String, kind: String, itemId: String = "") = "${userId}_${kind}_${itemId}"
+    private suspend fun readLocal(key: String): String? = runCatching { localCacheDao.get(key) }.getOrNull()
+    private suspend fun writeLocal(key: String, payload: String) { runCatching { localCacheDao.put(ChatLocalCacheEntity(key, payload, System.currentTimeMillis())) } }
 
     private fun inboxCacheKey(userId: String) = "inbox_$userId"
     private fun messagesCacheKey(userId: String, conversationId: String) = "messages_${userId}_$conversationId"
 
     suspend fun cachedInbox(): List<ChatConversation> {
-        requireUser()
         val userId = currentUserId() ?: return emptyList()
-        val raw = cachePrefs.getString(inboxCacheKey(userId), null) ?: return emptyList()
-        return runCatching { cacheJson.decodeFromString<List<ChatConversation>>(raw) }.getOrDefault(emptyList())
+        val key = localKey(userId, "inbox")
+        val roomRaw = readLocal(key)
+        val legacyRaw = cachePrefs.getString(inboxCacheKey(userId), null)
+        val raw = roomRaw ?: legacyRaw ?: return emptyList()
+        val items = runCatching { cacheJson.decodeFromString<List<ChatConversation>>(raw) }.getOrDefault(emptyList())
+        if (roomRaw == null && items.isNotEmpty()) writeLocal(key, raw)
+        return items
     }
 
-    fun cachedMessages(conversationId: String): List<ChatMessage> {
+    suspend fun cachedMessages(conversationId: String): List<ChatMessage> {
         val userId = currentUserId() ?: return emptyList()
-        val raw = cachePrefs.getString(messagesCacheKey(userId, conversationId), null) ?: return emptyList()
-        return runCatching { cacheJson.decodeFromString<List<ChatMessage>>(raw) }.getOrDefault(emptyList())
+        val key = localKey(userId, "messages", conversationId)
+        val roomRaw = readLocal(key)
+        val legacyRaw = cachePrefs.getString(messagesCacheKey(userId, conversationId), null)
+        val raw = roomRaw ?: legacyRaw ?: return emptyList()
+        val items = runCatching { cacheJson.decodeFromString<List<ChatMessage>>(raw) }.getOrDefault(emptyList())
+        if (roomRaw == null && items.isNotEmpty()) writeLocal(key, raw)
+        return items
     }
 
-    private fun saveInboxCache(userId: String, items: List<ChatConversation>) {
-        runCatching { cachePrefs.edit().putString(inboxCacheKey(userId), cacheJson.encodeToString(items)).apply() }
+    suspend fun cachedContacts(): List<ChatLinkedContact> {
+        val userId = currentUserId() ?: return emptyList()
+        val raw = readLocal(localKey(userId, "contacts")) ?: return emptyList()
+        return runCatching { cacheJson.decodeFromString<List<ChatLinkedContact>>(raw) }.getOrDefault(emptyList())
     }
 
-    private fun saveMessagesCache(userId: String, conversationId: String, items: List<ChatMessage>) {
-        runCatching { cachePrefs.edit().putString(messagesCacheKey(userId, conversationId), cacheJson.encodeToString(items)).apply() }
+    suspend fun cachedProfile(userId: String): ChatUserProfile? {
+        val owner = currentUserId() ?: return null
+        val raw = readLocal(localKey(owner, "profile", userId)) ?: return null
+        return runCatching { cacheJson.decodeFromString<ChatUserProfile>(raw) }.getOrNull()
+    }
+
+    private suspend fun saveInboxCache(userId: String, items: List<ChatConversation>) {
+        val raw = cacheJson.encodeToString(items)
+        cachePrefs.edit().putString(inboxCacheKey(userId), raw).apply()
+        writeLocal(localKey(userId, "inbox"), raw)
+    }
+
+    private suspend fun saveMessagesCache(userId: String, conversationId: String, items: List<ChatMessage>) {
+        val raw = cacheJson.encodeToString(items)
+        cachePrefs.edit().putString(messagesCacheKey(userId, conversationId), raw).apply()
+        writeLocal(localKey(userId, "messages", conversationId), raw)
     }
 
     private fun clearMessagesCache(conversationId: String) {
         val userId = currentUserId() ?: return
         cachePrefs.edit().remove(messagesCacheKey(userId, conversationId)).apply()
+        kotlinx.coroutines.runBlocking { runCatching { localCacheDao.delete(localKey(userId, "messages", conversationId)) } }
     }
 
     private fun removeConversationFromCache(conversationId: String) {
         val userId = currentUserId() ?: return
         val inbox = runCatching { cacheJson.decodeFromString<List<ChatConversation>>(cachePrefs.getString(inboxCacheKey(userId), "[]") ?: "[]") }.getOrDefault(emptyList())
-        saveInboxCache(userId, inbox.filterNot { it.id == conversationId })
+        kotlinx.coroutines.runBlocking {
+            saveInboxCache(userId, inbox.filterNot { it.id == conversationId })
+            runCatching { localCacheDao.delete(localKey(userId, "messages", conversationId)) }
+        }
         clearMessagesCache(conversationId)
     }
 
@@ -156,7 +193,7 @@ class ChatRepository(context: Context) {
     suspend fun myProfile(): ChatUserProfile {
         requireUser()
         val row = client.postgrest.rpc("chat_get_my_profile", buildJsonObject {}).decodeAs<JsonObject>()
-        return ChatUserProfile(
+        val profile = ChatUserProfile(
             userId = row.str("user_id"),
             email = row.str("email"),
             name = row.str("name"),
@@ -164,6 +201,8 @@ class ChatRepository(context: Context) {
             status = row.str("status"),
             about = row.str("about")
         )
+        currentUserId()?.let { writeLocal(localKey(it, "profile", profile.userId), cacheJson.encodeToString(profile)) }
+        return profile
     }
 
     suspend fun updateMyProfile(name: String, status: String, about: String, avatarUrl: String) {
@@ -215,7 +254,7 @@ class ChatRepository(context: Context) {
         val rows = client.postgrest.rpc("chat_get_user_profiles", buildJsonObject {
             put("p_user_ids", JsonArray(ids.map { kotlinx.serialization.json.JsonPrimitive(it) }))
         }).decodeAs<JsonArray>()
-        return rows.mapNotNull { element ->
+        val result = rows.mapNotNull { element ->
             val row = element.jsonObject
             val id = row.str("user_id")
             if (id.isBlank()) null else id to ChatUserProfile(
@@ -227,6 +266,11 @@ class ChatRepository(context: Context) {
                 about = row.str("about")
             )
         }.toMap()
+        val owner = currentUserId()
+        if (owner != null) result.values.forEach { profile ->
+            writeLocal(localKey(owner, "profile", profile.userId), cacheJson.encodeToString(profile))
+        }
+        return result
     }
 
     /**
@@ -249,7 +293,9 @@ class ChatRepository(context: Context) {
                 )
             }
         val profiles = userProfiles(contacts.map { it.userId })
-        return contacts.map { it.copy(avatarUrl = profiles[it.userId]?.avatarUrl.orEmpty()) }
+        val enriched = contacts.map { it.copy(avatarUrl = profiles[it.userId]?.avatarUrl.orEmpty()) }
+        currentUserId()?.let { writeLocal(localKey(it, "contacts"), cacheJson.encodeToString(enriched)) }
+        return enriched
     }
 
     /** Saves a private contact label visible only to the signed-in account. */

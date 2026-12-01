@@ -59,6 +59,7 @@ import com.ledger.app.chat.ChatPerson
 import com.ledger.app.chat.ChatLinkedContact
 import com.ledger.app.chat.ChatUserProfile
 import com.ledger.app.chat.ChatRepository
+import com.ledger.app.chat.ChatConnectivityMonitor
 import com.ledger.app.cloudgroup.CloudAuthManager
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -87,6 +88,7 @@ fun ChatScreen(
     val context = LocalContext.current
     val repository = remember(context) { ChatRepository(context) }
     val cloudAuthManager = remember(context) { CloudAuthManager(context) }
+    val connectivityMonitor = remember(context) { ChatConnectivityMonitor(context) }
     val scope = rememberCoroutineScope()
     var conversations by remember { mutableStateOf<List<ChatConversation>>(emptyList()) }
     var selectedConversationIds by remember { mutableStateOf<Set<String>>(emptySet()) }
@@ -155,20 +157,31 @@ fun ChatScreen(
             finally { myAvatarUploading = false }
         }
     }
-    var chatOnline by remember { mutableStateOf(isLedgerOnline) }
-    var chatOnlineChecking by remember { mutableStateOf(false) }
+    var chatOnline by remember { mutableStateOf(false) }
+    var chatOnlineChecking by remember { mutableStateOf(true) }
     var chatOnlineRetry by remember { mutableStateOf(false) }
+    LaunchedEffect(connectivityMonitor) {
+        connectivityMonitor.observe().collect { available ->
+            chatOnline = available
+            chatOnlineChecking = false
+            chatOnlineRetry = false
+        }
+    }
     val tabs = listOf("All", "Groups", "Work", "Personal")
 
     fun refresh() {
         scope.launch {
+            runCatching { repository.cachedInbox() }.getOrNull()?.let { cached ->
+                if (cached.isNotEmpty()) conversations = cached
+            }
+            if (!chatOnline) return@launch
             try {
                 conversations = repository.inbox()
                 val directUserIds = conversations.filter { it.type == "direct" }.map { it.peerUserId }
                 runCatching { repository.userProfiles(directUserIds) }.onSuccess { profilesByUserId = it }
                 error = null
             } catch (e: Exception) {
-                error = e.message ?: "Unable to load chats."
+                if (chatOnline) error = e.message ?: "Unable to load chats."
             }
         }
     }
@@ -177,6 +190,10 @@ fun ChatScreen(
         scope.launch {
             contactsLoading = true
             contactsError = null
+            runCatching { repository.cachedContacts() }.getOrNull()?.let { cached ->
+                if (cached.isNotEmpty()) contacts = cached
+            }
+            if (!chatOnline) { contactsLoading = false; return@launch }
             try {
                 val latestInbox = repository.inbox()
                 conversations = latestInbox
@@ -209,7 +226,7 @@ fun ChatScreen(
                     }
                 contacts = merged.values.sortedBy { it.displayName.lowercase() }
             } catch (e: Exception) {
-                contactsError = e.message ?: "Contacts could not be loaded."
+                if (chatOnline) contactsError = e.message ?: "Contacts could not be loaded."
             } finally {
                 contactsLoading = false
             }
@@ -225,6 +242,7 @@ fun ChatScreen(
             error = null
             messages = repository.cachedMessages(item.id)
             peerHasReadLatest = false
+            if (!chatOnline) { busy = false; return@launch }
             messageText = ""
             try {
                 if (item.type == "direct" && item.peerUserId.isNotBlank()) {
@@ -243,7 +261,7 @@ fun ChatScreen(
                 // Do not publish a late conversation error after the user has
                 // already navigated back to the inbox.
                 if (selected?.id == item.id) {
-                    error = e.message ?: "Unable to load messages."
+                    if (chatOnline) error = e.message ?: "Unable to load messages."
                 }
             } finally {
                 busy = false
@@ -286,22 +304,11 @@ fun ChatScreen(
     }
 
     fun checkLedgerOnlineConnection() {
-        if (chatOnlineChecking) return
+        chatOnlineChecking = true
         scope.launch {
-            chatOnlineChecking = true
-            chatOnlineRetry = false
-            try {
-                val user = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    cloudAuthManager.restoreSession()
-                }
-                chatOnline = user != null
-                chatOnlineRetry = user == null
-            } catch (_: Exception) {
-                chatOnlineRetry = true
-                chatOnline = false
-            } finally {
-                chatOnlineChecking = false
-            }
+            kotlinx.coroutines.delay(250)
+            chatOnlineChecking = false
+            if (chatOnline) refresh() else chatOnlineRetry = true
         }
     }
 
@@ -341,6 +348,13 @@ fun ChatScreen(
         }
     }
 
+    LaunchedEffect(chatOnline) {
+        if (chatOnline) {
+            refresh()
+            if (contactsOpen) loadContacts()
+        }
+    }
+
     LaunchedEffect(searchOpen, searchEmail) {
         val email = searchEmail.trim()
         results = emptyList()
@@ -371,7 +385,7 @@ fun ChatScreen(
             } catch (_: kotlinx.coroutines.CancellationException) {
                 throw kotlinx.coroutines.CancellationException()
             } catch (e: Exception) {
-                error = e.message ?: "Realtime inbox connection unavailable. Use refresh to reload."
+                if (chatOnline) error = e.message ?: "Realtime inbox connection unavailable. Use refresh to reload."
             }
         }
     }
@@ -399,7 +413,7 @@ fun ChatScreen(
             } catch (_: kotlinx.coroutines.CancellationException) {
                 throw kotlinx.coroutines.CancellationException()
             } catch (e: Exception) {
-                if (selected?.id == chat.id) {
+                if (chatOnline && selected?.id == chat.id) {
                     error = e.message ?: "Realtime connection unavailable. Use refresh to reload."
                 }
             }

@@ -34,9 +34,10 @@ import androidx.room.RoomDatabase
         SalesEntryEntity::class,
         PurchaseEntryEntity::class,
         StockItemEntity::class,
-        StockMovementEntity::class
+        StockMovementEntity::class,
+        ChatLocalCacheEntity::class
     ],
-    version = 44,
+    version = 45,
     exportSchema = false
 )
 abstract class LedgerDatabase : RoomDatabase() {
@@ -85,4 +86,5 @@ abstract class LedgerDatabase : RoomDatabase() {
     abstract fun purchaseEntryDao(): PurchaseEntryDao
     abstract fun stockItemDao(): StockItemDao
     abstract fun stockMovementDao(): StockMovementDao
+    abstract fun chatLocalCacheDao(): ChatLocalCacheDao
 }

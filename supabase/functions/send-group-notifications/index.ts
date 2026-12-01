@@ -125,7 +125,7 @@ async function deliverToUser(
     data: Record<string, unknown> | null;
     attempts: number;
   },
-  tableName: "notification_outbox" | "supplier_notification_outbox",
+  tableName: "notification_outbox" | "supplier_notification_outbox" | "online_party_notification_outbox",
 ) {
   const { data: devices, error: tokenError } = await supabase
     .from("user_fcm_tokens")
@@ -139,7 +139,7 @@ async function deliverToUser(
     const retryUpdate = {
       status: event.attempts >= 8 ? "failed" : "pending",
       last_error: "No active FCM device tokens found",
-      ...(tableName === "supplier_notification_outbox" ? { locked_at: null } : {}),
+      ...((tableName === "supplier_notification_outbox" || tableName === "online_party_notification_outbox") ? { locked_at: null } : {}),
     };
     await supabase.from(tableName).update(retryUpdate).eq("id", event.id);
     return false;
@@ -175,7 +175,7 @@ async function deliverToUser(
     }
   }
 
-  const releaseLock = tableName === "supplier_notification_outbox"
+  const releaseLock = (tableName === "supplier_notification_outbox" || tableName === "online_party_notification_outbox")
     ? { locked_at: null }
     : {};
 
@@ -248,6 +248,24 @@ Deno.serve(async (req) => {
       else supplierFailed++;
     }
 
+    const { data: onlinePartyEvents, error: onlinePartyClaimError } =
+      await supabase.rpc("claim_online_party_notifications", {
+        p_batch_size: 50,
+      });
+    if (onlinePartyClaimError) throw onlinePartyClaimError;
+
+    let onlinePartySent = 0;
+    let onlinePartyFailed = 0;
+    for (const event of onlinePartyEvents ?? []) {
+      const ok = await deliverToUser(
+        accessToken,
+        event,
+        "online_party_notification_outbox",
+      );
+      if (ok) onlinePartySent++;
+      else onlinePartyFailed++;
+    }
+
     return Response.json({
       success: true,
       group: {
@@ -259,6 +277,11 @@ Deno.serve(async (req) => {
         processed: supplierEvents?.length ?? 0,
         sent: supplierSent,
         failed: supplierFailed,
+      },
+      onlineParty: {
+        processed: onlinePartyEvents?.length ?? 0,
+        sent: onlinePartySent,
+        failed: onlinePartyFailed,
       },
     });
   } catch (error) {

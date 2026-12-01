@@ -54,6 +54,13 @@ class LedgerFirebaseMessagingService : FirebaseMessagingService() {
             "supplier_order_revision_rejected" -> "Revised order rejected"
             "supplier_order_delivered" -> "Order marked delivered"
             "supplier_order_cancelled" -> "Purchase order cancelled"
+            "online_party_invitation_received" -> "Online Party invitation"
+            "online_party_invitation_accepted" -> "Online Party connected"
+            "online_party_invitation_rejected" -> "Online Party invitation declined"
+            "online_party_invitation_cancelled" -> "Online Party invitation cancelled"
+            "online_party_approval_required" -> "Online Party approval required"
+            "online_party_request_approved" -> "Online Party request approved"
+            "online_party_request_rejected" -> "Online Party request rejected"
             else -> "Added to a Group"
         }
 
@@ -72,6 +79,13 @@ class LedgerFirebaseMessagingService : FirebaseMessagingService() {
             "supplier_order_revision_rejected" -> "The buyer rejected your revised quantities."
             "supplier_order_delivered" -> "The supplier marked the purchase order as delivered."
             "supplier_order_cancelled" -> "The supplier cancelled the purchase order."
+            "online_party_invitation_received" -> "You have received an Online Party invitation."
+            "online_party_invitation_accepted" -> "Your Online Party invitation was accepted."
+            "online_party_invitation_rejected" -> "Your Online Party invitation was declined."
+            "online_party_invitation_cancelled" -> "An Online Party invitation was cancelled."
+            "online_party_approval_required" -> "A transaction, interest or settlement request needs your approval."
+            "online_party_request_approved" -> "Your Online Party request was approved."
+            "online_party_request_rejected" -> "Your Online Party request was rejected."
             else -> "You have a new group update."
         }
 
@@ -85,11 +99,13 @@ class LedgerFirebaseMessagingService : FirebaseMessagingService() {
         val workplaceId = data["workplace_id"]
         val connectionId = data["connection_id"]
         val orderId = data["order_id"]
+        val onlinePartyRequestId = data["online_party_request_id"]
 
         Log.d(
             TAG,
             "Notification received. type=$notificationType, groupId=$groupId, " +
-                "requestId=$requestId, staffId=$staffId, connectionId=$connectionId, orderId=$orderId"
+                "requestId=$requestId, staffId=$staffId, connectionId=$connectionId, " +
+                "orderId=$orderId, onlinePartyRequestId=$onlinePartyRequestId"
         )
 
         showNotification(
@@ -102,7 +118,8 @@ class LedgerFirebaseMessagingService : FirebaseMessagingService() {
             staffId = staffId,
             workplaceId = workplaceId,
             connectionId = connectionId,
-            orderId = orderId
+            orderId = orderId,
+            onlinePartyRequestId = onlinePartyRequestId
         )
     }
 
@@ -116,7 +133,8 @@ class LedgerFirebaseMessagingService : FirebaseMessagingService() {
         staffId: String?,
         workplaceId: String?,
         connectionId: String?,
-        orderId: String?
+        orderId: String?,
+        onlinePartyRequestId: String?
     ) {
         val manager =
             getSystemService(NOTIFICATION_SERVICE) as NotificationManager
@@ -127,7 +145,7 @@ class LedgerFirebaseMessagingService : FirebaseMessagingService() {
                 "Ledger Notifications",
                 NotificationManager.IMPORTANCE_HIGH
             ).apply {
-                description = "Group, expense, attendance, supplier and purchase order notifications"
+                description = "Group, expense, attendance, supplier, purchase order and Online Party notifications"
             }
             manager.createNotificationChannel(channel)
         }
@@ -148,6 +166,9 @@ class LedgerFirebaseMessagingService : FirebaseMessagingService() {
             }
             if (!connectionId.isNullOrBlank()) putExtra("connection_id", connectionId)
             if (!orderId.isNullOrBlank()) putExtra("order_id", orderId)
+            if (!onlinePartyRequestId.isNullOrBlank()) {
+                putExtra("online_party_request_id", onlinePartyRequestId)
+            }
         }
 
         val notificationKey = listOfNotNull(
@@ -157,7 +178,8 @@ class LedgerFirebaseMessagingService : FirebaseMessagingService() {
             groupId,
             workplaceId,
             connectionId,
-            orderId
+            orderId,
+            onlinePartyRequestId
         ).joinToString(":").ifBlank { System.currentTimeMillis().toString() }
 
         val notificationCode = notificationKey.hashCode()

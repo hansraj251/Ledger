@@ -121,6 +121,7 @@ fun HomeScreen(
     onGroupClick: (Long) -> Unit,
     onOnlineGroupClick: (String) -> Unit = {},
     onOnlineGroupLongClick: (String) -> Unit = {},
+    onOnlinePartyClick: () -> Unit = {},
     isPremium: Boolean,
     premiumPrice: String,
     onUpgradeClick: () -> Unit,
@@ -2307,6 +2308,60 @@ item {
                                     color = Color(0xFF1565C0)
                                 )
                             }
+                        }
+                    }
+                }
+            }
+
+            if (activeHomeFilter == "All" || activeHomeFilter == "Parties") {
+                item(key = "online-party-entry") {
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onOnlinePartyClick() },
+                        shape = RoundedCornerShape(18.dp),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.surface
+                        ),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 15.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Surface(
+                                modifier = Modifier.size(46.dp),
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.secondaryContainer
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Person,
+                                        contentDescription = "Online Party",
+                                        tint = MaterialTheme.colorScheme.onSecondaryContainer
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    "Online Party",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    "Shared party ledgers and approvals",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Icon(
+                                imageVector = Icons.Outlined.CloudDone,
+                                contentDescription = "Online",
+                                tint = MaterialTheme.colorScheme.primary
+                            )
                         }
                     }
                 }

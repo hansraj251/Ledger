@@ -1,28 +1,38 @@
-# GPS Auto-Approval Cutoff Patch
+# Online Party – Complete UI Redesign Patch
 
-## Behaviour
-- GPS Auto Approved has an owner-editable `Auto-approve until` time.
-- Default cutoff is 10:00 AM.
-- The cutoff is evaluated using the workplace's configured timezone, not the staff phone timezone.
-- At or before the cutoff, the existing GPS/geofence and accuracy checks can auto-mark Present.
-- After the cutoff, even a valid in-radius GPS attempt becomes an Owner Approval request.
-- Outside-radius, poor-accuracy, unavailable-GPS, permission-denied and mock-location cases continue to require Owner Approval.
-- The cutoff is enforced in the Supabase RPC, not only in the Android UI.
+This patch replaces only:
+
+`android/app/src/main/java/com/ledger/app/ui/OnlinePartyScreen.kt`
+
+It is based on the supplied Offline Party source (`PartyLedgerScreen.kt`, `LedgerTheme.kt`, and `InterestCalculator.kt`) and the current Online Party screen from the prior visual-redesign fix package.
+
+## Design changes
+
+- Uses the existing Ledger Material theme: background/surface, primary blue, error red, tertiary green, typography and dark-mode-aware colors.
+- Main balance is calculated from confirmed Online Party principal transactions less approved settlements. It no longer incorrectly uses the accrued-interest position as the principal balance.
+- Balance direction follows Offline Party semantics: receivable is red, payable is green, settled is primary blue.
+- Transaction composer is inline and follows the Offline Party hierarchy: You Gave/You Got, amount, rate, date, note and primary submit action. The action explicitly requests approval.
+- Transaction history uses the Offline Party card radius, icon circle, red/green direction accents, red/green border rules, and yellow border for fully settled records.
+- Interest Account is a separate page opened from the `Int.` action in the balance card. It is not embedded in the ledger history.
+- Interest Account displays receivable and payable accrual/receipt/payment separately. It does not net receivable and payable interest.
+- Interest Account has summary cards, a dedicated add-interest form, maximum-allowed display, and interest history with request-edit/request-delete actions.
+- Approval-required requests and recent request updates remain present.
+
+## Preserved behavior
+
+- Existing Online Party repository and Supabase RPC names are unchanged.
+- Invitation, accept/reject/cancel, transaction add/edit/delete, settlement add/edit/delete, interest add/edit/delete, and approval/rejection workflows remain connected to the existing repository calls.
+- Offline Party, Online Group, MainActivity, theme, database, migrations, and notification service are not modified by this patch.
+- No EMI or Reports UI is added.
 
 ## Apply
-1. Copy the two Android files to the matching paths in the Android project.
-2. Copy `20261129090000_gps_auto_approval_cutoff.sql` into the project's `supabase/migrations/` folder.
-3. Apply/push the Supabase migration before installing the updated Android app. Use the same Supabase migration workflow already used for this project.
-4. Build and test the Android app:
+
+From the Ledger project root:
 
 ```bash
-cd ~/Desktop/Ledger/android
-./gradlew assembleDebug
-./gradlew installDebug
+unzip -o ~/Desktop/OnlineParty_Complete_UI_Redesign.zip -d .
+cd android
+./gradlew :app:assembleDebug
 ```
 
-## Notes
-- The migration adds `gps_auto_approval_until` with a 10:00:00 default. Existing workplaces, if any, receive the same default; the user confirmed there are currently no existing users.
-- Owner changes are persisted through the authenticated `set_owner_gps_auto_approval_until` RPC.
-- No Room schema, staff attendance request schema, or local attendance data is changed.
-- The SQL function is based on the latest supplied `20261127233000_fix_gps_attendance_ambiguous_column.sql` implementation and preserves its existing GPS validation and approval workflow.
+The patch has been checked for Kotlin delimiter/syntax structure in this preparation environment, but a full Android Gradle build has not been run here. Run the Gradle command above and share the complete output if any compiler error occurs.

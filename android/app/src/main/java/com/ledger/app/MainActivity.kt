@@ -95,6 +95,7 @@ import com.ledger.app.ui.SupplyScreen
 import com.ledger.app.cloudgroup.CloudAuthManager
 import com.ledger.app.ui.GroupSharingScreen
 import com.ledger.app.ui.OnlineGroupDetailScreen
+import com.ledger.app.ui.OnlinePartyScreen
 import com.ledger.app.ui.GroupExpenseReportScreen
 import com.ledger.app.ui.GroupMemberReportSelectionScreen
 import com.ledger.app.ui.GroupReportModeSelectionScreen
@@ -126,6 +127,8 @@ class MainActivity : ComponentActivity() {
     private val notificationTypeState = mutableStateOf<String?>(null)
     private val notificationStaffIdState = mutableStateOf<String?>(null)
     private val notificationWorkplaceIdState = mutableStateOf<String?>(null)
+    private val notificationOnlinePartyConnectionIdState = mutableStateOf<String?>(null)
+    private val notificationOnlinePartyRequestIdState = mutableStateOf<String?>(null)
 override fun onNewIntent(intent: Intent) {
 
         super.onNewIntent(intent)
@@ -140,6 +143,9 @@ override fun onNewIntent(intent: Intent) {
         notificationTypeState.value = intent.getStringExtra("notification_type")
         notificationStaffIdState.value = intent.getStringExtra("staff_id")
         notificationWorkplaceIdState.value = intent.getStringExtra("workplace_id")
+        notificationOnlinePartyConnectionIdState.value = intent.getStringExtra("connection_id")
+        notificationOnlinePartyRequestIdState.value =
+            intent.getStringExtra("online_party_request_id")
     }
 
     private lateinit var googleDriveAuthorization: GoogleDriveAuthorization
@@ -190,6 +196,9 @@ override fun onNewIntent(intent: Intent) {
         notificationTypeState.value = intent?.getStringExtra("notification_type")
         notificationStaffIdState.value = intent?.getStringExtra("staff_id")
         notificationWorkplaceIdState.value = intent?.getStringExtra("workplace_id")
+        notificationOnlinePartyConnectionIdState.value = intent?.getStringExtra("connection_id")
+        notificationOnlinePartyRequestIdState.value =
+            intent?.getStringExtra("online_party_request_id")
         if (
             android.os.Build.VERSION.SDK_INT >= 33 &&
             checkSelfPermission(
@@ -549,6 +558,8 @@ override fun onNewIntent(intent: Intent) {
 
 
                 var showGroupSharingScreen by remember { mutableStateOf(false) }
+                var showOnlinePartyScreen by remember { mutableStateOf(false) }
+                var selectedOnlinePartyConnectionId by remember { mutableStateOf<String?>(null) }
                 var selectedOnlineGroupId by remember { mutableStateOf<String?>(null) }
                 var selectedOnlineApprovalRequestId by remember {
                     mutableStateOf<String?>(null)
@@ -833,6 +844,37 @@ LaunchedEffect(showOnePartyReport, selectedReportParty?.id) {
                     }
                 }
 
+
+                LaunchedEffect(
+                    notificationTypeState.value,
+                    notificationOnlinePartyConnectionIdState.value,
+                    notificationOnlinePartyRequestIdState.value
+                ) {
+                    if (notificationTypeState.value?.startsWith("online_party_") == true) {
+                        selectedOnlinePartyConnectionId =
+                            notificationOnlinePartyConnectionIdState.value
+                        showOnlinePartyScreen = true
+                        showGroupSharingScreen = false
+                        showAttendanceScreen = false
+                        showStaffAttendanceScreen = false
+                        showActivityScreen = false
+                        showHelpScreen = false
+                        showSupplyScreen = false
+                        showPlayScreen = false
+                        showSalesScreen = false
+                        showWriteScreen = false
+                        showCalculateScreen = false
+                        setDailyExpenseScreenVisible(false)
+                        showProfileScreen = false
+                        showChatScreen = false
+                        selectedOnlineGroupId = null
+                        selectedOnlineApprovalRequestId = null
+
+                        notificationTypeState.value = null
+                        notificationOnlinePartyConnectionIdState.value = null
+                        notificationOnlinePartyRequestIdState.value = null
+                    }
+                }
 
                 if (initialDriveSetupRequired) {
                     InitialGoogleDriveSetupScreen(
@@ -1280,6 +1322,14 @@ LaunchedEffect(showOnePartyReport, selectedReportParty?.id) {
             launchPremiumPurchase()
         }
     )
+                } else if (showOnlinePartyScreen) {
+                    OnlinePartyScreen(
+                        onBack = {
+                            showOnlinePartyScreen = false
+                            selectedOnlinePartyConnectionId = null
+                        },
+                        initialConnectionId = selectedOnlinePartyConnectionId
+                    )
                 } else if (selectedOnlineGroupId != null) {
                     OnlineGroupDetailScreen(
                         groupId = selectedOnlineGroupId!!,
@@ -1449,6 +1499,9 @@ LaunchedEffect(showOnePartyReport, selectedReportParty?.id) {
                         onOnlineGroupLongClick = { groupId ->
                             openOnlineGroupEditorOnOpen = true
                             selectedOnlineGroupId = groupId
+                        },
+                        onOnlinePartyClick = {
+                            showOnlinePartyScreen = true
                         },
                         onGroupLongClick = { groupId ->
                             selectedSharingGroupId = groupId

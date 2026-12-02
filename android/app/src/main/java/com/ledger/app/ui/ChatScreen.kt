@@ -66,6 +66,7 @@ import com.ledger.app.cloudgroup.CloudAuthManager
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
 import coil.compose.AsyncImage
 
 private val ChatCardShape = RoundedCornerShape(20.dp)
@@ -405,30 +406,108 @@ fun ChatScreen(
     if (selected != null) {
         val chat = selected!!
         // reverseLayout keeps the newest message at the bottom immediately.
-        val messageListState = rememberLazyListState()
-        LaunchedEffect(chat.id, chat.type, chat.requestStatus) {
+        // Keep scroll position independent for each conversation.
+        val messageListState = key(chat.id) {
+            rememberLazyListState()
+        }
+
+        // After the initial conversation load completes, show the latest message.
+        LaunchedEffect(chat.id, busy) {
+            if (!busy && messages.isNotEmpty()) {
+                messageListState.scrollToItem(0)
+            }
+        }
+
+        LaunchedEffect(chat.id, chat.type, chat.requestStatus, chatOnline) {
+            if (chat.type == "group" && chat.requestStatus != "accepted") {
+                return@LaunchedEffect
+            }
+
+            if (!chatOnline) return@LaunchedEffect
+
+            // Prevent simultaneous refreshes from Realtime and polling.
+            val refreshMutex = Mutex()
+
+            suspend fun refreshConversation(
+                refreshInbox: Boolean = false,
+                refreshReadStatus: Boolean = false
+            ) {
+                if (!chatOnline || selected?.id != chat.id) return
+                if (!refreshMutex.tryLock()) return
+
+                try {
+                    val latestMessages = repository.messages(chat.id)
+
+                    // Ignore results if the user has switched conversations.
+                    if (selected?.id != chat.id) return
+
+                    if (messages != latestMessages) {
+                        messages = latestMessages
+                    }
+
+                    if (
+                        refreshReadStatus &&
+                        chat.type == "direct" &&
+                        chat.requestStatus == "accepted"
+                    ) {
+                        peerHasReadLatest = runCatching {
+                            repository.peerHasReadLatest(chat.id)
+                        }.getOrDefault(false)
+                    }
+
+                    if (refreshInbox && selected?.id == chat.id) {
+                        conversations = repository.inbox()
+                    }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    // Keep cached messages visible. Polling will retry.
+                } finally {
+                    refreshMutex.unlock()
+                }
+            }
+
+            // Keep the existing peer-read status check.
             if (chat.type == "direct" && chat.requestStatus == "accepted") {
                 launch {
                     while (isActive) {
-                        try { peerHasReadLatest = runCatching { repository.peerHasReadLatest(chat.id) }.getOrDefault(false) } catch (_: Exception) { }
+                        try {
+                            peerHasReadLatest = runCatching {
+                                repository.peerHasReadLatest(chat.id)
+                            }.getOrDefault(false)
+                        } catch (_: Exception) {
+                        }
+
                         delay(5_000)
                     }
                 }
             }
-            try {
-                if (chat.type == "group" && chat.requestStatus != "accepted") return@LaunchedEffect
-                repository.observeConversationMessages(chat.id).collect {
-                    messages = repository.messages(chat.id)
-                    if (chat.type == "direct" && chat.requestStatus == "accepted") {
-                        peerHasReadLatest = runCatching { repository.peerHasReadLatest(chat.id) }.getOrDefault(false)
-                    }
-                    conversations = repository.inbox()
+
+            // Fallback polling: fetch messages every 3 seconds.
+            launch {
+                while (isActive) {
+                    delay(3_000)
+                    refreshConversation()
                 }
-            } catch (_: kotlinx.coroutines.CancellationException) {
-                throw kotlinx.coroutines.CancellationException()
-            } catch (e: Exception) {
-                if (chatOnline && selected?.id == chat.id) {
-                    error = e.message ?: "Realtime connection unavailable. Use refresh to reload."
+            }
+
+            // Realtime listener with automatic reconnection.
+            while (isActive) {
+                try {
+                    repository.observeConversationMessages(chat.id).collect {
+                        refreshConversation(
+                            refreshInbox = true,
+                            refreshReadStatus = true
+                        )
+                    }
+
+                    // Retry if the Flow completes unexpectedly.
+                    delay(1_000)
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    // Polling remains active while Realtime reconnects.
+                    delay(3_000)
                 }
             }
         }
@@ -507,6 +586,12 @@ fun ChatScreen(
                                                 repository.send(chat.id, body)
                                                 messageText = ""
                                                 messages = repository.cachedMessages(chat.id)
+
+                                                // In reverseLayout, index 0 is the newest message.
+                                                if (messages.isNotEmpty()) {
+                                                    messageListState.animateScrollToItem(0)
+                                                }
+
                                                 conversations = repository.cachedInbox()
                                                 if (chat.type == "direct") {
                                                     peerHasReadLatest = runCatching {

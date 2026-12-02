@@ -153,6 +153,15 @@ interface ChatNormalizedDao {
     @Query("UPDATE chat_sync_queue SET status = :status, retryCount = :retryCount, lastError = :lastError WHERE id = :id")
     suspend fun updateQueueStatus(id: String, status: String, retryCount: Int, lastError: String?)
 
+    @Query("UPDATE chat_sync_queue SET payload = :payload WHERE id = :id")
+    suspend fun updateQueuePayload(id: String, payload: String)
+
+    @Query("DELETE FROM chat_messages WHERE ownerUserId = :ownerUserId AND conversationId = :conversationId AND id IN (:messageIds)")
+    suspend fun deleteMessagesByIds(ownerUserId: String, conversationId: String, messageIds: List<String>)
+
+    @Query("DELETE FROM chat_attachments WHERE ownerUserId = :ownerUserId AND conversationId = :conversationId AND messageId IN (:messageIds)")
+    suspend fun deleteAttachmentsByIds(ownerUserId: String, conversationId: String, messageIds: List<String>)
+
     @Query("SELECT * FROM chat_local_cache")
     suspend fun legacyCacheRows(): List<ChatLocalCacheEntity>
 

@@ -7,6 +7,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.core.content.FileProvider
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -38,6 +39,8 @@ import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Forward
+import androidx.compose.material.icons.outlined.Reply
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.activity.compose.BackHandler
@@ -73,6 +76,16 @@ import kotlinx.coroutines.sync.Mutex
 import coil.compose.AsyncImage
 
 private val ChatCardShape = RoundedCornerShape(20.dp)
+
+private data class ChatForwardTarget(
+    val key: String,
+    val title: String,
+    val subtitle: String,
+    val avatarUrl: String,
+    val isGroup: Boolean,
+    val conversationId: String = "",
+    val userId: String = ""
+)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -139,6 +152,16 @@ fun ChatScreen(
     var messageText by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    var selectedMessageIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var replyTarget by remember { mutableStateOf<ChatMessage?>(null) }
+    var editMessageTarget by remember { mutableStateOf<ChatMessage?>(null) }
+    var editMessageText by remember { mutableStateOf("") }
+    var messageDeleteDialogOpen by remember { mutableStateOf(false) }
+    var messageDeleteBusy by remember { mutableStateOf(false) }
+    var forwardDialogOpen by remember { mutableStateOf(false) }
+    var forwardBusy by remember { mutableStateOf(false) }
+    var forwardTargets by remember { mutableStateOf<List<ChatForwardTarget>>(emptyList()) }
+    var selectedForwardTargetKeys by remember { mutableStateOf<Set<String>>(emptySet()) }
     var groupManageOpen by remember { mutableStateOf(false) }
     var groupAddMembersOpen by remember { mutableStateOf(false) }
     var groupDetails by remember { mutableStateOf<ChatGroupDetails?>(null) }
@@ -298,6 +321,8 @@ fun ChatScreen(
         contactsOpen = false
         scope.launch {
             selected = item
+            selectedMessageIds = emptySet()
+            replyTarget = null
             busy = true
             error = null
             messages = repository.cachedMessages(item.id)
@@ -345,6 +370,8 @@ fun ChatScreen(
         // Otherwise an error hidden inside the conversation can flash in the inbox
         // during Android's predictive/edge-back transition.
         error = null
+        selectedMessageIds = emptySet()
+        replyTarget = null
         selected = null
         peerHasReadLatest = false
         val returnToContacts = openedFromContacts
@@ -363,7 +390,8 @@ fun ChatScreen(
     }
 
     BackHandler(enabled = selected != null) {
-        closeConversation()
+        if (selectedMessageIds.isNotEmpty()) selectedMessageIds = emptySet()
+        else closeConversation()
     }
 
     BackHandler(enabled = profileOpen) {
@@ -637,50 +665,114 @@ fun ChatScreen(
         Scaffold(
             containerColor = MaterialTheme.colorScheme.background,
             topBar = {
-                ChatConversationHeader(
-                    title = chat.title,
-                    isGroup = chat.type == "group",
-                    canOpenIdentity = chat.type == "direct" || chat.requestStatus == "accepted",
-                    isPendingInvitation = chat.type == "group" && chat.requestStatus == "pending",
-                    avatarUrl = if (chat.type == "direct") profilesByUserId[chat.peerUserId]?.avatarUrl.orEmpty() else "",
-                    subtitle = headerSubtitle,
-                    isOnline = headerIsOnline,
-                    onBack = { closeConversation() },
-                    onIdentityClick = {
-                        if (chat.type == "direct") {
-                            profileName = chat.title
-                            peerProfile = null
-                            profileOpen = true
-                            peerProfileLoading = true
-                            scope.launch {
-                                try {
-                                    repository.cachedProfile(chat.peerUserId)
-                                        ?.let { peerProfile = it }
-
-                                    if (chatOnline) {
-                                        repository.userProfiles(listOf(chat.peerUserId))[chat.peerUserId]
-                                            ?.let { peerProfile = it }
-                                    }
-                                } catch (e: Exception) {
-                                    error = e.message ?: "Contact profile could not be loaded."
-                                } finally {
-                                    peerProfileLoading = false
-                                }
+                if (selectedMessageIds.isNotEmpty()) {
+                    val selectedMessages = messages.filter { it.id in selectedMessageIds }
+                    ChatMessageSelectionHeader(
+                        count = selectedMessageIds.size,
+                        canForward = selectedMessages.isNotEmpty() && selectedMessages.none { it.isDeleted },
+                        canEdit = selectedMessages.size == 1 && selectedMessages.single().senderId == repository.currentUserId() && !selectedMessages.single().isDeleted,
+                        onCancel = { selectedMessageIds = emptySet() },
+                        onEdit = {
+                            selectedMessages.singleOrNull()?.let {
+                                editMessageTarget = it
+                                editMessageText = it.body
                             }
-                        } else if (chat.requestStatus == "accepted") {
+                        },
+                        onDelete = { messageDeleteDialogOpen = true },
+                        onForward = {
                             scope.launch {
-                                error = null
+                                forwardBusy = true
                                 try {
-                                    groupDetails = repository.groupDetails(chat.id)
-                                    groupEditName = chat.title
-                                    groupManageOpen = true
+                                    val linked = if (chatOnline) {
+                                        runCatching { repository.linkedContacts() }.getOrElse { repository.cachedContacts() }
+                                    } else repository.cachedContacts()
+                                    val inbox = if (chatOnline) {
+                                        runCatching { repository.inbox() }.getOrElse { repository.cachedInbox() }
+                                    } else repository.cachedInbox()
+                                    val mergedContacts = linked.associateBy { it.userId }.toMutableMap()
+                                    inbox.filter { it.type == "direct" && it.requestStatus == "accepted" && it.peerUserId.isNotBlank() }
+                                        .forEach { direct ->
+                                            if (direct.peerUserId !in mergedContacts) {
+                                                mergedContacts[direct.peerUserId] = ChatLinkedContact(
+                                                    userId = direct.peerUserId,
+                                                    email = "",
+                                                    displayName = direct.title.ifBlank { "Ledger contact" },
+                                                    sources = "Chat",
+                                                    avatarUrl = profilesByUserId[direct.peerUserId]?.avatarUrl.orEmpty()
+                                                )
+                                            }
+                                        }
+                                    val groups = inbox.filter { it.type == "group" && it.requestStatus == "accepted" }
+                                    forwardTargets = mergedContacts.values.map {
+                                        ChatForwardTarget(
+                                            key = "contact:${it.userId}",
+                                            title = it.displayName.ifBlank { it.email },
+                                            subtitle = it.email.ifBlank { it.sources },
+                                            avatarUrl = it.avatarUrl,
+                                            isGroup = false,
+                                            userId = it.userId
+                                        )
+                                    } + groups.map {
+                                        ChatForwardTarget(
+                                            key = "group:${it.id}",
+                                            title = it.title,
+                                            subtitle = "Group",
+                                            avatarUrl = "",
+                                            isGroup = true,
+                                            conversationId = it.id
+                                        )
+                                    }
+                                    selectedForwardTargetKeys = emptySet()
+                                    forwardDialogOpen = true
                                 } catch (e: Exception) {
-                                    error = e.message ?: "Unable to load group details."
+                                    error = e.message ?: "Forward recipients could not be loaded."
+                                } finally {
+                                    forwardBusy = false
                                 }
                             }
                         }
-                    }
-                )
+                    )
+                } else {
+                    ChatConversationHeader(
+                        title = chat.title,
+                        isGroup = chat.type == "group",
+                        canOpenIdentity = chat.type == "direct" || chat.requestStatus == "accepted",
+                        isPendingInvitation = chat.type == "group" && chat.requestStatus == "pending",
+                        avatarUrl = if (chat.type == "direct") profilesByUserId[chat.peerUserId]?.avatarUrl.orEmpty() else "",
+                        subtitle = headerSubtitle,
+                        isOnline = headerIsOnline,
+                        onBack = { closeConversation() },
+                        onIdentityClick = {
+                            if (chat.type == "direct") {
+                                profileName = chat.title
+                                peerProfile = null
+                                profileOpen = true
+                                peerProfileLoading = true
+                                scope.launch {
+                                    try {
+                                        repository.cachedProfile(chat.peerUserId)?.let { peerProfile = it }
+                                        if (chatOnline) repository.userProfiles(listOf(chat.peerUserId))[chat.peerUserId]?.let { peerProfile = it }
+                                    } catch (e: Exception) {
+                                        error = e.message ?: "Contact profile could not be loaded."
+                                    } finally {
+                                        peerProfileLoading = false
+                                    }
+                                }
+                            } else if (chat.requestStatus == "accepted") {
+                                scope.launch {
+                                    error = null
+                                    try {
+                                        groupDetails = repository.groupDetails(chat.id)
+                                        groupEditName = chat.title
+                                        groupManageOpen = true
+                                    } catch (e: Exception) {
+                                        error = e.message ?: "Unable to load group details."
+                                    }
+                                }
+                            }
+                        }
+                    )
+                }
             },
             bottomBar = {
                 Column {
@@ -690,7 +782,20 @@ fun ChatScreen(
                             color = Color.White,
                             tonalElevation = 3.dp
                         ) {
-                            Row(
+                            Column {
+                                replyTarget?.let { target ->
+                                    Row(
+                                        Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(Modifier.weight(1f).background(Color(0xFFF2F4F7), RoundedCornerShape(10.dp)).padding(horizontal = 10.dp, vertical = 7.dp)) {
+                                            Text("Replying to message", style = MaterialTheme.typography.labelSmall, color = Color(0xFF175CD3), fontWeight = FontWeight.SemiBold)
+                                            Text(target.body.ifBlank { target.attachmentName ?: "Attachment" }, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = Color(0xFF475467))
+                                        }
+                                        IconButton(onClick = { replyTarget = null }) { Icon(Icons.Outlined.Close, contentDescription = "Cancel reply") }
+                                    }
+                                }
+                                Row(
                                 Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 7.dp, bottom = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(9.dp)
@@ -730,8 +835,10 @@ fun ChatScreen(
                                         scope.launch {
                                             busy = true
                                             try {
-                                                repository.send(chat.id, body)
+                                                val replyingTo = replyTarget
+                                                repository.send(chat.id, body, replyingTo?.id, replyingTo?.body)
                                                 messageText = ""
+                                                replyTarget = null
                                                 runCatching { repository.setTyping(chat.id, false) }
                                                 messages = repository.cachedMessages(chat.id)
 
@@ -759,6 +866,7 @@ fun ChatScreen(
                                         disabledContentColor = Color(0xFF98A2B3)
                                     )
                                 ) { Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send message", modifier = Modifier.size(21.dp)) }
+                                }
                             }
                         }
                     }
@@ -813,40 +921,66 @@ fun ChatScreen(
                     ) {
                         items(messages.asReversed(), key = { it.id }) { msg ->
                             val mine = msg.senderId == repository.currentUserId()
-                            val receipt = if (mine) messageReceipts[msg.id] else null
+                            val receipt = if (mine && !msg.isDeleted) messageReceipts[msg.id] else null
                             val receiptBorder = when {
                                 receipt?.readByAll == true -> Color(0xFF2EAD68).copy(alpha = 0.68f)
                                 receipt?.deliveredToAll == true -> Color(0xFFF2A33A).copy(alpha = 0.72f)
                                 else -> null
                             }
-                            val receiptLabel = when {
-                                receipt?.readByAll == true -> "Read"
-                                receipt?.deliveredToAll == true -> "Delivered"
-                                receipt != null && receipt.readCount > 0 -> "Read ${receipt.readCount}/${receipt.recipientCount}"
-                                receipt != null && receipt.deliveredCount > 0 -> "Delivered ${receipt.deliveredCount}/${receipt.recipientCount}"
-                                else -> null
-                            }
                             val attachmentPath = msg.attachmentPath.orEmpty()
                             val localAttachmentFile = msg.localAttachmentPath?.let { java.io.File(it) }
                                 ?.takeIf { it.isFile }
-                            val hasAttachment = attachmentPath.isNotBlank() || localAttachmentFile != null
+                            val hasAttachment = !msg.isDeleted && (attachmentPath.isNotBlank() || localAttachmentFile != null)
                             Column(Modifier.fillMaxWidth(), horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
                                 Surface(
-                                    color = if (mine) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
+                                    modifier = Modifier.combinedClickable(
+                                        onClick = {
+                                            if (selectedMessageIds.isNotEmpty()) {
+                                                selectedMessageIds = if (msg.id in selectedMessageIds) selectedMessageIds - msg.id else selectedMessageIds + msg.id
+                                            }
+                                        },
+                                        onLongClick = {
+                                            selectedMessageIds = if (msg.id in selectedMessageIds) selectedMessageIds - msg.id else selectedMessageIds + msg.id
+                                        }
+                                    ),
+                                    color = if (msg.id in selectedMessageIds) Color(0xFFEAF2FF) else if (mine) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
                                     shape = if (mine) RoundedCornerShape(20.dp, 20.dp, 5.dp, 20.dp) else RoundedCornerShape(20.dp, 20.dp, 20.dp, 5.dp),
                                     shadowElevation = if (mine) 0.dp else 1.dp,
-                                    border = if (mine) {
-                                        receiptBorder?.let { androidx.compose.foundation.BorderStroke(1.dp, it) }
-                                    } else androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f))
+                                    border = when {
+                                        msg.id in selectedMessageIds -> androidx.compose.foundation.BorderStroke(2.dp, Color(0xFF175CD3))
+                                        mine && receiptBorder != null -> androidx.compose.foundation.BorderStroke(1.dp, receiptBorder)
+                                        mine -> null
+                                        else -> androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f))
+                                    }
                                 ) {
                                     Column(Modifier.widthIn(max = 300.dp).padding(horizontal = 14.dp, vertical = 10.dp)) {
+                                        if (msg.replyToMessageId != null) {
+                                            Surface(
+                                                modifier = Modifier.fillMaxWidth().clickable {
+                                                    val originalIndex = messages.indexOfFirst { it.id == msg.replyToMessageId }
+                                                    if (originalIndex >= 0) {
+                                                        val reverseIndex = messages.size - 1 - originalIndex
+                                                        scope.launch { messageListState.animateScrollToItem(reverseIndex) }
+                                                    }
+                                                },
+                                                color = if (mine) Color(0x1A175CD3) else Color(0xFFF2F4F7),
+                                                shape = RoundedCornerShape(9.dp)
+                                            ) {
+                                                Column(Modifier.padding(horizontal = 9.dp, vertical = 6.dp)) {
+                                                    Text("Reply", color = Color(0xFF175CD3), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
+                                                    Text(msg.replyToBody ?: "Original message is unavailable", maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = Color(0xFF475467))
+                                                }
+                                            }
+                                            Spacer(Modifier.height(6.dp))
+                                        }
                                         if (msg.body.isNotBlank()) {
-                                            Text(msg.body, color = if (mine) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyLarge)
+                                            Text(if (msg.isDeleted) "This message was deleted" else msg.body, color = if (mine) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyLarge, fontStyle = if (msg.isDeleted) androidx.compose.ui.text.font.FontStyle.Italic else androidx.compose.ui.text.font.FontStyle.Normal)
+                                            if (msg.isEdited && !msg.isDeleted) Text("Edited", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                         }
                                         if (hasAttachment) {
                                             Spacer(Modifier.height(8.dp))
                                             Surface(
-                                                modifier = Modifier.fillMaxWidth().clickable {
+                                                modifier = Modifier.fillMaxWidth().then(if (selectedMessageIds.isEmpty() && !msg.isDeleted) Modifier.clickable {
                                                     scope.launch {
                                                         try {
                                                             val intent = if (localAttachmentFile != null) {
@@ -872,7 +1006,7 @@ fun ChatScreen(
                                                             error = e.message ?: "PDF could not be opened."
                                                         }
                                                     }
-                                                },
+                                                } else Modifier),
                                                 color = if (mine) Color(0x1A175CD3) else Color(0xFFF2F4F7),
                                                 shape = RoundedCornerShape(12.dp)
                                             ) {
@@ -903,19 +1037,175 @@ fun ChatScreen(
                                         Text(chatClock(msg.createdAt), style = MaterialTheme.typography.labelSmall, color = if (mine) MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f) else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.align(Alignment.End))
                                     }
                                 }
-                                if (mine && receiptLabel != null) {
-                                    Text(
-                                        receiptLabel,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = when {
-                                            receipt?.readByAll == true -> Color(0xFF24945A)
-                                            receipt?.deliveredToAll == true -> Color(0xFFD58A24)
-                                            else -> MaterialTheme.colorScheme.onSurfaceVariant
-                                        },
-                                        modifier = Modifier.padding(top = 3.dp, end = 5.dp)
-                                    )
+                                if (selectedMessageIds.isEmpty() && !msg.isDeleted) {
+                                    TextButton(
+                                        onClick = { replyTarget = msg },
+                                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                                        modifier = Modifier.height(26.dp)
+                                    ) {
+                                        Icon(Icons.Outlined.Reply, contentDescription = null, modifier = Modifier.size(14.dp))
+                                        Spacer(Modifier.width(3.dp))
+                                        Text("Reply", style = MaterialTheme.typography.labelSmall)
+                                    }
                                 }
                             }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (editMessageTarget != null) {
+            AlertDialog(
+                onDismissRequest = { if (!busy) editMessageTarget = null },
+                title = { Text("Edit message") },
+                text = {
+                    OutlinedTextField(
+                        value = editMessageText,
+                        onValueChange = { editMessageText = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        minLines = 2,
+                        maxLines = 5,
+                        placeholder = { Text("Message") }
+                    )
+                },
+                confirmButton = {
+                    TextButton(
+                        enabled = editMessageText.isNotBlank() && !busy,
+                        onClick = {
+                            val target = editMessageTarget ?: return@TextButton
+                            scope.launch {
+                                busy = true
+                                try {
+                                    repository.editMessage(chat.id, target.id, editMessageText)
+                                    messages = repository.messages(chat.id)
+                                    selectedMessageIds = emptySet()
+                                    editMessageTarget = null
+                                } catch (e: Exception) {
+                                    error = e.message ?: "Message could not be edited."
+                                } finally { busy = false }
+                            }
+                        }
+                    ) { Text(if (busy) "Saving…" else "Save") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { editMessageTarget = null }, enabled = !busy) { Text("Cancel") }
+                }
+            )
+        }
+
+        if (messageDeleteDialogOpen) {
+            val chosen = messages.filter { it.id in selectedMessageIds }
+            val canDeleteEveryone = chosen.isNotEmpty() &&
+                chosen.all { it.senderId == repository.currentUserId() && !it.isDeleted }
+            AlertDialog(
+                onDismissRequest = { if (!messageDeleteBusy) messageDeleteDialogOpen = false },
+                title = { Text("Delete ${chosen.size} message${if (chosen.size == 1) "" else "s"}?") },
+                text = { Text("Choose whether to remove the selected messages only from your chat or for every participant.") },
+                confirmButton = {
+                    Column(horizontalAlignment = Alignment.End) {
+                        TextButton(
+                            enabled = !messageDeleteBusy && chosen.isNotEmpty(),
+                            onClick = {
+                                scope.launch {
+                                    messageDeleteBusy = true
+                                    try {
+                                        repository.deleteMessagesForMe(chat.id, chosen.map { it.id })
+                                        messages = repository.cachedMessages(chat.id)
+                                        selectedMessageIds = emptySet()
+                                        messageDeleteDialogOpen = false
+                                    } catch (e: Exception) {
+                                        error = e.message ?: "Messages could not be deleted for you."
+                                    } finally { messageDeleteBusy = false }
+                                }
+                            }
+                        ) { Text("Delete for me") }
+                        TextButton(
+                            enabled = !messageDeleteBusy && canDeleteEveryone,
+                            onClick = {
+                                scope.launch {
+                                    messageDeleteBusy = true
+                                    try {
+                                        repository.deleteMessagesForEveryone(chat.id, chosen.map { it.id })
+                                        messages = repository.messages(chat.id)
+                                        selectedMessageIds = emptySet()
+                                        messageDeleteDialogOpen = false
+                                    } catch (e: Exception) {
+                                        error = e.message ?: "Messages could not be deleted for everyone."
+                                    } finally { messageDeleteBusy = false }
+                                }
+                            }
+                        ) { Text("Delete for everyone", color = if (canDeleteEveryone) Color(0xFFB42318) else MaterialTheme.colorScheme.onSurfaceVariant) }
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { messageDeleteDialogOpen = false }, enabled = !messageDeleteBusy) { Text("Cancel") }
+                }
+            )
+        }
+
+        if (forwardDialogOpen) {
+            Dialog(onDismissRequest = { if (!forwardBusy) forwardDialogOpen = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+                    shape = RoundedCornerShape(24.dp),
+                    color = Color.White,
+                    shadowElevation = 18.dp
+                ) {
+                    Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("Forward to", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = Color(0xFF182230))
+                        Text("${selectedMessageIds.size} selected message(s)", style = MaterialTheme.typography.bodySmall, color = Color(0xFF667085))
+                        if (forwardTargets.isEmpty()) {
+                            Text("No saved Ledger contacts or accepted groups are available.", style = MaterialTheme.typography.bodyMedium, color = Color(0xFF667085))
+                        } else {
+                            LazyColumn(Modifier.heightIn(max = 420.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                items(forwardTargets, key = { it.key }) { target ->
+                                    val checked = target.key in selectedForwardTargetKeys
+                                    Row(
+                                        Modifier.fillMaxWidth().clip(RoundedCornerShape(13.dp))
+                                            .background(if (checked) Color(0xFFEAF2FF) else Color(0xFFF8FAFC))
+                                            .clickable {
+                                                selectedForwardTargetKeys = if (checked) selectedForwardTargetKeys - target.key else selectedForwardTargetKeys + target.key
+                                            }.padding(horizontal = 10.dp, vertical = 9.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        ChatAvatar(target.title, isGroup = target.isGroup, size = 40, avatarUrl = target.avatarUrl)
+                                        Column(Modifier.weight(1f).padding(start = 10.dp)) {
+                                            Text(target.title, fontWeight = FontWeight.SemiBold, color = Color(0xFF182230), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text(target.subtitle, style = MaterialTheme.typography.labelSmall, color = Color(0xFF667085), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        }
+                                        Checkbox(checked = checked, onCheckedChange = {
+                                            selectedForwardTargetKeys = if (it) selectedForwardTargetKeys + target.key else selectedForwardTargetKeys - target.key
+                                        })
+                                    }
+                                }
+                            }
+                        }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                            TextButton(onClick = { forwardDialogOpen = false }, enabled = !forwardBusy) { Text("Cancel") }
+                            Button(
+                                enabled = selectedForwardTargetKeys.isNotEmpty() && !forwardBusy,
+                                onClick = {
+                                    val destinations = forwardTargets.filter { it.key in selectedForwardTargetKeys }
+                                    val sourceMessages = messages.filter { it.id in selectedMessageIds }
+                                    scope.launch {
+                                        forwardBusy = true
+                                        try {
+                                            destinations.forEach { destination ->
+                                                val destinationId = if (destination.isGroup) destination.conversationId
+                                                    else repository.openDirect(destination.userId).id
+                                                repository.forwardMessages(chat.id, destinationId, sourceMessages)
+                                            }
+                                            forwardDialogOpen = false
+                                            selectedMessageIds = emptySet()
+                                            conversations = repository.cachedInbox()
+                                        } catch (e: Exception) {
+                                            error = e.message ?: "Messages could not be forwarded."
+                                        } finally { forwardBusy = false }
+                                    }
+                                },
+                                shape = RoundedCornerShape(12.dp)
+                            ) { Text(if (forwardBusy) "Forwarding…" else "Forward") }
                         }
                     }
                 }
@@ -2271,6 +2561,45 @@ private fun formatChatLastSeen(rawTimestamp: String): String {
             else -> "Last seen ${seen.format(java.time.format.DateTimeFormatter.ofPattern("d MMM", java.util.Locale.getDefault()))} at $time"
         }
     }.getOrDefault("Offline")
+}
+
+@Composable
+private fun ChatMessageSelectionHeader(
+    count: Int,
+    canForward: Boolean,
+    canEdit: Boolean,
+    onCancel: () -> Unit,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit,
+    onForward: () -> Unit
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth().statusBarsPadding(),
+        color = Color.White,
+        shadowElevation = 2.dp
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            IconButton(onClick = onCancel) {
+                Icon(Icons.Outlined.Close, contentDescription = "Exit message selection")
+            }
+            Text("$count selected", modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold, color = Color(0xFF182230))
+            if (canEdit) {
+                IconButton(onClick = onEdit) {
+                    Icon(Icons.Outlined.Edit, contentDescription = "Edit selected message", tint = Color(0xFF175CD3))
+                }
+            }
+            IconButton(onClick = onDelete) {
+                Icon(Icons.Outlined.Delete, contentDescription = "Delete selected messages", tint = Color(0xFFB42318))
+            }
+            IconButton(onClick = onForward, enabled = canForward) {
+                Icon(Icons.Outlined.Forward, contentDescription = "Forward selected messages", tint = if (canForward) Color(0xFF175CD3) else Color(0xFF98A2B3))
+            }
+        }
+    }
 }
 
 @Composable

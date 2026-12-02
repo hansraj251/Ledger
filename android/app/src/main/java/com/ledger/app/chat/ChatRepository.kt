@@ -87,7 +87,11 @@ data class ChatMessage(
     val attachmentPath: String? = null,
     val attachmentName: String? = null,
     val attachmentSize: Long? = null,
-    val localAttachmentPath: String? = null
+    val localAttachmentPath: String? = null,
+    val replyToMessageId: String? = null,
+    val replyToBody: String? = null,
+    val isDeleted: Boolean = false,
+    val isEdited: Boolean = false
 )
 
 data class ChatMessageReceiptStatus(
@@ -231,6 +235,29 @@ class ChatRepository(context: Context) {
         ensureNormalizedBackfill(userId)
         val normalized = normalizedDao.messages(userId, conversationId)
         val attachments = normalizedDao.attachments(userId, conversationId).associateBy { it.messageId }
+        val key = localKey(userId, "messages", conversationId)
+        val roomRaw = readLocal(key)
+        val legacyRaw = cachePrefs.getString(messagesCacheKey(userId, conversationId), null)
+        val raw = roomRaw ?: legacyRaw
+        val richCached = raw?.let {
+            runCatching { cacheJson.decodeFromString<List<ChatMessage>>(it) }.getOrNull()
+        }
+        if (richCached != null) {
+            val withLocalPaths = richCached.map { message ->
+                val attachment = attachments[message.id]
+                message.copy(
+                    attachmentPath = message.attachmentPath ?: attachment?.remotePath?.takeIf { it.isNotBlank() },
+                    attachmentName = message.attachmentName ?: attachment?.displayName,
+                    attachmentSize = message.attachmentSize ?: attachment?.sizeBytes,
+                    localAttachmentPath = message.localAttachmentPath ?: attachment?.localFilePath
+                )
+            }
+            val queued = normalizedDao.pendingQueue(userId)
+                .filter { it.conversationId == conversationId && it.operation in setOf("SEND_MESSAGE", "SEND_PDF_ATTACHMENT") }
+                .mapNotNull { runCatching { cacheJson.decodeFromString<ChatMessage>(it.payload) }.getOrNull() }
+            return (withLocalPaths + queued).distinctBy { it.id }.sortedBy { it.createdAt }
+        }
+
         val stored = normalized.map { row ->
             val attachment = attachments[row.id]
             ChatMessage(
@@ -242,14 +269,10 @@ class ChatRepository(context: Context) {
             )
         }
         val queued = normalizedDao.pendingQueue(userId)
-            .filter { it.conversationId == conversationId && it.operation == "SEND_MESSAGE" }
+            .filter { it.conversationId == conversationId && it.operation in setOf("SEND_MESSAGE", "SEND_PDF_ATTACHMENT") }
             .mapNotNull { runCatching { cacheJson.decodeFromString<ChatMessage>(it.payload) }.getOrNull() }
         if (stored.isNotEmpty() || queued.isNotEmpty()) return (stored + queued).distinctBy { it.id }.sortedBy { it.createdAt }
-        val key = localKey(userId, "messages", conversationId)
-        val roomRaw = readLocal(key)
-        val legacyRaw = cachePrefs.getString(messagesCacheKey(userId, conversationId), null)
-        val raw = roomRaw ?: legacyRaw ?: return emptyList()
-        return runCatching { cacheJson.decodeFromString<List<ChatMessage>>(raw) }.getOrDefault(emptyList())
+        return emptyList()
     }
 
     suspend fun cachedContacts(): List<ChatLinkedContact> {
@@ -542,7 +565,11 @@ class ChatRepository(context: Context) {
                     createdAt = j.str("created_at"),
                     attachmentPath = j["attachment_path"]?.jsonPrimitive?.contentOrNull,
                     attachmentName = j["attachment_name"]?.jsonPrimitive?.contentOrNull,
-                    attachmentSize = j["attachment_size"]?.jsonPrimitive?.contentOrNull?.toLongOrNull()
+                    attachmentSize = j["attachment_size"]?.jsonPrimitive?.contentOrNull?.toLongOrNull(),
+                    replyToMessageId = j["reply_to_message_id"]?.jsonPrimitive?.contentOrNull,
+                    replyToBody = j["reply_to_body"]?.jsonPrimitive?.contentOrNull,
+                    isDeleted = j["is_deleted"]?.jsonPrimitive?.contentOrNull?.toBooleanStrictOrNull() ?: false,
+                    isEdited = j["is_edited"]?.jsonPrimitive?.contentOrNull?.toBooleanStrictOrNull() ?: false
                 )
             }
         val owner = currentUserId()
@@ -555,13 +582,16 @@ class ChatRepository(context: Context) {
     }
 
     /** Saves first to Room, then schedules an idempotent server delivery attempt. */
-    suspend fun send(conversationId: String, body: String) {
+    suspend fun send(conversationId: String, body: String, replyToMessageId: String? = null, replyToBody: String? = null) {
         requireUser()
         val cleanBody = body.trim()
         require(cleanBody.length in 1..4000) { "Message must be 1-4000 characters" }
         val owner = currentUserId() ?: error("Authentication required")
         val messageId = UUID.randomUUID().toString()
-        val message = ChatMessage(messageId, owner, cleanBody, Instant.now().toString())
+        val message = ChatMessage(
+            id = messageId, senderId = owner, body = cleanBody, createdAt = Instant.now().toString(),
+            replyToMessageId = replyToMessageId, replyToBody = replyToBody
+        )
         val queueItem = ChatSyncQueueEntity(
             id = messageId, ownerUserId = owner, conversationId = conversationId,
             operation = "SEND_MESSAGE", payload = cacheJson.encodeToString(message),
@@ -612,6 +642,11 @@ class ChatRepository(context: Context) {
                         put("p_conversation_id", item.conversationId)
                         put("p_body", message.body)
                         put("p_client_message_id", message.id)
+                        put(
+                            "p_reply_to_message_id",
+                            message.replyToMessageId?.let { kotlinx.serialization.json.JsonPrimitive(it) }
+                                ?: kotlinx.serialization.json.JsonNull
+                        )
                     }).decodeAs<JsonObject>()
                 } else {
                     val localPath = item.attachmentLocalPath ?: message.localAttachmentPath
@@ -708,6 +743,125 @@ class ChatRepository(context: Context) {
             throw error
         }
         schedulePendingMessageSync(owner)
+    }
+
+    suspend fun editMessage(conversationId: String, messageId: String, body: String) {
+        requireUser()
+        val clean = body.trim()
+        require(clean.length in 1..4000) { "Message must be 1-4000 characters" }
+        val owner = currentUserId() ?: error("Authentication required")
+        val pending = normalizedDao.queueItem(messageId)
+        if (pending != null && pending.ownerUserId == owner && pending.conversationId == conversationId && pending.status == "PENDING") {
+            val queued = cacheJson.decodeFromString<ChatMessage>(pending.payload)
+            normalizedDao.updateQueuePayload(messageId, cacheJson.encodeToString(queued.copy(body = clean)))
+        } else {
+            client.postgrest.rpc("chat_edit_message", buildJsonObject {
+                put("p_conversation_id", conversationId)
+                put("p_message_id", messageId)
+                put("p_body", clean)
+            }).decodeAs<Boolean>()
+        }
+        val updated = cachedMessages(conversationId).map {
+            if (it.id == messageId) it.copy(body = clean, isEdited = pending == null) else it
+        }
+        saveMessagesCache(owner, conversationId, updated)
+    }
+
+    private suspend fun removeLocalAttachmentCopies(owner: String, conversationId: String, messageIds: List<String>) {
+        if (messageIds.isEmpty()) return
+        val root = java.io.File(appContext.filesDir, "chat_attachments").canonicalFile
+        val paths = normalizedDao.attachments(owner, conversationId)
+            .filter { it.messageId in messageIds }
+            .mapNotNull { it.localFilePath }
+        withContext(kotlinx.coroutines.Dispatchers.IO) {
+            paths.forEach { path ->
+                runCatching {
+                    val file = java.io.File(path).canonicalFile
+                    if (file.path.startsWith(root.path + java.io.File.separator)) file.delete()
+                }
+            }
+        }
+    }
+
+    suspend fun deleteMessagesForMe(conversationId: String, messageIds: List<String>) {
+        requireUser()
+        if (messageIds.isEmpty()) return
+        val owner = currentUserId() ?: error("Authentication required")
+        val pending = normalizedDao.pendingQueue(owner).filter {
+            it.conversationId == conversationId && it.id in messageIds && it.status == "PENDING"
+        }
+        pending.forEach { normalizedDao.updateQueueStatus(it.id, "CANCELLED", it.retryCount, "Message deleted locally") }
+        val serverIds = messageIds - pending.map { it.id }.toSet()
+        if (serverIds.isNotEmpty()) {
+            client.postgrest.rpc("chat_delete_messages_for_me", buildJsonObject {
+                put("p_conversation_id", conversationId)
+                put("p_message_ids", kotlinx.serialization.json.buildJsonArray {
+                    serverIds.forEach { add(kotlinx.serialization.json.JsonPrimitive(it)) }
+                })
+            }).decodeAs<Boolean>()
+        }
+        val updated = cachedMessages(conversationId).filterNot { it.id in messageIds }
+        saveMessagesCache(owner, conversationId, updated)
+        removeLocalAttachmentCopies(owner, conversationId, messageIds)
+        normalizedDao.deleteMessagesByIds(owner, conversationId, messageIds)
+        normalizedDao.deleteAttachmentsByIds(owner, conversationId, messageIds)
+    }
+
+    suspend fun deleteMessagesForEveryone(conversationId: String, messageIds: List<String>) {
+        requireUser()
+        if (messageIds.isEmpty()) return
+        val owner = currentUserId() ?: error("Authentication required")
+        val pending = normalizedDao.pendingQueue(owner).filter {
+            it.conversationId == conversationId && it.id in messageIds && it.status == "PENDING"
+        }
+        pending.forEach { normalizedDao.updateQueueStatus(it.id, "CANCELLED", it.retryCount, "Message deleted before sending") }
+        val serverIds = messageIds - pending.map { it.id }.toSet()
+        if (serverIds.isNotEmpty()) {
+            client.postgrest.rpc("chat_delete_messages_for_everyone", buildJsonObject {
+                put("p_conversation_id", conversationId)
+                put("p_message_ids", kotlinx.serialization.json.buildJsonArray {
+                    serverIds.forEach { add(kotlinx.serialization.json.JsonPrimitive(it)) }
+                })
+            }).decodeAs<Boolean>()
+        }
+        val pendingIds = pending.map { it.id }.toSet()
+        val updated = cachedMessages(conversationId).mapNotNull { message ->
+            when {
+                message.id in pendingIds -> null
+                message.id in messageIds -> message.copy(
+                    body = "This message was deleted", attachmentPath = null, attachmentName = null,
+                    attachmentSize = null, localAttachmentPath = null, isDeleted = true
+                )
+                else -> message
+            }
+        }
+        saveMessagesCache(owner, conversationId, updated)
+        removeLocalAttachmentCopies(owner, conversationId, messageIds)
+        if (pending.isNotEmpty()) {
+            normalizedDao.deleteMessagesByIds(owner, conversationId, pending.map { it.id })
+        }
+        normalizedDao.deleteAttachmentsByIds(owner, conversationId, messageIds)
+    }
+
+    suspend fun forwardMessages(sourceConversationId: String, targetConversationId: String, selectedMessages: List<ChatMessage>) {
+        requireUser()
+        // Keep source chronology regardless of the order in which messages were selected.
+        selectedMessages.sortedWith(compareBy<ChatMessage> { it.createdAt }.thenBy { it.id }).forEach { message ->
+            require(!message.isDeleted) { "Deleted messages cannot be forwarded." }
+            val forwardedBody = if (message.body.isBlank()) "Forwarded attachment" else "Forwarded:\n${message.body}"
+            val remotePath = message.attachmentPath.orEmpty()
+            if (remotePath.isNotBlank() || !message.localAttachmentPath.isNullOrBlank()) {
+                val local = message.localAttachmentPath?.let { java.io.File(it) }?.takeIf { it.isFile }
+                    ?: downloadPdfAttachment(
+                        // The source conversation is resolved by the caller through the message cache.
+                        sourceConversationId,
+                        message.id
+                    )
+                sendPdfAttachment(targetConversationId, forwardedBody, local)
+            } else {
+                send(targetConversationId, forwardedBody)
+            }
+        }
     }
 
     suspend fun signedPdfUrl(attachmentPath: String): String {

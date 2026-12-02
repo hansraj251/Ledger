@@ -167,6 +167,17 @@ fun OnlinePartyScreen(
         fallback: String,
         retry: (() -> Unit)? = null
     ) {
+        // A stale persisted auth session can occur after the app has been idle.
+        // Suppress only this known restore failure; keep all other errors visible.
+        val message = exception.message.orEmpty().trim()
+        if (message.equals(
+                "Your online Account session could not be restored. Please reconnect and try again.",
+                ignoreCase = true
+            )
+        ) {
+            clearOnlinePartyError()
+            return
+        }
         val networkFailure = isOnlinePartyNetworkError(exception)
         val friendlyValidation = friendlyOnlinePartyValidationMessage(exception)
         errorIsNetwork = networkFailure

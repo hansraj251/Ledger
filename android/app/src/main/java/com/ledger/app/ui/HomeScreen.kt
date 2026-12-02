@@ -8,10 +8,12 @@ import com.ledger.app.cloudgroup.CloudAuthenticatedUser
 import com.ledger.app.cloudgroup.CloudGroup
 import com.ledger.app.cloudgroup.CloudGroupRepository
 import com.ledger.app.cloudgroup.CloudGroupCache
+import com.ledger.app.onlineparty.OnlinePartyRequest
 import com.ledger.app.cloudgroup.CloudGroupBalanceCalculator
 import com.ledger.app.cloudgroup.CloudSupabaseRemoteDataSource
 import com.ledger.app.attendance.AttendanceOwnerRepository
 import com.ledger.app.attendance.AttendanceInviteRecord
+import com.ledger.app.attendance.AttendanceRepository
 import com.ledger.app.supplier.SupplierOrderRepository
 import com.ledger.app.supplier.SupplierInviteRecord
 import com.ledger.app.onlineparty.OnlinePartyRepository
@@ -106,8 +108,78 @@ import com.ledger.app.data.SalaryRevisionEntity
 import com.ledger.app.data.LedgerDatabaseProvider
 import com.ledger.app.data.LedgerRepository
 import kotlinx.coroutines.launch
+import org.json.JSONArray
+import org.json.JSONObject
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardType
+
+private data class HomeApprovalInboxItem(
+    val id: String,
+    val source: String,
+    val title: String,
+    val detail: String,
+    val connectionId: String? = null,
+    val groupId: String? = null,
+    val requestId: String,
+    val outgoing: Boolean
+)
+
+private fun loadCachedHomeApprovalInbox(
+    prefs: android.content.SharedPreferences,
+    userId: String?,
+    bucket: String
+): List<HomeApprovalInboxItem> {
+    if (userId.isNullOrBlank()) return emptyList()
+    val raw = prefs.getString("user_${userId}_$bucket", null) ?: return emptyList()
+    return runCatching {
+        val array = JSONArray(raw)
+        buildList {
+            for (index in 0 until array.length()) {
+                val item = array.getJSONObject(index)
+                fun nullableString(key: String): String? =
+                    if (item.isNull(key)) null else item.optString(key).takeIf { it.isNotBlank() }
+                add(
+                    HomeApprovalInboxItem(
+                        id = item.getString("id"),
+                        source = item.getString("source"),
+                        title = item.getString("title"),
+                        detail = item.getString("detail"),
+                        connectionId = nullableString("connectionId"),
+                        groupId = nullableString("groupId"),
+                        requestId = item.getString("requestId"),
+                        outgoing = item.optBoolean("outgoing", false)
+                    )
+                )
+            }
+        }
+    }.getOrDefault(emptyList())
+}
+
+private fun saveCachedHomeApprovalInbox(
+    prefs: android.content.SharedPreferences,
+    userId: String?,
+    bucket: String,
+    items: List<HomeApprovalInboxItem>
+) {
+    if (userId.isNullOrBlank()) return
+    val array = JSONArray()
+    items.forEach { item ->
+        array.put(
+            JSONObject().apply {
+                put("id", item.id)
+                put("source", item.source)
+                put("title", item.title)
+                put("detail", item.detail)
+                put("connectionId", item.connectionId ?: JSONObject.NULL)
+                put("groupId", item.groupId ?: JSONObject.NULL)
+                put("requestId", item.requestId)
+                put("outgoing", item.outgoing)
+            }
+        )
+    }
+    prefs.edit().putString("user_${userId}_$bucket", array.toString()).apply()
+}
 
 @Composable
 fun HomeScreen(
@@ -122,6 +194,7 @@ fun HomeScreen(
     onGroupSharingClick: () -> Unit,
     onGroupClick: (Long) -> Unit,
     onOnlineGroupClick: (String) -> Unit = {},
+    onOnlineGroupApprovalClick: (String, String) -> Unit = { groupId, _ -> onOnlineGroupClick(groupId) },
     onOnlineGroupLongClick: (String) -> Unit = {},
     onOnlinePartyClick: () -> Unit = {},
     onOnlinePartyConnectionClick: (String) -> Unit = {},
@@ -166,6 +239,7 @@ onSalesClick: () -> Unit = {},
     ledgerPartyGroupOnlySections: Boolean = false,
     hideReceivablePayableCards: Boolean = false,
     hideStaffAttendanceCard: Boolean = false,
+    hideStaffSection: Boolean = false,
     hideHomeDashboardCards: Boolean = false,
     onLedgerClick: () -> Unit = {},
     onBusinessClick: () -> Unit = {},
@@ -251,6 +325,9 @@ onSalesClick: () -> Unit = {},
     var supplierDialogBusy by remember { mutableStateOf(false) }
     val onlinePartyRepository = remember(context) { OnlinePartyRepository(context) }
     val cachedOnlinePartyUserId = remember { cloudAuthManager.currentUser()?.userId }
+    val approvalInboxPrefs = remember(context) {
+        context.getSharedPreferences("ledger_home_approval_inbox_cache", android.content.Context.MODE_PRIVATE)
+    }
     var onlinePartyConnections by remember(onlinePartyRepository, cachedOnlinePartyUserId) {
         mutableStateOf(cachedOnlinePartyUserId?.let { onlinePartyRepository.cachedConnections(it) }.orEmpty())
     }
@@ -280,6 +357,15 @@ onSalesClick: () -> Unit = {},
     var onlinePartiesError by remember { mutableStateOf<String?>(null) }
     var onlinePartyActionBusy by remember { mutableStateOf(false) }
     var onlinePartyRefreshTrigger by remember { mutableStateOf(0) }
+    var onlinePartyApprovalInbox by remember(approvalInboxPrefs, cachedOnlinePartyUserId) {
+        mutableStateOf(loadCachedHomeApprovalInbox(approvalInboxPrefs, cachedOnlinePartyUserId, "online_party"))
+    }
+    var onlineGroupApprovalInbox by remember(approvalInboxPrefs, cachedOnlinePartyUserId) {
+        mutableStateOf(loadCachedHomeApprovalInbox(approvalInboxPrefs, cachedOnlinePartyUserId, "online_groups"))
+    }
+    var attendanceApprovalInbox by remember(approvalInboxPrefs, cachedOnlinePartyUserId) {
+        mutableStateOf(loadCachedHomeApprovalInbox(approvalInboxPrefs, cachedOnlinePartyUserId, "attendance"))
+    }
     var onlineGroups by remember {
         mutableStateOf(cachedOnlineGroups.orEmpty())
     }
@@ -329,7 +415,7 @@ onSalesClick: () -> Unit = {},
                 if (uiState.parties.isNotEmpty()) add("Parties")
                 add("Groups")
             }
-            if (!ledgerPartyGroupOnlySections && (
+            if (!hideStaffSection && !ledgerPartyGroupOnlySections && (
                 staffMembers.isNotEmpty() ||
                 showOwnerAttendanceReport ||
                 hasAttendanceAccess ||
@@ -350,7 +436,7 @@ onSalesClick: () -> Unit = {},
         ) onlineGroups else emptyList()
 
         val visibleStaff = if (
-            activeHomeFilter == "All" || activeHomeFilter == "Staff"
+            !hideStaffSection && (activeHomeFilter == "All" || activeHomeFilter == "Staff")
         ) staffMembers else emptyList()
 
         val visibleParties = if (
@@ -542,12 +628,35 @@ onSalesClick: () -> Unit = {},
                 val balances = onlinePartyRepository
                     .cachedBalanceSummariesFromDisk(userId, connections)
                     .toMutableMap()
+                val approvalItems = mutableListOf<HomeApprovalInboxItem>()
                 connections.filter { it.status == "accepted" }.forEach { connection ->
                         val data = runCatching {
                             onlinePartyRepository.loadLedger(connection.id)
                         }.getOrNull() ?: onlinePartyRepository.cachedLedger(userId, connection.id)
                         if (data != null) {
                             onlinePartyRepository.cacheLedger(userId, connection.id, data)
+                            val otherUserId = if (connection.inviterUserId == userId) connection.inviteeUserId else connection.inviterUserId
+                            val partyTitle = otherUserId?.let { names[it] }
+                                ?: if (connection.inviterUserId == userId) connection.inviteeEmail else "Connected party"
+                            data.requests.filter { it.status == "pending" }.forEach { request ->
+                                val isOutgoing = request.requesterId == userId
+                                val hasPendingApproval = data.approvals.any { approval ->
+                                    approval.requestId == request.id &&
+                                        approval.approverId == userId &&
+                                        approval.approvalStatus == "pending"
+                                }
+                                if (isOutgoing || hasPendingApproval) {
+                                    approvalItems += HomeApprovalInboxItem(
+                                        id = "party-${request.id}",
+                                        source = "Online Party",
+                                        title = partyTitle,
+                                        detail = if (isOutgoing) "Awaiting the other party • ${request.requestType}" else "Approval required • ${request.requestType}",
+                                        connectionId = connection.id,
+                                        requestId = request.id,
+                                        outgoing = isOutgoing
+                                    )
+                                }
+                            }
                             val receivable = data.transactions.sumOf { transaction ->
                                 val direction = if (transaction.createdBy == userId) {
                                     transaction.typeFromCreator
@@ -588,12 +697,14 @@ onSalesClick: () -> Unit = {},
                         }
                     }
                 onlinePartyRepository.cacheBalanceSummaries(userId, balances)
-                Pair(Triple(email, connections, names), balances)
+                Triple(Triple(email, connections, names), balances, approvalItems)
             }
             onlinePartyUserEmail = result.first.first
             onlinePartyConnections = result.first.second
             onlinePartyNames = onlinePartyNames + result.first.third
             onlinePartyBalances = result.second
+            onlinePartyApprovalInbox = result.third
+            saveCachedHomeApprovalInbox(approvalInboxPrefs, userId, "online_party", result.third)
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
@@ -607,6 +718,96 @@ onSalesClick: () -> Unit = {},
             }
         } finally {
             isOnlinePartiesLoading = false
+        }
+    }
+
+
+    // Owner attendance mark requests use the same Ledger Online session as Online Groups.
+    // Only accounts that own an attendance workplace are allowed into this inbox.
+    LaunchedEffect(cloudUser?.userId, onlineSessionResolved, onlinePartyRefreshTrigger) {
+        if (!onlineSessionResolved) return@LaunchedEffect
+
+        val userId = cloudUser?.userId
+        if (userId.isNullOrBlank()) return@LaunchedEffect
+
+        try {
+            val pendingAttendance = withContext(Dispatchers.IO) {
+                val repository = AttendanceRepository()
+                if (!repository.hasOwnerAttendanceAccess()) {
+                    emptyList()
+                } else {
+                    val requests = repository.fetchOwnerAttendanceRequests()
+                    val staffById = repository.fetchOwnerStaff().associateBy { it.id }
+                    requests.map { request ->
+                        val staffName = staffById[request.staffId]?.displayName
+                            ?.takeIf { it.isNotBlank() }
+                            ?: "Staff attendance"
+                        HomeApprovalInboxItem(
+                            id = "attendance-${request.id}",
+                            source = "Attendance",
+                            title = staffName,
+                            detail = "Approval required • ${request.attendanceDate}",
+                            requestId = request.id,
+                            outgoing = false
+                        )
+                    }
+                }
+            }
+            attendanceApprovalInbox = pendingAttendance
+            saveCachedHomeApprovalInbox(approvalInboxPrefs, userId, "attendance", pendingAttendance)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            // Keep the last cached approval snapshot visible during temporary failures.
+        }
+    }
+
+    LaunchedEffect(onlineSessionResolved, onlineGroups, cloudUser?.userId, onlineGroupsLoadTrigger) {
+        if (!onlineSessionResolved) return@LaunchedEffect
+        val userId = cloudUser?.userId ?: return@LaunchedEffect
+        try {
+            val items = withContext(Dispatchers.IO) {
+                buildList {
+                    onlineGroups.forEach { group ->
+                        runCatching {
+                            val members = cloudGroupRepository.loadMembers(group.id)
+                            val currentMember = members.firstOrNull {
+                                it.userId == userId && it.status == "joined"
+                            } ?: return@runCatching
+                            val expenseData = cloudGroupRepository.loadGroupExpenses(group.id)
+                            expenseData.pendingRequests.forEach requestLoop@ { request ->
+                                if (request.status != "pending") return@requestLoop
+                                val isOutgoing = request.createdBy == userId
+                                val hasPendingApproval = expenseData.approvals.any { approval ->
+                                    approval.requestId == request.id &&
+                                        approval.revision == request.revision &&
+                                        approval.memberId == currentMember.id &&
+                                        approval.approvalStatus == "pending"
+                                }
+                                if (isOutgoing || hasPendingApproval) {
+                                    add(
+                                        HomeApprovalInboxItem(
+                                            id = "group-${request.id}",
+                                            source = "Online Group",
+                                            title = group.name,
+                                            detail = if (isOutgoing) "Awaiting group approval • ${request.title}" else "Approval required • ${request.title}",
+                                            groupId = group.id,
+                                            requestId = request.id,
+                                            outgoing = isOutgoing
+                                        )
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            onlineGroupApprovalInbox = items
+            saveCachedHomeApprovalInbox(approvalInboxPrefs, userId, "online_groups", items)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // Retain the last successful inbox snapshot during temporary network failures.
         }
     }
 
@@ -2162,7 +2363,7 @@ item {
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Text(
-                                text = "Pending Requests",
+                                text = "Business Requests",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold
                             )
@@ -2520,6 +2721,94 @@ item {
                 }
             }
 
+            if (!hidePartyAndGroupSections && !ledgerPartyGroupOnlySections) {
+                val approvalInboxItems = onlinePartyApprovalInbox + onlineGroupApprovalInbox + attendanceApprovalInbox
+                if (approvalInboxItems.isNotEmpty()) {
+                    item(key = "home-approval-inbox") {
+                        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            val incoming = approvalInboxItems.filterNot { it.outgoing }
+                            val outgoing = approvalInboxItems.filter { it.outgoing }
+                            if (incoming.isNotEmpty()) {
+                                Text("Action Required (${incoming.size})", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                                incoming.forEach { request ->
+                                    Card(
+                                        modifier = Modifier.fillMaxWidth().clickable {
+                                            when {
+                                                request.source == "Attendance" -> onAttendanceClick()
+                                                request.groupId != null -> onOnlineGroupApprovalClick(request.groupId, request.requestId)
+                                                else -> request.connectionId?.let(onOnlinePartyConnectionClick)
+                                            }
+                                        },
+                                        shape = RoundedCornerShape(18.dp),
+                                        colors = CardDefaults.cardColors(containerColor = Color.White),
+                                        elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
+                                        border = BorderStroke(1.dp, Color(0xFFE8EDF4))
+                                    ) {
+                                        Column(
+                                            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+                                            verticalArrangement = Arrangement.spacedBy(7.dp)
+                                        ) {
+                                            Surface(
+                                                color = Color(0xFFF1F5F9),
+                                                shape = RoundedCornerShape(50)
+                                            ) {
+                                                Text(
+                                                    request.source.uppercase(),
+                                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                                                    color = Color(0xFF475569),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = FontWeight.SemiBold
+                                                )
+                                            }
+                                            Text(request.title, color = Color(0xFF172033), fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleSmall)
+                                            Text(request.detail, style = MaterialTheme.typography.bodySmall, color = Color(0xFF64748B))
+                                        }
+                                    }
+                                }
+                            }
+                            if (outgoing.isNotEmpty()) {
+                                Text("Sent Requests – Pending (${outgoing.size})", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                outgoing.forEach { request ->
+                                    Card(
+                                        modifier = Modifier.fillMaxWidth().clickable {
+                                            when {
+                                                request.source == "Attendance" -> onAttendanceClick()
+                                                request.groupId != null -> onOnlineGroupApprovalClick(request.groupId, request.requestId)
+                                                else -> request.connectionId?.let(onOnlinePartyConnectionClick)
+                                            }
+                                        },
+                                        shape = RoundedCornerShape(18.dp),
+                                        colors = CardDefaults.cardColors(containerColor = Color.White),
+                                        elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
+                                        border = BorderStroke(1.dp, Color(0xFFE8EDF4))
+                                    ) {
+                                        Column(
+                                            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+                                            verticalArrangement = Arrangement.spacedBy(7.dp)
+                                        ) {
+                                            Surface(
+                                                color = Color(0xFFF1F5F9),
+                                                shape = RoundedCornerShape(50)
+                                            ) {
+                                                Text(
+                                                    request.source.uppercase(),
+                                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                                                    color = Color(0xFF475569),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = FontWeight.SemiBold
+                                                )
+                                            }
+                                            Text(request.title, color = Color(0xFF172033), fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleSmall)
+                                            Text(request.detail, style = MaterialTheme.typography.bodySmall, color = Color(0xFF64748B))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             if (!hideHomeDashboardCards && !hidePartyAndGroupSections && (activeHomeFilter == "All" || activeHomeFilter == "Groups")) {
 
                 items(
@@ -2611,7 +2900,7 @@ item {
                 }
             }
 
-            if (!ledgerPartyGroupOnlySections && pendingAttendanceInvites.isNotEmpty() && (activeHomeFilter == "All" || activeHomeFilter == "Staff")) {
+            if (!hideStaffSection && !ledgerPartyGroupOnlySections && pendingAttendanceInvites.isNotEmpty() && (activeHomeFilter == "All" || activeHomeFilter == "Staff")) {
                 items(
                     items = pendingAttendanceInvites,
                     key = { "attendance-invite-${it.staffId}" }
@@ -2762,7 +3051,7 @@ item {
                 }
             }
 
-            if (!ledgerPartyGroupOnlySections && staffMembers.isNotEmpty()) {
+            if (!hideStaffSection && !ledgerPartyGroupOnlySections && staffMembers.isNotEmpty()) {
                 items(items = visibleStaff, key = { "staff-${it.id}" }) { staff ->
                     Card(
                         modifier = Modifier
@@ -2821,7 +3110,7 @@ item {
                 visibleParties.isEmpty() &&
                 visibleGroups.isEmpty() &&
                 visibleOnlineGroups.isEmpty() &&
-                visibleStaff.isEmpty() &&
+                (hideStaffSection || visibleStaff.isEmpty()) &&
                 !isOnlineGroupsLoading &&
                 uiState.searchQuery.isNotBlank()
             ) {

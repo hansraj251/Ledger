@@ -1977,6 +1977,7 @@ LaunchedEffect(showOnePartyReport, selectedReportParty?.id) {
                 } else if (selectedParty == null) {
                     HomeScreen(
                         hideHomeDashboardCards = true,
+                        hideStaffSection = true,
                         onActivityClick = { showActivityScreen = true },
                         onHelpClick = { showHelpScreen = true },
                         viewModel = viewModel,
@@ -2012,6 +2013,11 @@ LaunchedEffect(showOnePartyReport, selectedReportParty?.id) {
                             openOnlineGroupEditorOnOpen = false
                             selectedOnlineGroupId = groupId
                         },
+                        onOnlineGroupApprovalClick = { groupId, requestId ->
+                            openOnlineGroupEditorOnOpen = false
+                            selectedOnlineGroupId = groupId
+                            selectedOnlineApprovalRequestId = requestId
+                        },
                         onOnlineGroupLongClick = { groupId ->
                             openOnlineGroupEditorOnOpen = true
                             selectedOnlineGroupId = groupId
@@ -2019,6 +2025,11 @@ LaunchedEffect(showOnePartyReport, selectedReportParty?.id) {
                         onOnlinePartyClick = {
                             selectedOnlinePartyConnectionId = null
                             openOnlinePartyInviteOnOpen = true
+                            showOnlinePartyScreen = true
+                        },
+                        onOnlinePartyConnectionClick = { connectionId ->
+                            openOnlinePartyInviteOnOpen = false
+                            selectedOnlinePartyConnectionId = connectionId
                             showOnlinePartyScreen = true
                         },
                         onGroupLongClick = { groupId ->

@@ -2105,8 +2105,10 @@ fun ChatScreen(
         floatingActionButton = {
             if (!contactsOpen) {
                 Surface(
-                    modifier = Modifier.size(58.dp).clip(CircleShape).clickable { contactsOpen = true },
-                    shape = CircleShape,
+                    modifier = Modifier.size(58.dp)
+                        .clip(RoundedCornerShape(18.dp))
+                        .clickable { contactsOpen = true },
+                    shape = RoundedCornerShape(18.dp),
                     color = Color(0xFFFFC247),
                     shadowElevation = 7.dp
                 ) {
@@ -2536,68 +2538,106 @@ fun ChatScreen(
     }
 
     if (confirmDeleteSelectedContacts) {
-        AlertDialog(
-            onDismissRequest = { if (!deletingSelectedContacts) confirmDeleteSelectedContacts = false },
-            title = { Text("Delete selected Chat contacts?") },
-            text = {
-                Text("This removes only the Chat connection for the selected people. Their Online Groups, Attendance, Supplier and other connections will remain in Contacts.")
+        Dialog(
+            onDismissRequest = {
+                if (!deletingSelectedContacts) confirmDeleteSelectedContacts = false
             },
-            confirmButton = {
-                TextButton(
-                    enabled = !deletingSelectedContacts,
-                    onClick = {
-                        confirmDeleteSelectedContacts = false
-                        scope.launch {
-                            deletingSelectedContacts = true
-                            var deletedCount = 0
-                            var failedCount = 0
-                            try {
-                                val targets = contacts.filter { it.userId in selectedContactIds }
-                                targets.forEach { contact ->
-                                    val hasChatSource = contact.sources.split(",").any { it.trim().equals("Chat", ignoreCase = true) }
-                                    if (hasChatSource) {
-                                        val direct = conversations.firstOrNull {
-                                            it.type == "direct" &&
-                                                it.peerUserId == contact.userId &&
-                                                it.requestStatus == "accepted"
-                                        }
-                                        if (direct != null) {
-                                            try {
-                                                repository.deleteContact(direct.id)
-                                                deletedCount++
-                                            } catch (_: Exception) {
-                                                failedCount++
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Surface(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 22.dp),
+                shape = RoundedCornerShape(28.dp),
+                color = Color.White,
+                shadowElevation = 18.dp
+            ) {
+                Column(
+                    Modifier.padding(22.dp),
+                    verticalArrangement = Arrangement.spacedBy(13.dp)
+                ) {
+                    Text(
+                        "Delete selected Chat contacts?",
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFF182230)
+                    )
+
+                    Text(
+                        "This removes only the Chat connection for the selected people. Their Online Groups, Attendance, Supplier and other connections will remain in Contacts.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color(0xFF667085)
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = { confirmDeleteSelectedContacts = false },
+                            enabled = !deletingSelectedContacts,
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(14.dp)
+                        ) {
+                            Text("Cancel", color = Color(0xFF475467))
+                        }
+
+                        Button(
+                            enabled = !deletingSelectedContacts,
+                            onClick = {
+                                confirmDeleteSelectedContacts = false
+                                scope.launch {
+                                    deletingSelectedContacts = true
+                                    var deletedCount = 0
+                                    var failedCount = 0
+                                    try {
+                                        val targets = contacts.filter { it.userId in selectedContactIds }
+                                        targets.forEach { contact ->
+                                            val hasChatSource = contact.sources.split(",")
+                                                .any { it.trim().equals("Chat", ignoreCase = true) }
+                                            if (hasChatSource) {
+                                                val direct = conversations.firstOrNull {
+                                                    it.type == "direct" &&
+                                                        it.peerUserId == contact.userId &&
+                                                        it.requestStatus == "accepted"
+                                                }
+                                                if (direct != null) {
+                                                    try {
+                                                        repository.deleteContact(direct.id)
+                                                        deletedCount++
+                                                    } catch (_: Exception) {
+                                                        failedCount++
+                                                    }
+                                                } else {
+                                                    failedCount++
+                                                }
                                             }
-                                        } else {
-                                            failedCount++
                                         }
+                                        selectedContactIds = emptySet()
+                                        conversations = repository.inbox()
+                                        loadContacts()
+                                        contactsError = when {
+                                            failedCount > 0 -> "$deletedCount Chat contact(s) deleted; $failedCount could not be deleted."
+                                            deletedCount > 0 -> null
+                                            else -> "No selected contact had a removable Chat connection."
+                                        }
+                                    } catch (e: Exception) {
+                                        contactsError = e.message ?: "Selected contacts could not be deleted."
+                                    } finally {
+                                        deletingSelectedContacts = false
                                     }
                                 }
-                                selectedContactIds = emptySet()
-                                conversations = repository.inbox()
-                                loadContacts()
-                                contactsError = when {
-                                    failedCount > 0 -> "$deletedCount Chat contact(s) deleted; $failedCount could not be deleted."
-                                    deletedCount > 0 -> null
-                                    else -> "No selected contact had a removable Chat connection."
-                                }
-                            } catch (e: Exception) {
-                                contactsError = e.message ?: "Selected contacts could not be deleted."
-                            } finally {
-                                deletingSelectedContacts = false
-                            }
+                            },
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = Color(0xFFB42318)
+                            )
+                        ) {
+                            Text(if (deletingSelectedContacts) "Deleting…" else "Delete")
                         }
                     }
-                ) {
-                    Text(if (deletingSelectedContacts) "Deleting…" else "Delete", color = Color(0xFFB42318))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { confirmDeleteSelectedContacts = false }, enabled = !deletingSelectedContacts) {
-                    Text("Cancel")
                 }
             }
-        )
+        }
     }
 
     if (groupOpen) {

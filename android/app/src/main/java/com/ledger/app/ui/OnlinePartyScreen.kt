@@ -1,5 +1,6 @@
 package com.ledger.app.ui
 
+import androidx.compose.material3.OutlinedButton
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
@@ -302,10 +303,24 @@ fun OnlinePartyScreen(
         return
     }
 
+    if (settlementDraft != null) {
+        OnlinePartySettlementEditPage(
+            draft = settlementDraft!!,
+            transactions = ledger?.transactions.orEmpty(),
+            settlements = ledger?.settlements.orEmpty(),
+            busy = busy,
+            onBack = { settlementDraft = null },
+            onSave = { updated -> submitEntry(updated); settlementDraft = null },
+            onDelete = { id -> submitEntry(PartyEntryDraft(kind = "delete_settlement", targetId = id)); settlementDraft = null }
+        )
+        return
+    }
+
     if (selectedTransaction != null) {
         OnlinePartySettlementPage(
             transaction = selectedTransaction!!,
             settlements = ledger?.settlements.orEmpty().filter { it.transactionId == selectedTransaction!!.id },
+            currentUserId = userId.orEmpty(),
             busy = busy,
             onBack = { selectedTransaction = null },
             onAdd = { settlementDraft = PartyEntryDraft(kind = "settlement", transactionId = selectedTransaction!!.id) },
@@ -326,8 +341,12 @@ fun OnlinePartyScreen(
                     Column {
                         Text(if (showInterestAccount) "Interest Account" else partyDisplayName?.takeIf { it.isNotBlank() } ?: activeConnection?.let { partyTitle(it, userId) } ?: if (openInviteOnStart) "Add Online Party" else "Online Party")
                         if (showInterestAccount && activeConnection != null) {
-                            Text(partyTitle(activeConnection, userId), style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(
+                                partyDisplayName?.takeIf { it.isNotBlank() }
+                                    ?: partyTitle(activeConnection, userId),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                     }
                 },
@@ -353,7 +372,7 @@ fun OnlinePartyScreen(
             )
         },
     ) { padding ->
-        val contentModifier = Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp)
+        val contentModifier = Modifier.fillMaxSize().padding(padding).padding(top = 12.dp).padding(horizontal = 16.dp)
         if (showInterestAccount && activeConnection != null && ledger != null && userId != null) {
             OnlinePartyInterestAccountPage(
                 modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface).padding(padding),
@@ -404,6 +423,12 @@ fun OnlinePartyScreen(
                     else -> "Settled"
                 }
                 val balanceValue = kotlin.math.abs(netPrincipal)
+                val hasInterest = data.interestEntries.isNotEmpty() ||
+                    data.transactions.any { it.annualInterestRate > 0.0 } ||
+                    position.remainingReceivable > 0.000001 ||
+                    position.remainingPayable > 0.000001
+                val hasReceivableInterest = position.remainingReceivable > 0.000001
+                val hasPayableInterest = position.remainingPayable > 0.000001
                 val balanceAccent = when {
                     hasReceivable -> MaterialTheme.colorScheme.error
                     hasPayable -> MaterialTheme.colorScheme.tertiary
@@ -429,8 +454,15 @@ fun OnlinePartyScreen(
                                 fontWeight = FontWeight.SemiBold,
                                 color = balanceAccent
                             )
-                            TextButton(onClick = { showInterestAccount = true }) {
-                                Text("Int.")
+                            if (hasInterest) {
+                                OutlinedButton(
+                                    onClick = { showInterestAccount = true },
+                                    shape = RoundedCornerShape(12.dp),
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
+                                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 5.dp)
+                                ) {
+                                    Text("Int.", fontWeight = FontWeight.SemiBold)
+                                }
                             }
                         }
                         Text(
@@ -439,21 +471,27 @@ fun OnlinePartyScreen(
                             fontWeight = FontWeight.Bold,
                             color = balanceAccent
                         )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Column {
-                                Text("Receivable Int.", style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Text(money(position.remainingReceivable), fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.error)
-                            }
-                            Column(horizontalAlignment = Alignment.End) {
-                                Text("Payable Int.", style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Text(money(position.remainingPayable), fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.tertiary)
+                        if (hasReceivableInterest || hasPayableInterest) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                if (hasReceivableInterest) {
+                                    Column {
+                                        Text("Receivable Int.", style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Text(money(position.remainingReceivable), fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.error)
+                                    }
+                                }
+                                if (hasPayableInterest) {
+                                    Column(horizontalAlignment = Alignment.End) {
+                                        Text("Payable Int.", style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Text(money(position.remainingPayable), fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.tertiary)
+                                    }
+                                }
                             }
                         }
                     }
@@ -472,10 +510,11 @@ fun OnlinePartyScreen(
                         style = MaterialTheme.typography.titleMedium)
                     myPendingRequests.forEach { request ->
                         Card(
-                            Modifier.fillMaxWidth(),
+                            modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(18.dp),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                            border = BorderStroke(1.dp, Color(0xFF8AA7D8).copy(alpha = 0.65f)),
+                            colors = CardDefaults.cardColors(containerColor = Color.White),
+                            elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
                         ) {
                             Column(Modifier.fillMaxWidth().padding(14.dp),
                                 verticalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -516,7 +555,9 @@ fun OnlinePartyScreen(
                                         repository.respondRequest(requestId, approve, responseNote)
                                     }
                                     refreshLedger(activeConnection)
-                                } catch (e: Exception) { error = e.message }
+                                } catch (e: Exception) {
+                                    error = settlementApprovalErrorMessage(e)
+                                }
                                 finally { busy = false; responseNote = "" }
                             }
                         }
@@ -607,11 +648,22 @@ fun OnlinePartyScreen(
                     it.requesterId == userId && it.status != "pending"
                 }.take(5)
                 if (recentMyRequests.isNotEmpty()) {
-                    Text("Recent request updates", fontWeight = FontWeight.Bold,
+                    Text("Recent updates", fontWeight = FontWeight.Bold,
                         style = MaterialTheme.typography.titleMedium)
                     recentMyRequests.forEach { request ->
-                        Card(Modifier.fillMaxWidth()) {
-                            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        val requestBorder = when (request.status.lowercase()) {
+                            "approved" -> Color(0xFF2E9B57)
+                            "rejected" -> Color(0xFFE05252)
+                            else -> MaterialTheme.colorScheme.outlineVariant
+                        }
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(18.dp),
+                            border = BorderStroke(1.dp, requestBorder),
+                            colors = CardDefaults.cardColors(containerColor = Color.White),
+                            elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+                        ) {
+                            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(request.requestType.replace('_', ' ').replaceFirstChar { it.uppercase() },
                                         Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
@@ -734,19 +786,11 @@ fun OnlinePartyScreen(
             transactions = ledger?.transactions.orEmpty(),
             busy = busy,
             onDismiss = { entryDraft = null },
-            onSave = { updated -> submitEntry(updated) }
+            onSave = { updated -> submitEntry(updated) },
+            onDelete = { id -> entryDraft = PartyEntryDraft(kind = "delete_interest", targetId = id) }
         )
     }
 
-    settlementDraft?.let { draft ->
-        OnlinePartySettlementEditPage(
-            draft = draft,
-            transactions = ledger?.transactions.orEmpty(),
-            busy = busy,
-            onBack = { settlementDraft = null },
-            onSave = { updated -> submitEntry(updated); settlementDraft = null }
-        )
-    }
 }
 
 @Composable
@@ -808,13 +852,18 @@ private fun OnlinePartyTransactionComposer(
             }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(amount, { amount = it.filter { ch -> ch.isDigit() || ch == '.' } },
-                    modifier = Modifier.weight(1.25f), label = { Text("Amount") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+                    modifier = Modifier.weight(1.25f), label = { Text("Amount") }, singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
                 OutlinedTextField(rate, { rate = it.filter { ch -> ch.isDigit() || ch == '.' } },
-                    modifier = Modifier.weight(0.75f), label = { Text("Rate (%)") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+                    modifier = Modifier.weight(0.75f), label = { Text("Rate (%)") }, singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
             }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 OnlinePartyDateField(date, { date = it }, modifier = Modifier.weight(1f))
                 OutlinedTextField(note, { note = it }, modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(14.dp),
                     label = { Text("Note") }, singleLine = true)
             }
             Button(
@@ -825,7 +874,7 @@ private fun OnlinePartyTransactionComposer(
                     note = ""
                 },
                 modifier = Modifier.fillMaxWidth(), enabled = canSubmit
-            ) { Text(if (busy) "Submitting..." else "Request Approval") }
+            ) { Text(if (busy) "Submitting..." else "Send for Approval") }
         }
     }
 }
@@ -860,23 +909,52 @@ private fun OnlinePartyInterestAccountPage(
         if (!errorMessage.isNullOrBlank()) {
             item { Text(errorMessage, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
         }
-        item {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                InterestMetricCard("Total Receivable Int.", money(position.accruedReceivable), MaterialTheme.colorScheme.error, Modifier.weight(1f))
-                InterestMetricCard("Total Int. Received", money(position.interestYouGot), MaterialTheme.colorScheme.tertiary, Modifier.weight(1f))
+        run {
+            val hasTotalReceivable = position.accruedReceivable > 0.000001
+            val hasReceived = position.interestYouGot > 0.000001
+            val hasReceivable = position.remainingReceivable > 0.000001
+            if (hasTotalReceivable || hasReceived) {
+                item {
+                    if (hasTotalReceivable && hasReceived) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            InterestMetricCard("Total Receivable Int.", money(position.accruedReceivable), MaterialTheme.colorScheme.error, Modifier.weight(1f))
+                            InterestMetricCard("Total Int. Received", money(position.interestYouGot), MaterialTheme.colorScheme.tertiary, Modifier.weight(1f))
+                        }
+                    } else if (hasTotalReceivable) {
+                        InterestMetricCard("Total Receivable Int.", money(position.accruedReceivable), MaterialTheme.colorScheme.error, Modifier.fillMaxWidth())
+                    } else {
+                        InterestMetricCard("Total Int. Received", money(position.interestYouGot), MaterialTheme.colorScheme.tertiary, Modifier.fillMaxWidth())
+                    }
+                }
             }
-        }
-        item {
-            InterestMetricCard("Receivable Int.", money(position.remainingReceivable), MaterialTheme.colorScheme.error, Modifier.fillMaxWidth())
-        }
-        item {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                InterestMetricCard("Total Payable Int.", money(position.accruedPayable), MaterialTheme.colorScheme.tertiary, Modifier.weight(1f))
-                InterestMetricCard("Total Int. Paid", money(position.interestYouGave), MaterialTheme.colorScheme.error, Modifier.weight(1f))
+            if (hasReceivable) {
+                item {
+                    InterestMetricCard("Receivable Int.", money(position.remainingReceivable), MaterialTheme.colorScheme.error, Modifier.fillMaxWidth())
+                }
             }
-        }
-        item {
-            InterestMetricCard("Payable Int.", money(position.remainingPayable), MaterialTheme.colorScheme.tertiary, Modifier.fillMaxWidth())
+
+            val hasTotalPayable = position.accruedPayable > 0.000001
+            val hasPaid = position.interestYouGave > 0.000001
+            val hasPayable = position.remainingPayable > 0.000001
+            if (hasTotalPayable || hasPaid) {
+                item {
+                    if (hasTotalPayable && hasPaid) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            InterestMetricCard("Total Payable Int.", money(position.accruedPayable), MaterialTheme.colorScheme.tertiary, Modifier.weight(1f))
+                            InterestMetricCard("Total Int. Paid", money(position.interestYouGave), MaterialTheme.colorScheme.error, Modifier.weight(1f))
+                        }
+                    } else if (hasTotalPayable) {
+                        InterestMetricCard("Total Payable Int.", money(position.accruedPayable), MaterialTheme.colorScheme.tertiary, Modifier.fillMaxWidth())
+                    } else {
+                        InterestMetricCard("Total Int. Paid", money(position.interestYouGave), MaterialTheme.colorScheme.error, Modifier.fillMaxWidth())
+                    }
+                }
+            }
+            if (hasPayable) {
+                item {
+                    InterestMetricCard("Payable Int.", money(position.remainingPayable), MaterialTheme.colorScheme.tertiary, Modifier.fillMaxWidth())
+                }
+            }
         }
         item {
             Card(
@@ -917,14 +995,16 @@ private fun OnlinePartyInterestAccountPage(
                         modifier = Modifier.fillMaxWidth(),
                         label = { Text("Interest amount (₹)") },
                         singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        shape = RoundedCornerShape(15.dp)
                     )
                     Text("Maximum allowed: ${money(maximum)}", style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         OnlinePartyDateField(date, { date = it }, modifier = Modifier.weight(1f))
                         OutlinedTextField(value = note, onValueChange = { note = it },
-                            modifier = Modifier.weight(1f), label = { Text("Note") }, singleLine = true)
+                            modifier = Modifier.weight(1f), label = { Text("Note") }, singleLine = true,
+                            shape = RoundedCornerShape(15.dp))
                     }
                     Button(
                         onClick = {
@@ -934,14 +1014,9 @@ private fun OnlinePartyInterestAccountPage(
                         },
                         modifier = Modifier.fillMaxWidth(),
                         enabled = canSubmit
-                    ) { Text(if (busy) "Submitting..." else "Request Interest Approval") }
-                    Text("The other party must approve this entry before it is recorded.",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    ) { Text(if (busy) "Submitting..." else "Send for Approval") }
                 }
             }
-        }
-        item {
-            Text("Interest History", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
         }
         if (data.interestEntries.isEmpty()) {
             item { Text("No interest account entries yet.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
@@ -950,7 +1025,17 @@ private fun OnlinePartyInterestAccountPage(
             val viewerType = viewerDirection(entry.createdBy, entry.typeFromCreator, currentUserId)
             val accent = if (viewerType == "GOT") MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error
             Card(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().clickable {
+                    onEdit(PartyEntryDraft(
+                        kind = "interest",
+                        targetId = entry.id,
+                        creatorId = entry.createdBy,
+                        amount = entry.amount.toString(),
+                        direction = viewerType,
+                        date = formatPartyDateInput(entry.transactionDateMs),
+                        note = entry.note
+                    ))
+                },
                 shape = RoundedCornerShape(19.dp),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
@@ -965,14 +1050,6 @@ private fun OnlinePartyInterestAccountPage(
                     Text(formatPartyDate(entry.transactionDateMs), style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (entry.note.isNotBlank()) Text(entry.note, style = MaterialTheme.typography.bodySmall)
-                    Row {
-                        TextButton(onClick = {
-                            onEdit(PartyEntryDraft(kind = "interest", targetId = entry.id, creatorId = entry.createdBy,
-                                amount = entry.amount.toString(), direction = viewerType,
-                                date = formatPartyDateInput(entry.transactionDateMs), note = entry.note))
-                        }) { Text("Request edit") }
-                        TextButton(onClick = { onDelete(entry.id) }) { Text("Request delete", color = MaterialTheme.colorScheme.error) }
-                    }
                 }
             }
         }
@@ -1004,8 +1081,14 @@ private fun itemsForApprovals(
     onRespond: (String, Boolean) -> Unit
 ) {
     pending.forEach { request ->
-        Card(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(12.dp)) {
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(18.dp),
+            border = BorderStroke(1.dp, Color(0xFF8AA7D8).copy(alpha = 0.65f)),
+            colors = CardDefaults.cardColors(containerColor = Color.White),
+            elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+        ) {
+            Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Text(request.requestType.replace('_', ' ').replaceFirstChar { it.uppercase() }, fontWeight = FontWeight.SemiBold)
                 Text(requestSummary(request), style = MaterialTheme.typography.bodySmall)
                 Row {
@@ -1023,7 +1106,8 @@ private fun PartyEntryDialog(
     transactions: List<OnlinePartyTransaction>,
     busy: Boolean,
     onDismiss: () -> Unit,
-    onSave: (PartyEntryDraft) -> Unit
+    onSave: (PartyEntryDraft) -> Unit,
+    onDelete: (String) -> Unit = {}
 ) {
     var amount by remember(draft) { mutableStateOf(draft.amount) }
     var direction by remember(draft) { mutableStateOf(draft.direction) }
@@ -1031,6 +1115,9 @@ private fun PartyEntryDialog(
     var date by remember(draft) { mutableStateOf(draft.date) }
     var note by remember(draft) { mutableStateOf(draft.note) }
     val isDelete = draft.kind.startsWith("delete_")
+    val isInterestEdit = draft.kind == "interest" && draft.targetId != null
+    val isInterestDelete = draft.kind == "delete_interest"
+    val isInterestModal = isInterestEdit || isInterestDelete
     val isSettlement = draft.kind == "settlement"
     val isTransaction = draft.kind == "transaction"
     val title = when {
@@ -1041,11 +1128,31 @@ private fun PartyEntryDialog(
     }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(title) },
+        shape = if (isInterestModal) RoundedCornerShape(28.dp) else RoundedCornerShape(24.dp),
+        containerColor = if (isInterestModal) Color.White else MaterialTheme.colorScheme.surface,
+        tonalElevation = if (isInterestModal) 8.dp else 6.dp,
+        titleContentColor = if (isInterestModal) Color(0xFF172033) else MaterialTheme.colorScheme.onSurface,
+        textContentColor = if (isInterestModal) Color(0xFF64748B) else MaterialTheme.colorScheme.onSurface,
+        title = {
+            Text(
+                when {
+                    isInterestDelete -> "Request Interest Deletion"
+                    isInterestEdit -> "Edit Interest Entry"
+                    else -> title
+                },
+                fontWeight = if (isInterestModal) FontWeight.Bold else FontWeight.Normal
+            )
+        },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (isDelete) {
-                    Text("This change will take effect only after the other party approves it.")
+                    Text(
+                        if (isInterestDelete) {
+                            "This interest entry will be sent to the other party for approval. It will be removed only after approval."
+                        } else {
+                            "This change will take effect only after the other party approves it."
+                        }
+                    )
                 } else {
                     OutlinedTextField(amount, { amount = it.filter { c -> c.isDigit() || c == '.' } },
                         modifier = Modifier.fillMaxWidth(), label = { Text("Amount") }, singleLine = true,
@@ -1088,9 +1195,32 @@ private fun PartyEntryDialog(
                         note = note
                     ))
                 }
-            ) { Text(if (isDelete) "Submit delete request" else "Submit for approval") }
+            ) {
+                Text(
+                    when {
+                        isInterestDelete -> "Send delete request"
+                        isInterestEdit -> "Send for Approval"
+                        isDelete -> "Submit delete request"
+                        else -> "Submit for approval"
+                    }
+                )
+            }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+        dismissButton = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (isInterestEdit && draft.targetId != null) {
+                    TextButton(
+                        enabled = !busy,
+                        onClick = { onDelete(draft.targetId) }
+                    ) {
+                        Text("Delete", color = Color(0xFFDC2626), fontWeight = FontWeight.SemiBold)
+                    }
+                }
+                TextButton(onClick = onDismiss) {
+                    Text("Cancel", color = if (isInterestModal) Color(0xFF64748B) else MaterialTheme.colorScheme.primary)
+                }
+            }
+        }
     )
 }
 
@@ -1107,26 +1237,24 @@ private fun OnlinePartyDateField(
     }
     val displayDate = remember(value) {
         runCatching {
-            LocalDate.parse(value).format(DateTimeFormatter.ofPattern("dd MMM yyyy", java.util.Locale.getDefault()))
+            LocalDate.parse(value).format(
+                DateTimeFormatter.ofPattern("dd MMM yyyy", java.util.Locale.getDefault())
+            )
         }.getOrDefault(value)
     }
-    OutlinedTextField(
-        value = displayDate,
-        onValueChange = {},
-        modifier = modifier.clickable {
-            DatePickerDialog(
-                context,
-                { _, year, month, day ->
-                    onValueChange(LocalDate.of(year, month + 1, day).toString())
-                },
-                initialDate.year, initialDate.monthValue - 1, initialDate.dayOfMonth
-            ).show()
-        },
-        readOnly = true,
-        label = { Text("Date") },
-        singleLine = true,
-        trailingIcon = {
-            IconButton(onClick = {
+
+    Box(modifier = modifier) {
+        OutlinedTextField(
+            value = displayDate,
+            onValueChange = {},
+            modifier = Modifier.fillMaxWidth(),
+            readOnly = true,
+            label = { Text("Date") },
+            singleLine = true,
+            shape = RoundedCornerShape(14.dp)
+        )
+        Box(
+            modifier = Modifier.matchParentSize().clickable {
                 DatePickerDialog(
                     context,
                     { _, year, month, day ->
@@ -1134,11 +1262,9 @@ private fun OnlinePartyDateField(
                     },
                     initialDate.year, initialDate.monthValue - 1, initialDate.dayOfMonth
                 ).show()
-            }) {
-                Icon(Icons.Outlined.DateRange, contentDescription = "Choose date")
             }
-        }
-    )
+        )
+    }
 }
 
 private fun requestSummary(request: OnlinePartyRequest): String {
@@ -1169,7 +1295,7 @@ private fun requestSummary(request: OnlinePartyRequest): String {
 }
 
 private fun partyTitle(connection: OnlinePartyConnection, userId: String?): String =
-    if (connection.inviterUserId == userId) connection.inviteeEmail else "Connected party"
+    if (connection.inviterUserId == userId) connection.inviteeEmail else "Online Party"
 
 private fun money(value: Double): String =
     CurrencySettings.symbol + String.format(java.util.Locale.US, "%,.2f", value)
@@ -1267,6 +1393,7 @@ private fun OnlinePartyTransactionEditPage(
 private fun OnlinePartySettlementPage(
     transaction: OnlinePartyTransaction,
     settlements: List<OnlinePartySettlement>,
+    currentUserId: String,
     busy: Boolean,
     onBack: () -> Unit,
     onAdd: () -> Unit,
@@ -1275,8 +1402,12 @@ private fun OnlinePartySettlementPage(
 ) {
     val settled = settlements.sumOf { it.amount }
     val remaining = (transaction.amount - settled).coerceAtLeast(0.0)
-    var deleteTarget by remember { mutableStateOf<String?>(null) }
-    Column(Modifier.fillMaxSize().background(Color.White).padding(horizontal = 20.dp, vertical = 12.dp)) {
+    Column(
+        Modifier.fillMaxSize()
+            .background(Color.White)
+            .padding(top = 24.dp)
+            .padding(horizontal = 20.dp, vertical = 12.dp)
+    ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
@@ -1304,12 +1435,9 @@ private fun OnlinePartySettlementPage(
                     }
                 }
             }
-            Text("Record Settlement", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             Button(onClick = onAdd, modifier = Modifier.fillMaxWidth().height(50.dp), enabled = !busy && remaining > 0.0) {
                 Text("Add Settlement")
             }
-            androidx.compose.material3.HorizontalDivider()
-            Text("Settlement history", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             if (settlements.isEmpty()) {
                 Text("No settlements recorded yet.", color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else {
@@ -1318,35 +1446,32 @@ private fun OnlinePartySettlementPage(
                         shape = RoundedCornerShape(19.dp),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
                         Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text(formatPartyDate(item.settlementDateMs), style = MaterialTheme.typography.labelMedium)
-                                Text(money(item.amount), fontWeight = FontWeight.Bold)
+                            val viewerType = viewerDirection(
+                                transaction.createdBy, transaction.typeFromCreator, currentUserId
+                            )
+                            val settlementLabel = if (viewerType == "GAVE") "Received" else "Paid"
+                            val settlementAccent = if (settlementLabel == "Received") {
+                                MaterialTheme.colorScheme.tertiary
+                            } else {
+                                MaterialTheme.colorScheme.error
+                            }
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    Text(settlementLabel, color = settlementAccent,
+                                        fontWeight = FontWeight.SemiBold,
+                                        style = MaterialTheme.typography.labelLarge)
+                                    Text(formatPartyDate(item.settlementDateMs),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                Text(money(item.amount), fontWeight = FontWeight.Bold, color = settlementAccent)
                             }
                             if (item.note.isNotBlank()) Text(item.note, style = MaterialTheme.typography.bodySmall)
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                                TextButton(onClick = { onEdit(item) }) { Text("Edit") }
-                                TextButton(onClick = { deleteTarget = item.id }) {
-                                    Text("Request Delete", color = MaterialTheme.colorScheme.error)
-                                }
-                            }
                         }
                     }
                 }
             }
         }
-    }
-    deleteTarget?.let { id ->
-        AlertDialog(
-            onDismissRequest = { deleteTarget = null },
-            title = { Text("Request settlement deletion?") },
-            text = { Text("The settlement will be removed only after approval from the connected party.") },
-            confirmButton = {
-                TextButton(onClick = { deleteTarget = null; onDelete(id) }, enabled = !busy) {
-                    Text("Submit Request", color = MaterialTheme.colorScheme.error)
-                }
-            },
-            dismissButton = { TextButton(onClick = { deleteTarget = null }) { Text("Cancel") } }
-        )
     }
 }
 
@@ -1355,40 +1480,164 @@ private fun OnlinePartySettlementPage(
 private fun OnlinePartySettlementEditPage(
     draft: PartyEntryDraft,
     transactions: List<OnlinePartyTransaction>,
+    settlements: List<OnlinePartySettlement>,
     busy: Boolean,
     onBack: () -> Unit,
-    onSave: (PartyEntryDraft) -> Unit
+    onSave: (PartyEntryDraft) -> Unit,
+    onDelete: (String) -> Unit
 ) {
+    var showDeleteConfirmation by remember { mutableStateOf(false) }
     var amount by remember(draft) { mutableStateOf(draft.amount) }
     var date by remember(draft) { mutableStateOf(draft.date) }
     var note by remember(draft) { mutableStateOf(draft.note) }
-    val valid = (amount.toDoubleOrNull() ?: 0.0) > 0.0 && runCatching { LocalDate.parse(date) }.isSuccess
-    Dialog(onDismissRequest = onBack, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Column(Modifier.fillMaxSize().background(Color.White).padding(horizontal = 20.dp, vertical = 12.dp)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") }
-                Text(if (draft.targetId == null) "Add Settlement" else "Edit Settlement",
-                    style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-            }
-            Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                Text("This settlement request will be shared after the connected party approves it.",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                OutlinedTextField(amount, { amount = it.filter { c -> c.isDigit() || c == '.' } },
-                    modifier = Modifier.fillMaxWidth(), label = { Text("Settlement amount") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+
+    val linked = transactions.firstOrNull { it.id == draft.transactionId }
+    val alreadySettledExcludingCurrent = settlements
+        .filter { it.transactionId == draft.transactionId && it.id != draft.targetId }
+        .sumOf { it.amount }
+    val remainingAllowed = linked?.let {
+        (it.amount - alreadySettledExcludingCurrent).coerceAtLeast(0.0)
+    } ?: 0.0
+    val amountValue = amount.toDoubleOrNull()
+    val exceedsRemaining = amountValue != null && amountValue > remainingAllowed + 0.000001
+    val valid = amountValue != null && amountValue > 0.0 &&
+        !exceedsRemaining && runCatching { LocalDate.parse(date) }.isSuccess
+
+    Dialog(onDismissRequest = onBack) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(28.dp),
+            color = Color.White,
+            tonalElevation = 8.dp
+        ) {
+            Column(
+                Modifier.fillMaxWidth().padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    if (draft.targetId == null) "Add Settlement" else "Edit Settlement",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = Color(0xFF172033)
+                )
+                Text(
+                    "Remaining amount: ${money(remainingAllowed)}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color(0xFF64748B)
+                )
+                OutlinedTextField(
+                    value = amount,
+                    onValueChange = { amount = it.filter { c -> c.isDigit() || c == '.' } },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Settlement amount") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(16.dp),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
+                )
+                if (exceedsRemaining) {
+                    Text(
+                        "Amount cannot exceed the remaining balance of ${money(remainingAllowed)}.",
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
                 OnlinePartyDateField(date, { date = it }, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(note, { note = it }, modifier = Modifier.fillMaxWidth(),
-                    label = { Text("Note (optional)") })
-                val linked = transactions.firstOrNull { it.id == draft.transactionId }
-                if (linked != null) Text("Linked transaction: ${money(linked.amount)}",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            Button(onClick = onBack, modifier = Modifier.fillMaxWidth().height(50.dp)) { Text("Cancel") }
-            Spacer(Modifier.height(8.dp))
-            Button(onClick = { onSave(draft.copy(amount = amount, date = date, note = note)) },
-                modifier = Modifier.fillMaxWidth().height(50.dp), enabled = !busy && valid) {
-                Text(if (busy) "Submitting..." else "Request Approval")
+                OutlinedTextField(
+                    value = note,
+                    onValueChange = { note = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Note (optional)") },
+                    shape = RoundedCornerShape(16.dp),
+                    maxLines = 3
+                )
+                if (linked != null) {
+                    Text(
+                        "Transaction amount: ${money(linked.amount)}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color(0xFF64748B)
+                    )
+                }
+                if (draft.targetId != null) {
+                    TextButton(
+                        onClick = { showDeleteConfirmation = true },
+                        enabled = !busy,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Delete", color = Color(0xFFDC2626), fontWeight = FontWeight.SemiBold)
+                    }
+                }
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = onBack,
+                        enabled = !busy,
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(14.dp)
+                    ) { Text("Cancel") }
+                    Button(
+                        onClick = { onSave(draft.copy(amount = amount, date = date, note = note)) },
+                        modifier = Modifier.weight(1f),
+                        enabled = !busy && valid,
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Text(if (busy) "Submitting..." else "Send for Approval")
+                    }
+                }
             }
         }
+    }
+
+    if (showDeleteConfirmation && draft.targetId != null) {
+        AlertDialog(
+            onDismissRequest = { showDeleteConfirmation = false },
+            shape = RoundedCornerShape(28.dp),
+            containerColor = Color.White,
+            tonalElevation = 8.dp,
+            titleContentColor = Color(0xFF172033),
+            textContentColor = Color(0xFF64748B),
+            title = {
+                Text("Request settlement deletion?", fontWeight = FontWeight.Bold)
+            },
+            text = {
+                Text("This settlement will be sent to the connected party for approval. It will be removed only after approval.")
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showDeleteConfirmation = false
+                        onDelete(draft.targetId)
+                    },
+                    enabled = !busy
+                ) {
+                    Text("Send Delete Request", color = Color(0xFFDC2626), fontWeight = FontWeight.SemiBold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteConfirmation = false }) {
+                    Text("Cancel", color = Color(0xFF64748B))
+                }
+            }
+        )
+    }
+}
+
+
+/**
+ * Converts the server-side outstanding-principal validation into a clear
+ * approval message. Other errors are preserved for troubleshooting.
+ */
+private fun settlementApprovalErrorMessage(error: Throwable): String {
+    val messages = generateSequence(error) { it.cause }
+        .mapNotNull { it.message }
+        .joinToString(" ")
+        .lowercase()
+
+    return when {
+        "settlement amount exceeds the outstanding principal" in messages ||
+            "edited settlement exceeds the outstanding principal" in messages ->
+            "This settlement cannot be approved because another approved settlement has already reduced the outstanding balance. Please review the latest balance. This request is still pending; you can reject it if it is no longer valid."
+        else -> error.message ?: "Could not process the approval. Please try again."
     }
 }

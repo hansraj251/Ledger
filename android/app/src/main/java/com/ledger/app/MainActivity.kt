@@ -716,8 +716,13 @@ fun setDailyExpenseScreenVisible(visible: Boolean) {
                     showPlayScreen = true
                 }
 
-                BackHandler(enabled = showAttendanceScreen || showStaffAttendanceScreen || showDailyExpenseScreen || showGroupSharingScreen || showCalculateScreen || showWriteScreen || showSalesScreen || showPlayScreen || showSupplyScreen || showChatScreen || showFeatureScreen || showLedgerScreen || showBusinessScreen) {
-                    if (showStaffAttendanceScreen) {
+                BackHandler(enabled = showOnlinePartyScreen || showAttendanceScreen || showStaffAttendanceScreen || showDailyExpenseScreen || showGroupSharingScreen || showCalculateScreen || showWriteScreen || showSalesScreen || showPlayScreen || showSupplyScreen || showChatScreen || showFeatureScreen || showLedgerScreen || showBusinessScreen) {
+                    if (showOnlinePartyScreen) {
+                        showOnlinePartyScreen = false
+                        openOnlinePartyInviteOnOpen = false
+                        selectedOnlinePartyConnectionId = null
+                        showLedgerScreen = true
+                    } else if (showStaffAttendanceScreen) {
                         showStaffAttendanceScreen = false
                     } else if (showAttendanceScreen) {
                         showAttendanceScreen = false
@@ -1434,6 +1439,7 @@ LaunchedEffect(showOnePartyReport, selectedReportParty?.id) {
                             showOnlinePartyScreen = false
                             openOnlinePartyInviteOnOpen = false
                             selectedOnlinePartyConnectionId = null
+                            showLedgerScreen = true
                         },
                         initialConnectionId = selectedOnlinePartyConnectionId,
                         openInviteOnStart = openOnlinePartyInviteOnOpen

@@ -38,6 +38,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.NotificationsNone
 import androidx.compose.material.icons.outlined.Chat
 import androidx.compose.material.icons.outlined.BusinessCenter
 import androidx.compose.material.icons.outlined.Extension
@@ -479,7 +480,7 @@ fun LedgerBottomNavigation(
                         else -> selectedTab == "feature"
                     }
                     val label = when (destination) {
-                        "home" -> "Home"
+                        "home" -> "Updates"
                         "chat" -> "Chat"
                         "expenses" -> "Expense"
                         "write" -> "Write"
@@ -491,7 +492,7 @@ fun LedgerBottomNavigation(
                         else -> "Feature"
                     }
                     val icon = when (destination) {
-                        "home" -> Icons.Outlined.Home
+                        "home" -> Icons.Outlined.NotificationsNone
                         "chat" -> Icons.Outlined.Chat
                         "expenses" -> Icons.Outlined.AccountBalanceWallet
                         "write" -> Icons.Outlined.EditNote
@@ -563,7 +564,7 @@ fun LedgerBottomNavigation(
     if (showFooterSettings) {
         val sectionLabel: (String) -> String = { section ->
             when (section) {
-                "home" -> "Home"
+                "home" -> "Updates"
                 "ledger" -> "Ledger"
                 "business" -> "Business"
                 "expenses" -> "Expense"
@@ -590,8 +591,9 @@ fun LedgerBottomNavigation(
         }
         val availableDefaultSections = footerOrder.filter(sectionEnabled)
         if (defaultOpeningSection !in availableDefaultSections) {
-            defaultOpeningSection = "home"
-            preferences.edit().putString("default_opening_section", "home").apply()
+            val fallbackSection = if (showLedger) "ledger" else "home"
+            defaultOpeningSection = fallbackSection
+            preferences.edit().putString("default_opening_section", fallbackSection).apply()
         }
 
         Dialog(
@@ -704,8 +706,9 @@ fun LedgerBottomNavigation(
                                                         "play" -> { showPlay = enabled; preferences.edit().putBoolean("show_play", enabled).apply() }
                                                     }
                                                     if (!enabled && defaultOpeningSection == section) {
-                                                        defaultOpeningSection = "home"
-                                                        preferences.edit().putString("default_opening_section", "home").apply()
+                                                        val fallbackSection = if (showLedger) "ledger" else "home"
+                                                        defaultOpeningSection = fallbackSection
+                                                        preferences.edit().putString("default_opening_section", fallbackSection).apply()
                                                     }
                                                 }
                                             )
@@ -747,7 +750,7 @@ fun LedgerBottomNavigation(
     if (showDefaultSectionMenu) {
         val pickerSectionLabel: (String) -> String = { section ->
             when (section) {
-                "home" -> "Home"
+                "home" -> "Updates"
                 "ledger" -> "Ledger"
                 "business" -> "Business"
                 "expenses" -> "Expense"

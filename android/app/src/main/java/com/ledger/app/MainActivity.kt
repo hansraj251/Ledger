@@ -579,7 +579,7 @@ override fun onNewIntent(intent: Intent) {
                     getSharedPreferences("ledger_footer_settings", android.content.Context.MODE_PRIVATE)
                 }
                 val startupFooterSection = remember {
-                    val saved = footerStartupPrefs.getString("default_opening_section", "home") ?: "home"
+                    val saved = footerStartupPrefs.getString("default_opening_section", "ledger") ?: "ledger"
                     val enabled = when (saved) {
                         "chat" -> footerStartupPrefs.getBoolean("show_chat", true)
                         "expenses" -> footerStartupPrefs.getBoolean("show_expense", true)
@@ -592,7 +592,7 @@ override fun onNewIntent(intent: Intent) {
                         "home", "feature" -> true
                         else -> false
                     }
-                    if (enabled) saved else "home"
+                    if (enabled) saved else if (footerStartupPrefs.getBoolean("show_ledger", true)) "ledger" else "home"
                 }
 
                 var openDailyExpenseReportOnLaunch by remember { mutableStateOf(false) }
@@ -760,38 +760,118 @@ fun setDailyExpenseScreenVisible(visible: Boolean) {
                     showPlayScreen = true
                 }
 
-                BackHandler(enabled = showOnlinePartyScreen || showAttendanceScreen || showStaffAttendanceScreen || showDailyExpenseScreen || showGroupSharingScreen || showCalculateScreen || showWriteScreen || showSalesScreen || showPlayScreen || showSupplyScreen || showChatScreen || showFeatureScreen || showLedgerScreen || showBusinessScreen) {
-                    if (showOnlinePartyScreen) {
-                        showOnlinePartyScreen = false
-                        openOnlinePartyInviteOnOpen = false
-                        selectedOnlinePartyConnectionId = null
-                        showLedgerScreen = true
-                    } else if (showStaffAttendanceScreen) {
+                val openDefaultFooterSection: () -> Unit = {
+                    val savedSection =
+                        footerStartupPrefs.getString("default_opening_section", "ledger") ?: "ledger"
+
+                    val savedSectionEnabled = when (savedSection) {
+                        "chat" -> footerStartupPrefs.getBoolean("show_chat", true)
+                        "expenses" -> footerStartupPrefs.getBoolean("show_expense", true)
+                        "write" -> footerStartupPrefs.getBoolean("show_write", true)
+                        "calculate" -> footerStartupPrefs.getBoolean("show_calculate", true)
+                        "sales" -> footerStartupPrefs.getBoolean("show_sales", true)
+                        "play" -> footerStartupPrefs.getBoolean("show_play", true)
+                        "ledger" -> footerStartupPrefs.getBoolean("show_ledger", true)
+                        "business" -> footerStartupPrefs.getBoolean("show_business", true)
+                        "home", "feature" -> true
+                        else -> false
+                    }
+
+                    val target = if (savedSectionEnabled) {
+                        savedSection
+                    } else if (footerStartupPrefs.getBoolean("show_ledger", true)) {
+                        "ledger"
+                    } else {
+                        "home"
+                    }
+
+                    setDailyExpenseScreenVisible(target == "expenses")
+                    showAttendanceScreen = false
+                    showStaffAttendanceScreen = false
+                    showGroupSharingScreen = false
+                    showCalculateScreen = target == "calculate"
+                    showWriteScreen = target == "write"
+                    showSalesScreen = target == "sales"
+                    showPlayScreen = target == "play"
+                    showSupplyScreen = false
+                    showProfileScreen = false
+                    showChatScreen = target == "chat"
+                    showFeatureScreen = target == "feature"
+                    showLedgerScreen = target == "ledger"
+                    showBusinessScreen = target == "business"
+
+                    showOnlinePartyScreen = false
+                    openOnlinePartyInviteOnOpen = false
+                    selectedOnlinePartyConnectionId = null
+
+                    if (target == "play") {
+                        onlineAccountUserId =
+                            CloudAuthManager(this@MainActivity).currentUser()?.userId.orEmpty()
+                    }
+                }
+
+                val isUpdatesRoot =
+                    !showDailyExpenseScreen &&
+                    !showGroupSharingScreen &&
+                    !showCalculateScreen &&
+                    !showWriteScreen &&
+                    !showSalesScreen &&
+                    !showPlayScreen &&
+                    !showSupplyScreen &&
+                    !showChatScreen &&
+                    !showFeatureScreen &&
+                    !showLedgerScreen &&
+                    !showBusinessScreen &&
+                    !showAttendanceScreen &&
+                    !showStaffAttendanceScreen &&
+                    !showOnlinePartyScreen &&
+                    !showProfileScreen
+
+                val savedDefaultForBack =
+                    footerStartupPrefs.getString("default_opening_section", "ledger") ?: "ledger"
+
+                val savedDefaultEnabledForBack = when (savedDefaultForBack) {
+                    "chat" -> footerStartupPrefs.getBoolean("show_chat", true)
+                    "expenses" -> footerStartupPrefs.getBoolean("show_expense", true)
+                    "write" -> footerStartupPrefs.getBoolean("show_write", true)
+                    "calculate" -> footerStartupPrefs.getBoolean("show_calculate", true)
+                    "sales" -> footerStartupPrefs.getBoolean("show_sales", true)
+                    "play" -> footerStartupPrefs.getBoolean("show_play", true)
+                    "ledger" -> footerStartupPrefs.getBoolean("show_ledger", true)
+                    "business" -> footerStartupPrefs.getBoolean("show_business", true)
+                    "home", "feature" -> true
+                    else -> false
+                }
+
+                val effectiveDefaultForBack =
+                    if (savedDefaultEnabledForBack) savedDefaultForBack
+                    else if (footerStartupPrefs.getBoolean("show_ledger", true)) "ledger"
+                    else "home"
+
+                BackHandler(
+                    enabled =
+                        showOnlinePartyScreen ||
+                        showAttendanceScreen ||
+                        showStaffAttendanceScreen ||
+                        showDailyExpenseScreen ||
+                        showGroupSharingScreen ||
+                        showCalculateScreen ||
+                        showWriteScreen ||
+                        showSalesScreen ||
+                        showPlayScreen ||
+                        showSupplyScreen ||
+                        showChatScreen ||
+                        showFeatureScreen ||
+                        showLedgerScreen ||
+                        showBusinessScreen ||
+                        (isUpdatesRoot && effectiveDefaultForBack != "home")
+                ) {
+                    if (showStaffAttendanceScreen) {
                         showStaffAttendanceScreen = false
                     } else if (showAttendanceScreen) {
                         showAttendanceScreen = false
-                    } else if (showBusinessScreen) {
-                        showBusinessScreen = false
-                    } else if (showLedgerScreen) {
-                        showLedgerScreen = false
-                    } else if (showFeatureScreen) {
-                        showFeatureScreen = false
-                    } else if (showChatScreen) {
-                        showChatScreen = false
-                    } else if (showSupplyScreen) {
-                        showSupplyScreen = false
-                    } else if (showPlayScreen) {
-                        showPlayScreen = false
-                    } else if (showSalesScreen) {
-                        showSalesScreen = false
-                    } else if (showWriteScreen) {
-                        showWriteScreen = false
-                    } else if (showGroupSharingScreen) {
-                        showGroupSharingScreen = false
-                    } else if (showCalculateScreen) {
-                        showCalculateScreen = false
                     } else {
-                        setDailyExpenseScreenVisible(false)
+                        openDefaultFooterSection()
                     }
                 }
 
@@ -1048,6 +1128,7 @@ LaunchedEffect(showOnePartyReport, selectedReportParty?.id) {
                 } else if (showSalesScreen) {
                     SalesDashboardScreen(
                         onBack = { showSalesScreen = false },
+                        onSectionBack = openDefaultFooterSection,
                         isPremium = premiumBillingState.isPremium,
                         onPartiesClick = {
                             showSalesScreen = false
@@ -1504,6 +1585,7 @@ LaunchedEffect(showOnePartyReport, selectedReportParty?.id) {
                     WriteScreen(
                         isPremium = premiumBillingState.isPremium,
                         onHomeClick = { showWriteScreen = false },
+                        onSectionBack = openDefaultFooterSection,
                         onExpensesClick = { showWriteScreen = false; setDailyExpenseScreenVisible(true) },
                         onCalculateClick = { showWriteScreen = false; showCalculateScreen = true },
                         onDataChanged = { googleDriveSyncCoordinator.requestAutoSync() }

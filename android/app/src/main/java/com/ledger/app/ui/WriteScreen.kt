@@ -55,6 +55,7 @@ private val writeMuted = Color(0xFF697386)
 fun WriteScreen(
     isPremium: Boolean,
     onHomeClick: () -> Unit,
+    onSectionBack: () -> Unit = onHomeClick,
     onExpensesClick: () -> Unit,
     onCalculateClick: () -> Unit,
     onDataChanged: () -> Unit = {}
@@ -104,7 +105,7 @@ onSalesClick: () -> Unit = {},
         editingTask = null
     }
     BackHandler(enabled = !editorOpen) {
-        if (selectionMode) clearSelection() else onHomeClick()
+        if (selectionMode) clearSelection() else onSectionBack()
     }
 
     if (editorOpen) {

@@ -59,6 +59,7 @@ import androidx.compose.ui.unit.dp
 @Composable
 fun SalesDashboardScreen(
     onBack: () -> Unit,
+    onSectionBack: () -> Unit = onBack,
     isPremium: Boolean = false,
     onPartiesClick: () -> Unit = onBack,
     onExpensesClick: () -> Unit = {},
@@ -143,7 +144,7 @@ fun SalesDashboardScreen(
     } else if (showOrdersScreen) {
         OrdersScreen(onBack = { showOrdersScreen = false })
     } else {
-        BackHandler(onBack = onBack)
+        BackHandler(onBack = onSectionBack)
         Scaffold(
             topBar = {
                 TopAppBar(

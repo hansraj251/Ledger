@@ -624,8 +624,16 @@ onSalesClick: () -> Unit = {},
         }
     }
 
-    LaunchedEffect(onlineSessionResolved, onlinePartyRefreshTrigger) {
+    LaunchedEffect(onlineSessionResolved, cloudUser?.userId, onlinePartyRefreshTrigger) {
         if (!onlineSessionResolved) return@LaunchedEffect
+
+        // Do not attempt Online Party session restoration when no Ledger Online
+        // account is connected. Offline/local Ledger use must remain unaffected.
+        if (cloudUser?.userId.isNullOrBlank()) {
+            onlinePartiesError = null
+            isOnlinePartiesLoading = false
+            return@LaunchedEffect
+        }
 
         onlinePartiesError = null
         try {

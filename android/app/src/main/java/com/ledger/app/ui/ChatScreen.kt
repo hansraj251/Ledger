@@ -83,9 +83,11 @@ import com.ledger.app.chat.ChatPresenceMember
 import com.ledger.app.chat.ChatConnectivityMonitor
 import com.ledger.app.cloudgroup.CloudAuthManager
 import com.ledger.app.cloudgroup.ChatNotificationState
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import coil.compose.AsyncImage
 
@@ -213,14 +215,16 @@ fun ChatScreen(
             finally { myAvatarUploading = false }
         }
     }
+    // Internet availability and Ledger Online authentication are separate states.
+    // Chat data loading uses chatOnline; the search badge uses this account state.
     var chatOnline by remember { mutableStateOf(false) }
-    var chatOnlineChecking by remember { mutableStateOf(true) }
+    var chatLedgerAccountOnline by remember { mutableStateOf(isLedgerOnline) }
+    var chatLedgerAccountChecking by remember { mutableStateOf(true) }
     var chatOnlineRetry by remember { mutableStateOf(false) }
+
     LaunchedEffect(connectivityMonitor) {
         connectivityMonitor.observe().collect { available ->
             chatOnline = available
-            chatOnlineChecking = false
-            chatOnlineRetry = false
         }
     }
     val tabs = listOf("All", "Groups", "Work", "Personal")
@@ -425,11 +429,23 @@ fun ChatScreen(
     }
 
     fun checkLedgerOnlineConnection() {
-        chatOnlineChecking = true
+        chatLedgerAccountChecking = true
         scope.launch {
-            kotlinx.coroutines.delay(250)
-            chatOnlineChecking = false
-            if (chatOnline) refresh() else chatOnlineRetry = true
+            try {
+                val restoredUser = withContext(Dispatchers.IO) {
+                    cloudAuthManager.restoreSession()
+                }
+                chatLedgerAccountOnline = restoredUser != null
+                chatOnlineRetry = false
+
+                // Refresh chat data only when internet is available.
+                if (chatOnline) refresh()
+            } catch (_: Exception) {
+                chatLedgerAccountOnline = false
+                chatOnlineRetry = true
+            } finally {
+                chatLedgerAccountChecking = false
+            }
         }
     }
 
@@ -2078,10 +2094,10 @@ fun ChatScreen(
                             }
                         }
                     },
-                    isLedgerOnline = chatOnline,
-                    isOnlineChecking = chatOnlineChecking,
+                    isLedgerOnline = chatLedgerAccountOnline,
+                    isOnlineChecking = chatLedgerAccountChecking,
                     onCheckOnlineClick = { checkLedgerOnlineConnection() },
-                    showRetry = chatOnlineRetry
+                    showRetry = chatOnlineRetry && chatLedgerAccountOnline
                 )
             }
         },

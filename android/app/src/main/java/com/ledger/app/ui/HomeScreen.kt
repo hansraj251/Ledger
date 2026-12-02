@@ -599,10 +599,11 @@ onSalesClick: () -> Unit = {},
         } catch (error: Exception) {
             // Keep the cached Online Party cards visible during temporary
             // connectivity failures; do not show raw/red network errors on Home.
-            onlinePartiesError = if (error.isConnectivityError()) {
-                null
-            } else {
-                error.message ?: "Unable to load Online Parties."
+            val errorMessage = error.message.orEmpty()
+            onlinePartiesError = when {
+                error.isConnectivityError() ||
+                    errorMessage.contains("Please sign in to your Online Account", ignoreCase = true) -> null
+                else -> errorMessage.ifBlank { "Unable to load Online Parties." }
             }
         } finally {
             isOnlinePartiesLoading = false

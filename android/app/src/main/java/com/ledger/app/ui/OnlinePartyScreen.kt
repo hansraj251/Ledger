@@ -224,7 +224,8 @@ fun OnlinePartyScreen(
                     "settlement" -> (if (updated.targetId == null) "settlement_add" else "settlement_edit") to updated.targetId
                     "delete_transaction" -> "transaction_delete" to updated.targetId
                     "delete_interest" -> "interest_delete" to updated.targetId
-                    else -> "settlement_delete" to updated.targetId
+                    "delete_settlement" -> "settlement_delete" to updated.targetId
+                    else -> error("Unsupported Online Party entry kind: ${updated.kind}")
                 }
                 val finalPayload = if (requestType.endsWith("_delete")) repository.payload { } else payload
                 withContext(Dispatchers.IO) {
@@ -233,6 +234,11 @@ fun OnlinePartyScreen(
                 entryDraft = null
                 refreshLedger(connection)
             } catch (e: Exception) {
+                android.util.Log.e(
+                    "OnlinePartyDebug",
+                    "submitEntry failed: kind=${updated.kind}, targetId=${updated.targetId}",
+                    e
+                )
                 handleOnlinePartyError(e, "Could not submit request.") {
                     refreshLedger(connection)
                 }
@@ -2427,10 +2433,20 @@ private fun friendlyOnlinePartyValidationMessage(error: Throwable): String? {
         .joinToString(" ")
         .lowercase()
 
-    return if ("edited principal cannot be lower than active settlements" in messages) {
-        "The principal amount cannot be lower than the total of active settlements. Please increase the principal amount or review the existing settlements."
-    } else {
-        null
+    return when {
+        "edited principal cannot be lower than active settlements" in messages ->
+            "The principal amount cannot be lower than the total of active settlements. Please increase the principal amount or review the existing settlements."
+
+        "a matching pending change already exists" in messages ||
+        "idempotency key was already used" in messages ->
+            "A request for this Settlement is already pending. Please wait for the existing request to be approved or rejected before submitting another change."
+
+        "active settlement not found in this connection" in messages ||
+        "cannot delete transaction with active settlements" in messages ||
+        "transaction has active settlements" in messages ->
+            "This transaction has active settlements. Delete those settlements first, then try deleting the transaction."
+
+        else -> null
     }
 }
 

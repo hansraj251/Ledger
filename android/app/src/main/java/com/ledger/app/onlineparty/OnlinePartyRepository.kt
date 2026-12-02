@@ -360,7 +360,12 @@ class OnlinePartyRepository(context: Context) {
         requestType: String,
         targetRecordId: String? = null,
         payload: kotlinx.serialization.json.JsonObject
-    ): String = client.postgrest.rpc(
+    ): String {
+        android.util.Log.d(
+            "OnlinePartyDebug",
+            "connectionId=$connectionId, requestType=$requestType, targetRecordId=$targetRecordId"
+        )
+        return client.postgrest.rpc(
         "submit_online_party_request",
         buildJsonObject {
             put("p_connection_id", connectionId)
@@ -371,6 +376,7 @@ class OnlinePartyRepository(context: Context) {
             put("p_idempotency_key", "android-online-party-${UUID.randomUUID()}")
         }
     ).decodeAs<String>()
+    }
 
     suspend fun respondRequest(requestId: String, approve: Boolean, note: String = ""): String =
         client.postgrest.rpc(

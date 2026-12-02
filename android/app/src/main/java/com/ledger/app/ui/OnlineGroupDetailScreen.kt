@@ -1,6 +1,8 @@
 package com.ledger.app.ui
 
 import com.ledger.app.data.CurrencySettings
+import com.ledger.app.chat.ChatRepository
+import coil.compose.AsyncImage
 
 
 import androidx.compose.ui.text.font.FontWeight
@@ -95,6 +97,9 @@ fun OnlineGroupDetailScreen(
     val repository = remember {
         CloudGroupRepository(CloudSupabaseRemoteDataSource())
     }
+    val chatRepository = remember(context) {
+        ChatRepository(context)
+    }
     val scope = rememberCoroutineScope()
 
     var group by remember(groupId) {
@@ -114,6 +119,35 @@ fun OnlineGroupDetailScreen(
     var isBusy by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var isOffline by remember(groupId) { mutableStateOf(false) }
+    var memberAvatarUrls by remember(groupId) {
+        mutableStateOf<Map<String, String>>(emptyMap())
+    }
+
+    val profileUserIds = members
+        .mapNotNull { it.userId?.takeIf(String::isNotBlank) }
+        .distinct()
+
+    LaunchedEffect(profileUserIds) {
+        if (profileUserIds.isEmpty()) {
+            memberAvatarUrls = emptyMap()
+        } else {
+            try {
+                memberAvatarUrls = withContext(Dispatchers.IO) {
+                    chatRepository.userProfiles(profileUserIds)
+                        .mapNotNull { (userId, profile) ->
+                            profile.avatarUrl
+                                .takeIf { it.isNotBlank() }
+                                ?.let { userId to it }
+                        }
+                        .toMap()
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                // Keep initials when profile photos are unavailable.
+            }
+        }
+    }
 
     var showAddDialog by remember { mutableStateOf(false) }
     var showEditGroupDialog by remember { mutableStateOf(false) }
@@ -904,21 +938,33 @@ fun OnlineGroupDetailScreen(
                                                 horizontalArrangement = Arrangement.SpaceBetween,
                                                 verticalAlignment = Alignment.CenterVertically
                                             ) {
+                                                val memberAvatarUrl =
+                                                    member.userId?.let { memberAvatarUrls[it] }.orEmpty()
                                                 Box(
-    modifier = Modifier
-        .size(44.dp)
-        .background(
-            MaterialTheme.colorScheme.primaryContainer,
-            androidx.compose.foundation.shape.CircleShape
-        ),
-    contentAlignment = Alignment.Center
-) {
-    Text(
-        text = member.memberName.trim().take(1).uppercase().ifBlank { "M" },
-        color = MaterialTheme.colorScheme.onPrimaryContainer,
-        fontWeight = FontWeight.SemiBold
-    )
-}
+                                                    modifier = Modifier
+                                                        .size(44.dp)
+                                                        .clip(androidx.compose.foundation.shape.CircleShape)
+                                                        .background(
+                                                            MaterialTheme.colorScheme.primaryContainer,
+                                                            androidx.compose.foundation.shape.CircleShape
+                                                        ),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    if (memberAvatarUrl.isNotBlank()) {
+                                                        AsyncImage(
+                                                            model = memberAvatarUrl,
+                                                            contentDescription = "${member.memberName} profile photo",
+                                                            modifier = Modifier.fillMaxSize(),
+                                                            contentScale = androidx.compose.ui.layout.ContentScale.Crop
+                                                        )
+                                                    } else {
+                                                        Text(
+                                                            text = member.memberName.trim().take(1).uppercase().ifBlank { "M" },
+                                                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                            fontWeight = FontWeight.SemiBold
+                                                        )
+                                                    }
+                                                }
 Spacer(Modifier.width(12.dp))
 Column(
     modifier = Modifier.weight(1f)
@@ -1162,12 +1208,23 @@ Column(
                             color = MaterialTheme.colorScheme.primaryContainer
                         ) {
                             Box(contentAlignment = Alignment.Center) {
-                                Text(
-                                    detailMember.memberName.trim().take(1).uppercase(),
-                                    style = MaterialTheme.typography.titleLarge,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer
-                                )
+                                val detailAvatarUrl =
+                                    detailMember.userId?.let { memberAvatarUrls[it] }.orEmpty()
+                                if (detailAvatarUrl.isNotBlank()) {
+                                    AsyncImage(
+                                        model = detailAvatarUrl,
+                                        contentDescription = "${detailMember.memberName} profile photo",
+                                        modifier = Modifier.fillMaxSize(),
+                                        contentScale = androidx.compose.ui.layout.ContentScale.Crop
+                                    )
+                                } else {
+                                    Text(
+                                        detailMember.memberName.trim().take(1).uppercase(),
+                                        style = MaterialTheme.typography.titleLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                                    )
+                                }
                             }
                         }
                         Spacer(Modifier.width(12.dp))

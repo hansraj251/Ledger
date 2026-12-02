@@ -354,6 +354,9 @@ onSalesClick: () -> Unit = {},
     var onlinePartyAvatars by remember(onlinePartyRepository, cachedOnlinePartyUserId) {
         mutableStateOf(emptyMap<String, String>())
     }
+    var partyAvatarUrls by remember {
+        mutableStateOf<Map<String, String>>(emptyMap())
+    }
     var onlinePartyUserId by remember { mutableStateOf(cachedOnlinePartyUserId) }
     var onlinePartyUserEmail by remember { mutableStateOf("") }
     var isOnlinePartiesLoading by remember {
@@ -3152,6 +3155,9 @@ item {
                 ) { party ->
                     PartyCard(
                         party = party,
+                        avatarUrl = party.email.trim().lowercase().let {
+                            partyAvatarUrls[it].orEmpty()
+                        },
                         balance = uiState.partyBalances[party.id] ?: 0.0,
                         receivableEmiBalance = partyReceivableEmiBalances[party.id] ?: 0.0,
                         payableEmiBalance = partyPayableEmiBalances[party.id] ?: 0.0,
@@ -3729,14 +3735,36 @@ title = { Text("Delete Party?") },
         isLoadingLedgerContacts = true
         scope.launch {
             try {
-                ledgerContacts = linkedContactRepository.linkedContacts()
-                    .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.displayName.ifBlank { it.email } })
+                val contacts = linkedContactRepository.linkedContacts()
+                ledgerContacts = contacts.sortedWith(
+                    compareBy(String.CASE_INSENSITIVE_ORDER) { it.displayName.ifBlank { it.email } }
+                )
+                partyAvatarUrls = contacts
+                    .filter { it.email.isNotBlank() && it.avatarUrl.isNotBlank() }
+                    .associate { it.email.trim().lowercase() to it.avatarUrl }
             } catch (error: Exception) {
                 ledgerContactsError = error.message?.takeIf { it.isNotBlank() }
                     ?: "Could not load Ledger contacts. Please try again."
             } finally {
                 isLoadingLedgerContacts = false
             }
+        }
+    }
+
+    LaunchedEffect(cloudUser?.userId) {
+        if (cloudUser != null) {
+            try {
+                val contacts = withContext(Dispatchers.IO) {
+                    linkedContactRepository.linkedContacts()
+                }
+                partyAvatarUrls = contacts
+                    .filter { it.email.isNotBlank() && it.avatarUrl.isNotBlank() }
+                    .associate { it.email.trim().lowercase() to it.avatarUrl }
+            } catch (_: Exception) {
+                // Keep initials when contacts or profile photos are unavailable.
+            }
+        } else {
+            partyAvatarUrls = emptyMap()
         }
     }
 
@@ -4634,6 +4662,7 @@ private fun BalanceSummaryCard(
 @Composable
 private fun PartyCard(
     party: PartyEntity,
+    avatarUrl: String = "",
     balance: Double,
     receivableEmiBalance: Double,
     payableEmiBalance: Double,
@@ -4689,7 +4718,14 @@ private fun PartyCard(
                 Box(
                     contentAlignment = Alignment.Center
                 ) {
-                    if (party.isStudent) {
+                    if (avatarUrl.isNotBlank() && !party.isStudent) {
+                        AsyncImage(
+                            model = avatarUrl,
+                            contentDescription = "${party.name} profile photo",
+                            modifier = Modifier.fillMaxSize().clip(CircleShape),
+                            contentScale = ContentScale.Crop
+                        )
+                    } else if (party.isStudent) {
                         Icon(
                             imageVector = Icons.Outlined.School,
                             contentDescription = "Student",

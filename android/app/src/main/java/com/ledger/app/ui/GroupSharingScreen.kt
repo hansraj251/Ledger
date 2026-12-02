@@ -872,28 +872,16 @@ if (selectedGroupSection != "Members") {
                                                 Modifier.combinedClickable(
                                                     onClick = { selectedMemberDetail = member },
                                                     onLongClick = {
-                                                        if (!isPremium) {
-                                                            freeLimitMessage =
-                                                                "Default Share is a Premium feature. Upgrade to Premium to set a member's default share."
-                                                            showFreeLimitDialog = true
-                                                        } else {
-                                                            defaultShareMember = member
-                                                            defaultShareText = decimal(member.defaultShareUnits)
-                                                        }
+                                                        defaultShareMember = member
+                                                        defaultShareText = decimal(member.defaultShareUnits)
                                                     }
                                                 )
                                             } else {
                                                 Modifier.combinedClickable(
                                                     onClick = { selectedMemberDetail = member },
                                                     onLongClick = {
-                                                        if (!isPremium) {
-                                                            freeLimitMessage =
-                                                                "Default Share is a Premium feature. Upgrade to Premium to set a member's default share."
-                                                            showFreeLimitDialog = true
-                                                        } else {
-                                                            defaultShareMember = member
-                                                            defaultShareText = decimal(member.defaultShareUnits)
-                                                        }
+                                                        defaultShareMember = member
+                                                        defaultShareText = decimal(member.defaultShareUnits)
                                                     }
                                                 )
                                             }

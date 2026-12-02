@@ -404,7 +404,6 @@ fun StockManagementScreen(
 
                     y = maxOf(y, chunkStartY + 34f)
                     y += 5f
-                    canvas.drawLine(margin, y, tableRight, y, linePaint)
                     y += 5f
 
                     firstChunk = false

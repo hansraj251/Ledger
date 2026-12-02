@@ -404,12 +404,8 @@ fun ChatScreen(
 
     if (selected != null) {
         val chat = selected!!
+        // reverseLayout keeps the newest message at the bottom immediately.
         val messageListState = rememberLazyListState()
-        LaunchedEffect(chat.id, messages.size) {
-            if (messages.isNotEmpty()) {
-                messageListState.animateScrollToItem(messages.lastIndex)
-            }
-        }
         LaunchedEffect(chat.id, chat.type, chat.requestStatus) {
             if (chat.type == "direct" && chat.requestStatus == "accepted") {
                 launch {
@@ -585,9 +581,9 @@ fun ChatScreen(
                         modifier = Modifier.weight(1f).fillMaxWidth(),
                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 16.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
-                        reverseLayout = false
+                        reverseLayout = true
                     ) {
-                        items(messages, key = { it.id }) { msg ->
+                        items(messages.asReversed(), key = { it.id }) { msg ->
                             val mine = msg.senderId == repository.currentUserId()
                             val attachmentPath = msg.attachmentPath.orEmpty()
                             val localAttachmentFile = msg.localAttachmentPath?.let { java.io.File(it) }

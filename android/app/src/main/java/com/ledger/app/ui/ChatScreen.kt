@@ -7,10 +7,18 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.core.content.FileProvider
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
@@ -22,6 +30,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.Reply
 import androidx.compose.material.icons.outlined.PersonAdd
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Search
@@ -40,17 +49,22 @@ import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Forward
-import androidx.compose.material.icons.outlined.Reply
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.activity.compose.BackHandler
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import kotlin.math.roundToInt
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -112,6 +126,7 @@ fun ChatScreen(
     val cloudAuthManager = remember(context) { CloudAuthManager(context) }
     val connectivityMonitor = remember(context) { ChatConnectivityMonitor(context) }
     val scope = rememberCoroutineScope()
+    val messageInputFocusRequester = remember { FocusRequester() }
     var conversations by remember { mutableStateOf<List<ChatConversation>>(emptyList()) }
     var selectedConversationIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var bulkActionMenuOpen by remember { mutableStateOf(false) }
@@ -155,7 +170,6 @@ fun ChatScreen(
     var selectedMessageIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var replyTarget by remember { mutableStateOf<ChatMessage?>(null) }
     var editMessageTarget by remember { mutableStateOf<ChatMessage?>(null) }
-    var editMessageText by remember { mutableStateOf("") }
     var messageDeleteDialogOpen by remember { mutableStateOf(false) }
     var messageDeleteBusy by remember { mutableStateOf(false) }
     var forwardDialogOpen by remember { mutableStateOf(false) }
@@ -323,6 +337,8 @@ fun ChatScreen(
             selected = item
             selectedMessageIds = emptySet()
             replyTarget = null
+            editMessageTarget = null
+            messageText = ""
             busy = true
             error = null
             messages = repository.cachedMessages(item.id)
@@ -372,6 +388,8 @@ fun ChatScreen(
         error = null
         selectedMessageIds = emptySet()
         replyTarget = null
+        editMessageTarget = null
+        messageText = ""
         selected = null
         peerHasReadLatest = false
         val returnToContacts = openedFromContacts
@@ -670,12 +688,23 @@ fun ChatScreen(
                     ChatMessageSelectionHeader(
                         count = selectedMessageIds.size,
                         canForward = selectedMessages.isNotEmpty() && selectedMessages.none { it.isDeleted },
+                        canReply = selectedMessages.size == 1 && !selectedMessages.single().isDeleted,
                         canEdit = selectedMessages.size == 1 && selectedMessages.single().senderId == repository.currentUserId() && !selectedMessages.single().isDeleted,
                         onCancel = { selectedMessageIds = emptySet() },
+                        onReply = {
+                            selectedMessages.singleOrNull()?.let {
+                                replyTarget = it
+                                editMessageTarget = null
+                                selectedMessageIds = emptySet()
+                            }
+                        },
                         onEdit = {
                             selectedMessages.singleOrNull()?.let {
                                 editMessageTarget = it
-                                editMessageText = it.body
+                                replyTarget = null
+                                messageText = it.body
+                                selectedMessageIds = emptySet()
+                                messageInputFocusRequester.requestFocus()
                             }
                         },
                         onDelete = { messageDeleteDialogOpen = true },
@@ -783,16 +812,30 @@ fun ChatScreen(
                             tonalElevation = 3.dp
                         ) {
                             Column {
-                                replyTarget?.let { target ->
+                                if (editMessageTarget != null) {
+                                    val target = editMessageTarget!!
                                     Row(
                                         Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 8.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Column(Modifier.weight(1f).background(Color(0xFFF2F4F7), RoundedCornerShape(10.dp)).padding(horizontal = 10.dp, vertical = 7.dp)) {
-                                            Text("Replying to message", style = MaterialTheme.typography.labelSmall, color = Color(0xFF175CD3), fontWeight = FontWeight.SemiBold)
-                                            Text(target.body.ifBlank { target.attachmentName ?: "Attachment" }, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = Color(0xFF475467))
+                                        Column(Modifier.weight(1f).background(Color(0xFFEAF2FF), RoundedCornerShape(10.dp)).padding(horizontal = 10.dp, vertical = 7.dp)) {
+                                            Text("Editing message", style = MaterialTheme.typography.labelSmall, color = Color(0xFF175CD3), fontWeight = FontWeight.SemiBold)
+                                            Text(target.body, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = Color(0xFF475467))
                                         }
-                                        IconButton(onClick = { replyTarget = null }) { Icon(Icons.Outlined.Close, contentDescription = "Cancel reply") }
+                                        IconButton(onClick = { editMessageTarget = null; messageText = "" }) { Icon(Icons.Outlined.Close, contentDescription = "Cancel edit") }
+                                    }
+                                } else {
+                                    replyTarget?.let { target ->
+                                        Row(
+                                            Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 8.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Column(Modifier.weight(1f).background(Color(0xFFF2F4F7), RoundedCornerShape(10.dp)).padding(horizontal = 10.dp, vertical = 7.dp)) {
+                                                Text("Replying to message", style = MaterialTheme.typography.labelSmall, color = Color(0xFF175CD3), fontWeight = FontWeight.SemiBold)
+                                                Text(target.body.ifBlank { target.attachmentName ?: "Attachment" }, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = Color(0xFF475467))
+                                            }
+                                            IconButton(onClick = { replyTarget = null }) { Icon(Icons.Outlined.Close, contentDescription = "Cancel reply") }
+                                        }
                                     }
                                 }
                                 Row(
@@ -820,8 +863,8 @@ fun ChatScreen(
                                             }
                                         }
                                     },
-                                    modifier = Modifier.weight(1f).height(56.dp),
-                                    placeholder = { Text("Write a message…") },
+                                    modifier = Modifier.weight(1f).height(56.dp).focusRequester(messageInputFocusRequester),
+                                    placeholder = { Text(if (editMessageTarget != null) "Edit message…" else "Write a message…") },
                                     singleLine = true,
                                     shape = RoundedCornerShape(22.dp),
                                     colors = OutlinedTextFieldDefaults.colors(
@@ -835,22 +878,27 @@ fun ChatScreen(
                                         scope.launch {
                                             busy = true
                                             try {
-                                                val replyingTo = replyTarget
-                                                repository.send(chat.id, body, replyingTo?.id, replyingTo?.body)
+                                                val editing = editMessageTarget
+                                                if (editing != null) {
+                                                    repository.editMessage(chat.id, editing.id, body)
+                                                    messages = repository.messages(chat.id)
+                                                    editMessageTarget = null
+                                                } else {
+                                                    val replyingTo = replyTarget
+                                                    repository.send(chat.id, body, replyingTo?.id, replyingTo?.body)
+                                                    messages = repository.cachedMessages(chat.id)
+                                                }
                                                 messageText = ""
                                                 replyTarget = null
                                                 runCatching { repository.setTyping(chat.id, false) }
-                                                messages = repository.cachedMessages(chat.id)
 
-                                                // In reverseLayout, index 0 is the newest message.
-                                                if (messages.isNotEmpty()) {
+                                                if (messages.isNotEmpty() && editing == null) {
                                                     messageListState.animateScrollToItem(0)
                                                 }
-
                                                 conversations = repository.cachedInbox()
                                             } catch (e: Exception) {
                                                 if (selected?.id == chat.id) {
-                                                    error = e.message ?: "Message could not be sent."
+                                                    error = e.message ?: if (editMessageTarget != null) "Message could not be edited." else "Message could not be sent."
                                                 }
                                             }
                                             finally { busy = false }
@@ -865,7 +913,7 @@ fun ChatScreen(
                                         disabledContainerColor = Color(0xFFE4E7EC),
                                         disabledContentColor = Color(0xFF98A2B3)
                                     )
-                                ) { Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send message", modifier = Modifier.size(21.dp)) }
+                                ) { Icon(if (editMessageTarget != null) Icons.Outlined.Check else Icons.AutoMirrored.Filled.Send, contentDescription = if (editMessageTarget != null) "Save edited message" else "Send message", modifier = Modifier.size(21.dp)) }
                                 }
                             }
                         }
@@ -931,28 +979,98 @@ fun ChatScreen(
                             val localAttachmentFile = msg.localAttachmentPath?.let { java.io.File(it) }
                                 ?.takeIf { it.isFile }
                             val hasAttachment = !msg.isDeleted && (attachmentPath.isNotBlank() || localAttachmentFile != null)
+                            val swipeOffset = remember(msg.id) { Animatable(0f) }
+                            val hapticFeedback = LocalHapticFeedback.current
                             Column(Modifier.fillMaxWidth(), horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
-                                Surface(
-                                    modifier = Modifier.combinedClickable(
-                                        onClick = {
-                                            if (selectedMessageIds.isNotEmpty()) {
-                                                selectedMessageIds = if (msg.id in selectedMessageIds) selectedMessageIds - msg.id else selectedMessageIds + msg.id
-                                            }
-                                        },
-                                        onLongClick = {
-                                            selectedMessageIds = if (msg.id in selectedMessageIds) selectedMessageIds - msg.id else selectedMessageIds + msg.id
-                                        }
-                                    ),
-                                    color = if (msg.id in selectedMessageIds) Color(0xFFEAF2FF) else if (mine) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
-                                    shape = if (mine) RoundedCornerShape(20.dp, 20.dp, 5.dp, 20.dp) else RoundedCornerShape(20.dp, 20.dp, 20.dp, 5.dp),
-                                    shadowElevation = if (mine) 0.dp else 1.dp,
-                                    border = when {
-                                        msg.id in selectedMessageIds -> androidx.compose.foundation.BorderStroke(2.dp, Color(0xFF175CD3))
-                                        mine && receiptBorder != null -> androidx.compose.foundation.BorderStroke(1.dp, receiptBorder)
-                                        mine -> null
-                                        else -> androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f))
-                                    }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start,
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
+                                    AnimatedVisibility(
+                                        visible = swipeOffset.value > 8f,
+                                        enter = fadeIn(animationSpec = tween(100)) + scaleIn(animationSpec = tween(100)),
+                                        exit = fadeOut(animationSpec = tween(100))
+                                    ) {
+                                        Icon(
+                                            Icons.AutoMirrored.Outlined.Reply,
+                                            contentDescription = "Reply",
+                                            tint = Color(0xFF175CD3),
+                                            modifier = Modifier.padding(horizontal = 7.dp).size(20.dp)
+                                        )
+                                    }
+                                    Surface(
+                                        modifier = Modifier
+                                            .offset { IntOffset(swipeOffset.value.roundToInt(), 0) }
+                                            .widthIn(min = 112.dp, max = 300.dp)
+                                            .combinedClickable(
+                                                onClick = {
+                                                    if (selectedMessageIds.isNotEmpty()) {
+                                                        selectedMessageIds = if (msg.id in selectedMessageIds) selectedMessageIds - msg.id else selectedMessageIds + msg.id
+                                                    }
+                                                },
+                                                onLongClick = {
+                                                    selectedMessageIds = if (msg.id in selectedMessageIds) selectedMessageIds - msg.id else selectedMessageIds + msg.id
+                                                }
+                                            )
+                                            .pointerInput(msg.id, selectedMessageIds.isEmpty(), msg.isDeleted) {
+                                                val replyThreshold = 64.dp.toPx()
+                                                val maxSwipe = 88.dp.toPx()
+                                                var dragDistance = 0f
+                                                var hapticTriggered = false
+                                                detectHorizontalDragGestures(
+                                                    onHorizontalDrag = { change, dragAmount ->
+                                                        if (selectedMessageIds.isEmpty() && !msg.isDeleted && dragAmount > 0f) {
+                                                            dragDistance = (dragDistance + dragAmount).coerceIn(0f, maxSwipe)
+                                                            scope.launch { swipeOffset.snapTo(dragDistance) }
+                                                            if (dragDistance >= replyThreshold && !hapticTriggered) {
+                                                                hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                                hapticTriggered = true
+                                                            }
+                                                        } else if (dragAmount < 0f) {
+                                                            dragDistance = (dragDistance + dragAmount).coerceAtLeast(0f)
+                                                            scope.launch { swipeOffset.snapTo(dragDistance) }
+                                                        }
+                                                        change.consume()
+                                                    },
+                                                    onDragEnd = {
+                                                        if (
+                                                            dragDistance >= replyThreshold &&
+                                                            selectedMessageIds.isEmpty() &&
+                                                            !msg.isDeleted
+                                                        ) {
+                                                            replyTarget = msg
+                                                            editMessageTarget = null
+                                                        }
+                                                        scope.launch {
+                                                            swipeOffset.animateTo(
+                                                                targetValue = 0f,
+                                                                animationSpec = tween(durationMillis = 180)
+                                                            )
+                                                        }
+                                                        dragDistance = 0f
+                                                    },
+                                                    onDragCancel = {
+                                                        scope.launch {
+                                                            swipeOffset.animateTo(
+                                                                targetValue = 0f,
+                                                                animationSpec = tween(durationMillis = 180)
+                                                            )
+                                                        }
+                                                        dragDistance = 0f
+                                                    }
+                                                )
+                                            },
+                                        color = if (msg.id in selectedMessageIds) Color(0xFFEAF2FF) else if (mine) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
+                                        shape = if (mine) RoundedCornerShape(20.dp, 20.dp, 5.dp, 20.dp) else RoundedCornerShape(20.dp, 20.dp, 20.dp, 5.dp),
+                                        shadowElevation = if (mine) 0.dp else 1.dp,
+                                        border = when {
+                                            msg.id in selectedMessageIds -> androidx.compose.foundation.BorderStroke(2.dp, Color(0xFF175CD3))
+                                            mine && receiptBorder != null -> androidx.compose.foundation.BorderStroke(1.dp, receiptBorder)
+                                            mine -> null
+                                            else -> androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f))
+                                        }
+                                    ) {
                                     Column(Modifier.widthIn(max = 300.dp).padding(horizontal = 14.dp, vertical = 10.dp)) {
                                         if (msg.replyToMessageId != null) {
                                             Surface(
@@ -1036,16 +1154,6 @@ fun ChatScreen(
                                         Spacer(Modifier.height(4.dp))
                                         Text(chatClock(msg.createdAt), style = MaterialTheme.typography.labelSmall, color = if (mine) MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f) else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.align(Alignment.End))
                                     }
-                                }
-                                if (selectedMessageIds.isEmpty() && !msg.isDeleted) {
-                                    TextButton(
-                                        onClick = { replyTarget = msg },
-                                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
-                                        modifier = Modifier.height(26.dp)
-                                    ) {
-                                        Icon(Icons.Outlined.Reply, contentDescription = null, modifier = Modifier.size(14.dp))
-                                        Spacer(Modifier.width(3.dp))
-                                        Text("Reply", style = MaterialTheme.typography.labelSmall)
                                     }
                                 }
                             }
@@ -1055,56 +1163,46 @@ fun ChatScreen(
             }
         }
 
-        if (editMessageTarget != null) {
-            AlertDialog(
-                onDismissRequest = { if (!busy) editMessageTarget = null },
-                title = { Text("Edit message") },
-                text = {
-                    OutlinedTextField(
-                        value = editMessageText,
-                        onValueChange = { editMessageText = it },
-                        modifier = Modifier.fillMaxWidth(),
-                        minLines = 2,
-                        maxLines = 5,
-                        placeholder = { Text("Message") }
-                    )
-                },
-                confirmButton = {
-                    TextButton(
-                        enabled = editMessageText.isNotBlank() && !busy,
-                        onClick = {
-                            val target = editMessageTarget ?: return@TextButton
-                            scope.launch {
-                                busy = true
-                                try {
-                                    repository.editMessage(chat.id, target.id, editMessageText)
-                                    messages = repository.messages(chat.id)
-                                    selectedMessageIds = emptySet()
-                                    editMessageTarget = null
-                                } catch (e: Exception) {
-                                    error = e.message ?: "Message could not be edited."
-                                } finally { busy = false }
-                            }
-                        }
-                    ) { Text(if (busy) "Saving…" else "Save") }
-                },
-                dismissButton = {
-                    TextButton(onClick = { editMessageTarget = null }, enabled = !busy) { Text("Cancel") }
-                }
-            )
-        }
-
         if (messageDeleteDialogOpen) {
             val chosen = messages.filter { it.id in selectedMessageIds }
             val canDeleteEveryone = chosen.isNotEmpty() &&
                 chosen.all { it.senderId == repository.currentUserId() && !it.isDeleted }
-            AlertDialog(
+            Dialog(
                 onDismissRequest = { if (!messageDeleteBusy) messageDeleteDialogOpen = false },
-                title = { Text("Delete ${chosen.size} message${if (chosen.size == 1) "" else "s"}?") },
-                text = { Text("Choose whether to remove the selected messages only from your chat or for every participant.") },
-                confirmButton = {
-                    Column(horizontalAlignment = Alignment.End) {
-                        TextButton(
+                properties = DialogProperties(usePlatformDefaultWidth = false)
+            ) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 22.dp),
+                    shape = RoundedCornerShape(26.dp),
+                    color = Color.White,
+                    shadowElevation = 22.dp
+                ) {
+                    Column(
+                        Modifier.fillMaxWidth().padding(22.dp),
+                        verticalArrangement = Arrangement.spacedBy(13.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Surface(shape = CircleShape, color = Color(0xFFFFF1F0), modifier = Modifier.size(46.dp)) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(Icons.Outlined.Delete, contentDescription = null, tint = Color(0xFFB42318), modifier = Modifier.size(22.dp))
+                                }
+                            }
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    "Delete ${chosen.size} message${if (chosen.size == 1) "" else "s"}?",
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color(0xFF182230)
+                                )
+                                Text("Choose where to remove these messages", style = MaterialTheme.typography.bodySmall, color = Color(0xFF667085))
+                            }
+                        }
+                        Text(
+                            "Delete for me removes the selected messages only from your chat. Delete for everyone removes your messages for all participants.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = Color(0xFF475467)
+                        )
+                        OutlinedButton(
                             enabled = !messageDeleteBusy && chosen.isNotEmpty(),
                             onClick = {
                                 scope.launch {
@@ -1118,9 +1216,15 @@ fun ChatScreen(
                                         error = e.message ?: "Messages could not be deleted for you."
                                     } finally { messageDeleteBusy = false }
                                 }
-                            }
-                        ) { Text("Delete for me") }
-                        TextButton(
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFF344054)),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFE4E7EC))
+                        ) {
+                            Text("Delete for me", fontWeight = FontWeight.SemiBold)
+                        }
+                        Button(
                             enabled = !messageDeleteBusy && canDeleteEveryone,
                             onClick = {
                                 scope.launch {
@@ -1134,14 +1238,26 @@ fun ChatScreen(
                                         error = e.message ?: "Messages could not be deleted for everyone."
                                     } finally { messageDeleteBusy = false }
                                 }
-                            }
-                        ) { Text("Delete for everyone", color = if (canDeleteEveryone) Color(0xFFB42318) else MaterialTheme.colorScheme.onSurfaceVariant) }
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = Color(0xFFB42318),
+                                contentColor = Color.White,
+                                disabledContainerColor = Color(0xFFF2F4F7),
+                                disabledContentColor = Color(0xFF98A2B3)
+                            )
+                        ) {
+                            Text("Delete for everyone", fontWeight = FontWeight.SemiBold)
+                        }
+                        TextButton(
+                            onClick = { messageDeleteDialogOpen = false },
+                            enabled = !messageDeleteBusy,
+                            modifier = Modifier.align(Alignment.End)
+                        ) { Text("Cancel", color = Color(0xFF667085)) }
                     }
-                },
-                dismissButton = {
-                    TextButton(onClick = { messageDeleteDialogOpen = false }, enabled = !messageDeleteBusy) { Text("Cancel") }
                 }
-            )
+            }
         }
 
         if (forwardDialogOpen) {
@@ -2567,8 +2683,10 @@ private fun formatChatLastSeen(rawTimestamp: String): String {
 private fun ChatMessageSelectionHeader(
     count: Int,
     canForward: Boolean,
+    canReply: Boolean,
     canEdit: Boolean,
     onCancel: () -> Unit,
+    onReply: () -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
     onForward: () -> Unit
@@ -2587,6 +2705,11 @@ private fun ChatMessageSelectionHeader(
                 Icon(Icons.Outlined.Close, contentDescription = "Exit message selection")
             }
             Text("$count selected", modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold, color = Color(0xFF182230))
+            if (canReply) {
+                IconButton(onClick = onReply) {
+                    Icon(Icons.AutoMirrored.Outlined.Reply, contentDescription = "Reply to selected message", tint = Color(0xFF175CD3))
+                }
+            }
             if (canEdit) {
                 IconButton(onClick = onEdit) {
                     Icon(Icons.Outlined.Edit, contentDescription = "Edit selected message", tint = Color(0xFF175CD3))

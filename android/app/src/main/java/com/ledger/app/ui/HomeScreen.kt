@@ -58,6 +58,8 @@ import androidx.compose.material.icons.outlined.ReceiptLong
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.CloudDone
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.School
 import androidx.compose.material.icons.outlined.Group
 import androidx.compose.material.icons.outlined.Person
@@ -2648,20 +2650,109 @@ item {
                                             }
                                         }
                                     } else {
-                                        Text(
-                                            text = when (connection.status) {
-                                                "pending" -> if (incoming) "Invitation received" else "Invitation sent"
-                                                "rejected" -> "Rejected"
-                                                "cancelled" -> "Cancelled"
-                                                else -> connection.status
-                                            },
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = if (connection.status == "pending") {
-                                                MaterialTheme.colorScheme.primary
-                                            } else {
-                                                MaterialTheme.colorScheme.onSurfaceVariant
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = when (connection.status) {
+                                                    "pending" -> if (incoming) "Invitation received" else "Invitation sent"
+                                                    "rejected" -> "Rejected"
+                                                    "cancelled" -> "Cancelled"
+                                                    else -> connection.status
+                                                },
+                                                modifier = Modifier.weight(1f),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = if (connection.status == "pending") {
+                                                    MaterialTheme.colorScheme.primary
+                                                } else {
+                                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                                }
+                                            )
+
+                                            if (connection.status == "pending" && !incoming) {
+                                                IconButton(
+                                                    enabled = !onlinePartyActionBusy,
+                                                    onClick = {
+                                                        scope.launch {
+                                                            onlinePartyActionBusy = true
+                                                            try {
+                                                                withContext(Dispatchers.IO) {
+                                                                    onlinePartyRepository.cancelInvitation(connection.id)
+                                                                }
+                                                                onlinePartyRefreshTrigger++
+                                                            } catch (error: Exception) {
+                                                                onlinePartiesError = error.message
+                                                                    ?: "Unable to cancel invitation."
+                                                            } finally {
+                                                                onlinePartyActionBusy = false
+                                                            }
+                                                        }
+                                                    },
+                                                    modifier = Modifier.size(40.dp)
+                                                ) {
+                                                    if (onlinePartyActionBusy) {
+                                                        CircularProgressIndicator(
+                                                            modifier = Modifier.size(16.dp),
+                                                            strokeWidth = 2.dp
+                                                        )
+                                                    } else {
+                                                        Icon(
+                                                            imageVector = Icons.Outlined.Close,
+                                                            contentDescription = "Cancel invitation",
+                                                            tint = MaterialTheme.colorScheme.error,
+                                                            modifier = Modifier.size(20.dp)
+                                                        )
+                                                    }
+                                                }
+                                            } else if (connection.status == "rejected") {
+                                                IconButton(
+                                                    enabled = !onlinePartyActionBusy,
+                                                    onClick = {
+                                                        scope.launch {
+                                                            onlinePartyActionBusy = true
+                                                            try {
+                                                                withContext(Dispatchers.IO) {
+                                                                    val userId = onlinePartyUserId
+                                                                        ?.takeIf { it.isNotBlank() }
+                                                                        ?: onlinePartyRepository.currentUserId()
+                                                                    onlinePartyRepository.removeRejectedInvitation(connection.id)
+                                                                    onlinePartyRepository.removeConnectionFromCache(userId, connection.id)
+                                                                }
+                                                                onlinePartyConnections = onlinePartyConnections.filterNot {
+                                                                    it.id == connection.id
+                                                                }
+                                                                onlinePartyBalances = onlinePartyBalances - connection.id
+                                                                onlinePartyRefreshTrigger++
+                                                            } catch (error: Exception) {
+                                                                onlinePartiesError = if (error.isConnectivityError()) {
+                                                                    "Connection lost. Check your internet connection and try again."
+                                                                } else {
+                                                                    error.message ?: "Unable to delete rejected invitation."
+                                                                }
+                                                            } finally {
+                                                                onlinePartyActionBusy = false
+                                                            }
+                                                        }
+                                                    },
+                                                    modifier = Modifier.size(40.dp)
+                                                ) {
+                                                    if (onlinePartyActionBusy) {
+                                                        CircularProgressIndicator(
+                                                            modifier = Modifier.size(16.dp),
+                                                            strokeWidth = 2.dp
+                                                        )
+                                                    } else {
+                                                        Icon(
+                                                            imageVector = Icons.Outlined.Delete,
+                                                            contentDescription = "Delete rejected invitation",
+                                                            tint = MaterialTheme.colorScheme.error,
+                                                            modifier = Modifier.size(20.dp)
+                                                        )
+                                                    }
+                                                }
                                             }
-                                        )
+                                        }
                                     }
                                 }
                             }
@@ -2719,58 +2810,6 @@ item {
                                         Text("Accept")
                                     }
                                 }
-                            } else if (
-                                connection.status == "pending" &&
-                                connection.inviterUserId == onlinePartyUserId
-                            ) {
-                                TextButton(
-                                    enabled = !onlinePartyActionBusy,
-                                    onClick = {
-                                        scope.launch {
-                                            onlinePartyActionBusy = true
-                                            try {
-                                                withContext(Dispatchers.IO) {
-                                                    onlinePartyRepository.cancelInvitation(connection.id)
-                                                }
-                                                onlinePartyRefreshTrigger++
-                                            } catch (error: Exception) {
-                                                onlinePartiesError = error.message ?: "Unable to cancel invitation."
-                                            } finally {
-                                                onlinePartyActionBusy = false
-                                            }
-                                        }
-                                    }
-                                ) { Text("Cancel invitation") }
-                            } else if (connection.status == "rejected") {
-                                TextButton(
-                                    enabled = !onlinePartyActionBusy,
-                                    onClick = {
-                                        scope.launch {
-                                            onlinePartyActionBusy = true
-                                            try {
-                                                withContext(Dispatchers.IO) {
-                                                    val userId = onlinePartyUserId
-                                                        ?.takeIf { it.isNotBlank() }
-                                                        ?: onlinePartyRepository.currentUserId()
-                                                    onlinePartyRepository.removeRejectedInvitation(connection.id)
-                                                    onlinePartyRepository.removeConnectionFromCache(userId, connection.id)
-                                                }
-                                                onlinePartyConnections = onlinePartyConnections.filterNot { it.id == connection.id }
-                                                onlinePartyBalances = onlinePartyBalances - connection.id
-                                                onlinePartyRefreshTrigger++
-                                            } catch (error: Exception) {
-                                                onlinePartiesError = if (error.isConnectivityError()) {
-                                                    "Connection lost. Check your internet connection and try again."
-                                                } else {
-                                                    error.message ?: "Unable to delete rejected invitation."
-                                                }
-                                            } finally {
-                                                onlinePartyActionBusy = false
-                                            }
-                                        }
-                                    }
-                                ) { Text("Delete") }
-                            }
                         }
                     }
                 }
@@ -4573,6 +4612,7 @@ title = { Text("Delete Party?") },
         )
     }
 
+    }
 }
 
 @Composable

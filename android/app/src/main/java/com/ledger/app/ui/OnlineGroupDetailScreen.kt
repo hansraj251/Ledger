@@ -127,12 +127,27 @@ fun OnlineGroupDetailScreen(
         .mapNotNull { it.userId?.takeIf(String::isNotBlank) }
         .distinct()
 
-    LaunchedEffect(profileUserIds) {
+    // Load saved profile photos first, then refresh them from the server.
+    LaunchedEffect(groupId, profileUserIds) {
         if (profileUserIds.isEmpty()) {
             memberAvatarUrls = emptyMap()
         } else {
             try {
-                memberAvatarUrls = withContext(Dispatchers.IO) {
+                val cachedAvatars = withContext(Dispatchers.IO) {
+                    chatRepository.cachedProfiles(profileUserIds)
+                        .mapNotNull { (userId, profile) ->
+                            profile.avatarUrl
+                                .takeIf { it.isNotBlank() }
+                                ?.let { userId to it }
+                        }
+                        .toMap()
+                }
+
+                // Show local photos immediately without waiting for network.
+                memberAvatarUrls = cachedAvatars
+
+                // Fetch fresh profiles; userProfiles also saves them locally.
+                val refreshedAvatars = withContext(Dispatchers.IO) {
                     chatRepository.userProfiles(profileUserIds)
                         .mapNotNull { (userId, profile) ->
                             profile.avatarUrl
@@ -141,10 +156,14 @@ fun OnlineGroupDetailScreen(
                         }
                         .toMap()
                 }
+
+                // Replace old URLs when the server has a newer photo.
+                memberAvatarUrls = memberAvatarUrls + refreshedAvatars
+
             } catch (error: CancellationException) {
                 throw error
             } catch (_: Exception) {
-                // Keep initials when profile photos are unavailable.
+                // Retain cached photos if the network refresh fails.
             }
         }
     }

@@ -401,6 +401,14 @@ class ChatRepository(context: Context) {
     }
 
     /** Returns public profile metadata only for users connected to the current account. */
+    suspend fun cachedProfiles(userIds: List<String>): Map<String, ChatUserProfile> {
+        val ids = userIds.filter { it.isNotBlank() }.distinct()
+        if (ids.isEmpty()) return emptyMap()
+        return ids.mapNotNull { id ->
+            cachedProfile(id)?.let { id to it }
+        }.toMap()
+    }
+
     suspend fun userProfiles(userIds: List<String>): Map<String, ChatUserProfile> {
         requireUser()
         val ids = userIds.filter { it.isNotBlank() }.distinct()

@@ -260,6 +260,18 @@ class ChatRepository(context: Context) {
         return runCatching { cacheJson.decodeFromString<ChatUserProfile>(raw) }.getOrNull()
     }
 
+    private suspend fun saveProfileCache(profile: ChatUserProfile) {
+        val owner = currentUserId() ?: return
+        writeLocal(localKey(owner, "profile", profile.userId), cacheJson.encodeToString(profile))
+    }
+
+    suspend fun saveContactsCache(items: List<ChatLinkedContact>) {
+        val owner = currentUserId() ?: return
+        val raw = cacheJson.encodeToString(items)
+        writeLocal(localKey(owner, "contacts"), raw)
+        persistNormalizedContacts(owner, items)
+    }
+
     private fun clearMessagesCache(conversationId: String) {
         val userId = currentUserId() ?: return
         cachePrefs.edit().remove(messagesCacheKey(userId, conversationId)).apply()
@@ -333,7 +345,7 @@ class ChatRepository(context: Context) {
             status = row.str("status"),
             about = row.str("about")
         )
-        currentUserId()?.let { writeLocal(localKey(it, "profile", profile.userId), cacheJson.encodeToString(profile)) }
+        saveProfileCache(profile)
         return profile
     }
 
@@ -345,6 +357,16 @@ class ChatRepository(context: Context) {
             put("p_about", about.trim())
             put("p_avatar_url", avatarUrl.trim())
         }).decodeAs<Boolean>()
+
+        val owner = currentUserId() ?: return
+        val cached = cachedProfile(owner)
+        val updated = (cached ?: ChatUserProfile(owner, "", "", "", "", "")).copy(
+            name = name.trim(),
+            status = status.trim(),
+            about = about.trim(),
+            avatarUrl = avatarUrl.trim()
+        )
+        saveProfileCache(updated)
     }
 
     suspend fun uploadMyAvatar(uri: Uri): String {
@@ -399,10 +421,7 @@ class ChatRepository(context: Context) {
                 about = row.str("about")
             )
         }.toMap()
-        val owner = currentUserId()
-        if (owner != null) result.values.forEach { profile ->
-            writeLocal(localKey(owner, "profile", profile.userId), cacheJson.encodeToString(profile))
-        }
+        result.values.forEach { profile -> saveProfileCache(profile) }
         return cachedProfiles + result
     }
 
@@ -427,10 +446,7 @@ class ChatRepository(context: Context) {
             }
         val profiles = userProfiles(contacts.map { it.userId })
         val enriched = contacts.map { it.copy(avatarUrl = profiles[it.userId]?.avatarUrl.orEmpty()) }
-        currentUserId()?.let { owner ->
-            writeLocal(localKey(owner, "contacts"), cacheJson.encodeToString(enriched))
-            persistNormalizedContacts(owner, enriched)
-        }
+        saveContactsCache(enriched)
         return enriched
     }
 

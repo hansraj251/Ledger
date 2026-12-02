@@ -179,12 +179,27 @@ fun ChatScreen(
         scope.launch {
             runCatching { repository.cachedInbox() }.getOrNull()?.let { cached ->
                 conversations = cached
+                val ids = cached.filter { it.type == "direct" }
+                    .map { it.peerUserId }.filter { it.isNotBlank() }.distinct()
+                val cachedProfiles = ids.mapNotNull { id ->
+                    repository.cachedProfile(id)?.let { id to it }
+                }.toMap()
+                profilesByUserId = profilesByUserId + cachedProfiles
             }
             if (!chatOnline) return@launch
             try {
-                conversations = repository.inbox()
-                val directUserIds = conversations.filter { it.type == "direct" }.map { it.peerUserId }
-                runCatching { repository.userProfiles(directUserIds) }.onSuccess { profilesByUserId = it }
+                val latestInbox = repository.inbox()
+                conversations = latestInbox
+                val directUserIds = latestInbox.filter { it.type == "direct" }
+                    .map { it.peerUserId }.filter { it.isNotBlank() }.distinct()
+
+                val cachedProfiles = directUserIds.mapNotNull { id ->
+                    repository.cachedProfile(id)?.let { id to it }
+                }.toMap()
+                profilesByUserId = profilesByUserId + cachedProfiles
+
+                runCatching { repository.userProfiles(directUserIds) }
+                    .onSuccess { profilesByUserId = profilesByUserId + it }
                 error = null
             } catch (e: Exception) {
                 if (chatOnline) error = e.message ?: "Unable to load chats."
@@ -196,19 +211,27 @@ fun ChatScreen(
         scope.launch {
             contactsLoading = true
             contactsError = null
-            runCatching { repository.cachedContacts() }.getOrNull()?.let { cached ->
-                contacts = cached
+
+            val cachedContacts = runCatching { repository.cachedContacts() }
+                .getOrDefault(emptyList())
+            contacts = cachedContacts
+
+            if (!chatOnline) {
+                contactsLoading = false
+                return@launch
             }
-            if (!chatOnline) { contactsLoading = false; return@launch }
+
             try {
                 val latestInbox = repository.inbox()
                 conversations = latestInbox
+
                 val linked = try {
                     repository.linkedContacts()
                 } catch (e: Exception) {
                     contactsError = e.message ?: "Linked contacts could not be loaded."
-                    emptyList()
+                    cachedContacts
                 }
+
                 val merged = linked.associateBy { it.userId }.toMutableMap()
                 latestInbox
                     .filter { it.type == "direct" && it.requestStatus == "accepted" && it.peerUserId.isNotBlank() }
@@ -222,7 +245,8 @@ fun ChatScreen(
                                 sources = "Chat"
                             )
                         } else {
-                            val sourceNames = existing.sources.split(",").map { it.trim() }.filter { it.isNotBlank() }
+                            val sourceNames = existing.sources.split(",")
+                                .map { it.trim() }.filter { it.isNotBlank() }
                             if (sourceNames.none { it.equals("Chat", ignoreCase = true) }) {
                                 merged[conversation.peerUserId] = existing.copy(
                                     sources = (sourceNames + "Chat").joinToString(", ")
@@ -230,7 +254,24 @@ fun ChatScreen(
                             }
                         }
                     }
-                contacts = merged.values.sortedBy { it.displayName.lowercase() }
+
+                val ids = merged.keys.toList()
+                val profiles = runCatching { repository.userProfiles(ids) }
+                    .getOrElse {
+                        ids.mapNotNull { id ->
+                            repository.cachedProfile(id)?.let { id to it }
+                        }.toMap()
+                    }
+
+                val latestContacts = merged.values.map { contact ->
+                    contact.copy(
+                        avatarUrl = profiles[contact.userId]?.avatarUrl
+                            ?.takeIf { it.isNotBlank() } ?: contact.avatarUrl
+                    )
+                }.sortedBy { it.displayName.lowercase() }
+
+                contacts = latestContacts
+                repository.saveContactsCache(latestContacts)
             } catch (e: Exception) {
                 if (chatOnline) contactsError = e.message ?: "Contacts could not be loaded."
             } finally {
@@ -248,6 +289,11 @@ fun ChatScreen(
             error = null
             messages = repository.cachedMessages(item.id)
             peerHasReadLatest = false
+            if (item.type == "direct" && item.peerUserId.isNotBlank()) {
+                repository.cachedProfile(item.peerUserId)?.let { cached ->
+                    profilesByUserId = profilesByUserId + (item.peerUserId to cached)
+                }
+            }
             if (!chatOnline) { busy = false; return@launch }
             messageText = ""
             try {
@@ -530,7 +576,13 @@ fun ChatScreen(
                             peerProfileLoading = true
                             scope.launch {
                                 try {
-                                    peerProfile = repository.userProfiles(listOf(chat.peerUserId))[chat.peerUserId]
+                                    repository.cachedProfile(chat.peerUserId)
+                                        ?.let { peerProfile = it }
+
+                                    if (chatOnline) {
+                                        repository.userProfiles(listOf(chat.peerUserId))[chat.peerUserId]
+                                            ?.let { peerProfile = it }
+                                    }
                                 } catch (e: Exception) {
                                     error = e.message ?: "Contact profile could not be loaded."
                                 } finally {
@@ -1404,9 +1456,19 @@ fun ChatScreen(
                                 profileOpen = true
                                 peerProfileLoading = true
                                 scope.launch {
-                                    try { peerProfile = repository.userProfiles(listOf(item.peerUserId))[item.peerUserId] }
-                                    catch (e: Exception) { error = e.message ?: "Contact profile could not be loaded." }
-                                    finally { peerProfileLoading = false }
+                                    try {
+                                        repository.cachedProfile(item.peerUserId)
+                                            ?.let { peerProfile = it }
+
+                                        if (chatOnline) {
+                                            repository.userProfiles(listOf(item.peerUserId))[item.peerUserId]
+                                                ?.let { peerProfile = it }
+                                        }
+                                    } catch (e: Exception) {
+                                        error = e.message ?: "Contact profile could not be loaded."
+                                    } finally {
+                                        peerProfileLoading = false
+                                    }
                                 }
                             } else {
                                 groupEditName = item.title

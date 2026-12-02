@@ -40,6 +40,7 @@ class LedgerFirebaseMessagingService : FirebaseMessagingService() {
         val notificationType = data["type"]
 
         val defaultTitle = when (notificationType) {
+            "chat_message" -> "New message"
             "attendance_approval" -> "Attendance approval required"
             "staff_invitation" -> "Attendance invitation"
             "supplier_invite_received" -> "Supplier connection request"
@@ -65,6 +66,7 @@ class LedgerFirebaseMessagingService : FirebaseMessagingService() {
         }
 
         val defaultBody = when (notificationType) {
+            "chat_message" -> data["body"] ?: "You have a new message."
             "attendance_approval" -> "A staff member has submitted attendance for approval."
             "staff_invitation" -> "You have received a staff attendance invitation."
             "supplier_invite_received" -> "You have received a supplier connection request."
@@ -100,6 +102,15 @@ class LedgerFirebaseMessagingService : FirebaseMessagingService() {
         val connectionId = data["connection_id"]
         val orderId = data["order_id"]
         val onlinePartyRequestId = data["online_party_request_id"]
+        val conversationId = data["conversation_id"]
+        val messageId = data["message_id"]
+
+        if (notificationType == "chat_message" && !conversationId.isNullOrBlank() &&
+            ChatNotificationState.shouldSuppress(this, conversationId)
+        ) {
+            Log.d(TAG, "Suppressing Chat notification for active conversation=$conversationId")
+            return
+        }
 
         Log.d(
             TAG,
@@ -119,7 +130,9 @@ class LedgerFirebaseMessagingService : FirebaseMessagingService() {
             workplaceId = workplaceId,
             connectionId = connectionId,
             orderId = orderId,
-            onlinePartyRequestId = onlinePartyRequestId
+            onlinePartyRequestId = onlinePartyRequestId,
+            conversationId = conversationId,
+            messageId = messageId
         )
     }
 
@@ -134,7 +147,9 @@ class LedgerFirebaseMessagingService : FirebaseMessagingService() {
         workplaceId: String?,
         connectionId: String?,
         orderId: String?,
-        onlinePartyRequestId: String?
+        onlinePartyRequestId: String?,
+        conversationId: String?,
+        messageId: String?
     ) {
         val manager =
             getSystemService(NOTIFICATION_SERVICE) as NotificationManager
@@ -145,7 +160,7 @@ class LedgerFirebaseMessagingService : FirebaseMessagingService() {
                 "Ledger Notifications",
                 NotificationManager.IMPORTANCE_HIGH
             ).apply {
-                description = "Group, expense, attendance, supplier, purchase order and Online Party notifications"
+                description = "Chat, Group, expense, attendance, supplier, purchase order and Online Party notifications"
             }
             manager.createNotificationChannel(channel)
         }
@@ -169,6 +184,10 @@ class LedgerFirebaseMessagingService : FirebaseMessagingService() {
             if (!onlinePartyRequestId.isNullOrBlank()) {
                 putExtra("online_party_request_id", onlinePartyRequestId)
             }
+            if (!conversationId.isNullOrBlank()) {
+                putExtra("conversation_id", conversationId)
+                putExtra("notification_type", "chat_message")
+            }
         }
 
         val notificationKey = listOfNotNull(
@@ -179,7 +198,9 @@ class LedgerFirebaseMessagingService : FirebaseMessagingService() {
             workplaceId,
             connectionId,
             orderId,
-            onlinePartyRequestId
+            onlinePartyRequestId,
+            conversationId,
+            messageId
         ).joinToString(":").ifBlank { System.currentTimeMillis().toString() }
 
         val notificationCode = notificationKey.hashCode()

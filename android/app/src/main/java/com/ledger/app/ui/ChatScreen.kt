@@ -63,6 +63,7 @@ import com.ledger.app.chat.ChatUserProfile
 import com.ledger.app.chat.ChatRepository
 import com.ledger.app.chat.ChatConnectivityMonitor
 import com.ledger.app.cloudgroup.CloudAuthManager
+import com.ledger.app.cloudgroup.ChatNotificationState
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -103,6 +104,12 @@ fun ChatScreen(
     var confirmBulkDelete by remember { mutableStateOf(false) }
     var bulkActionBusy by remember { mutableStateOf(false) }
     var selected by remember { mutableStateOf<ChatConversation?>(null) }
+    DisposableEffect(selected?.id) {
+        ChatNotificationState.setActiveConversation(context, selected?.id)
+        onDispose {
+            ChatNotificationState.setActiveConversation(context, null)
+        }
+    }
     var contactsOpen by remember { mutableStateOf(false) }
     var openedFromContacts by remember { mutableStateOf(false) }
     var contacts by remember { mutableStateOf<List<ChatLinkedContact>>(emptyList()) }

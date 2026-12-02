@@ -94,6 +94,7 @@ import com.ledger.app.ui.SalesDashboardScreen
 import com.ledger.app.ui.PlayScreen
 import com.ledger.app.ui.SupplyScreen
 import com.ledger.app.cloudgroup.CloudAuthManager
+import com.ledger.app.cloudgroup.ChatNotificationState
 import com.ledger.app.ui.GroupSharingScreen
 import com.ledger.app.ui.OnlineGroupDetailScreen
 import com.ledger.app.ui.OnlinePartyScreen
@@ -114,6 +115,16 @@ import com.ledger.app.billing.PremiumBillingManager
 
 class MainActivity : ComponentActivity() {
 
+    override fun onStart() {
+        super.onStart()
+        ChatNotificationState.setAppForeground(this, true)
+    }
+
+    override fun onStop() {
+        ChatNotificationState.setAppForeground(this, false)
+        super.onStop()
+    }
+
     private val notificationGroupIdState =
 
         mutableStateOf<String?>(null)
@@ -130,6 +141,7 @@ class MainActivity : ComponentActivity() {
     private val notificationWorkplaceIdState = mutableStateOf<String?>(null)
     private val notificationOnlinePartyConnectionIdState = mutableStateOf<String?>(null)
     private val notificationOnlinePartyRequestIdState = mutableStateOf<String?>(null)
+    private val notificationChatConversationIdState = mutableStateOf<String?>(null)
 override fun onNewIntent(intent: Intent) {
 
         super.onNewIntent(intent)
@@ -147,6 +159,7 @@ override fun onNewIntent(intent: Intent) {
         notificationOnlinePartyConnectionIdState.value = intent.getStringExtra("connection_id")
         notificationOnlinePartyRequestIdState.value =
             intent.getStringExtra("online_party_request_id")
+        notificationChatConversationIdState.value = intent.getStringExtra("conversation_id")
     }
 
     private lateinit var googleDriveAuthorization: GoogleDriveAuthorization
@@ -200,6 +213,7 @@ override fun onNewIntent(intent: Intent) {
         notificationOnlinePartyConnectionIdState.value = intent?.getStringExtra("connection_id")
         notificationOnlinePartyRequestIdState.value =
             intent?.getStringExtra("online_party_request_id")
+        notificationChatConversationIdState.value = intent?.getStringExtra("conversation_id")
         if (
             android.os.Build.VERSION.SDK_INT >= 33 &&
             checkSelfPermission(
@@ -649,6 +663,15 @@ fun setDailyExpenseScreenVisible(visible: Boolean) {
                     showFeatureScreen = false
                     showLedgerScreen = false
                     showBusinessScreen = false
+                }
+
+                LaunchedEffect(notificationChatConversationIdState.value) {
+                    val conversationId = notificationChatConversationIdState.value
+                    if (!conversationId.isNullOrBlank()) {
+                        openChatSection()
+                        pendingChatConversationId = conversationId
+                        notificationChatConversationIdState.value = null
+                    }
                 }
 
                 val openFeatureSection: () -> Unit = {

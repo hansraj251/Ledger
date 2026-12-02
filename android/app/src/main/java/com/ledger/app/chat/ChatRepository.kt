@@ -383,6 +383,7 @@ class ChatRepository(context: Context) {
         requireUser()
         val ids = userIds.filter { it.isNotBlank() }.distinct()
         if (ids.isEmpty()) return emptyMap()
+        val cachedProfiles = ids.mapNotNull { id -> cachedProfile(id)?.let { id to it } }.toMap()
         val rows = client.postgrest.rpc("chat_get_user_profiles", buildJsonObject {
             put("p_user_ids", JsonArray(ids.map { kotlinx.serialization.json.JsonPrimitive(it) }))
         }).decodeAs<JsonArray>()
@@ -402,7 +403,7 @@ class ChatRepository(context: Context) {
         if (owner != null) result.values.forEach { profile ->
             writeLocal(localKey(owner, "profile", profile.userId), cacheJson.encodeToString(profile))
         }
-        return result
+        return cachedProfiles + result
     }
 
     /**
@@ -516,14 +517,21 @@ class ChatRepository(context: Context) {
         val owner = currentUserId() ?: error("Authentication required")
         val messageId = UUID.randomUUID().toString()
         val message = ChatMessage(messageId, owner, cleanBody, Instant.now().toString())
-        val existing = cachedMessages(conversationId).toMutableList()
-        existing.removeAll { it.id == messageId }
-        saveMessagesCache(owner, conversationId, existing + message)
-        normalizedDao.enqueue(ChatSyncQueueEntity(
+        val queueItem = ChatSyncQueueEntity(
             id = messageId, ownerUserId = owner, conversationId = conversationId,
             operation = "SEND_MESSAGE", payload = cacheJson.encodeToString(message),
             status = "PENDING", retryCount = 0, createdAt = System.currentTimeMillis()
-        ))
+        )
+
+        // The visible message and its durable delivery job must commit together.
+        // Otherwise a process death between the two writes can leave an unsent
+        // local message with no WorkManager queue entry.
+        normalizedDao.savePendingTextMessage(
+            message = ChatMessageEntity(message.id, owner, conversationId, message.senderId, message.body, message.createdAt),
+            queueItem = queueItem
+        )
+        val existing = cachedMessages(conversationId).filterNot { it.id == messageId }
+        saveMessagesCache(owner, conversationId, existing + message)
         schedulePendingMessageSync(owner)
     }
 

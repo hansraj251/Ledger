@@ -104,6 +104,15 @@ interface ChatNormalizedDao {
     suspend fun enqueue(item: ChatSyncQueueEntity)
 
     @Transaction
+    suspend fun savePendingTextMessage(
+        message: ChatMessageEntity,
+        queueItem: ChatSyncQueueEntity
+    ) {
+        putMessages(listOf(message))
+        enqueue(queueItem)
+    }
+
+    @Transaction
     suspend fun savePendingPdfMessage(
         message: ChatMessageEntity,
         attachment: ChatAttachmentEntity,

@@ -14,6 +14,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -176,7 +177,7 @@ fun ChatScreen(
     fun refresh() {
         scope.launch {
             runCatching { repository.cachedInbox() }.getOrNull()?.let { cached ->
-                if (cached.isNotEmpty()) conversations = cached
+                conversations = cached
             }
             if (!chatOnline) return@launch
             try {
@@ -195,7 +196,7 @@ fun ChatScreen(
             contactsLoading = true
             contactsError = null
             runCatching { repository.cachedContacts() }.getOrNull()?.let { cached ->
-                if (cached.isNotEmpty()) contacts = cached
+                contacts = cached
             }
             if (!chatOnline) { contactsLoading = false; return@launch }
             try {
@@ -322,9 +323,16 @@ fun ChatScreen(
 
     LaunchedEffect(Unit) {
         try {
-            val cached = repository.cachedInbox()
-            if (cached.isNotEmpty()) conversations = cached
+            conversations = repository.cachedInbox()
         } catch (_: Exception) { }
+        runCatching { repository.cachedProfile(repository.currentUserId().orEmpty()) }
+            .getOrNull()?.let { profile ->
+                myProfile = profile
+                myProfileName = profile.name
+                myProfileStatus = profile.status
+                myProfileAbout = profile.about
+                myProfileAvatar = profile.avatarUrl
+            }
         refresh()
         runCatching { repository.myProfile() }.onSuccess { profile ->
             myProfile = profile
@@ -396,6 +404,12 @@ fun ChatScreen(
 
     if (selected != null) {
         val chat = selected!!
+        val messageListState = rememberLazyListState()
+        LaunchedEffect(chat.id, messages.size) {
+            if (messages.isNotEmpty()) {
+                messageListState.animateScrollToItem(messages.lastIndex)
+            }
+        }
         LaunchedEffect(chat.id, chat.type, chat.requestStatus) {
             if (chat.type == "direct" && chat.requestStatus == "accepted") {
                 launch {
@@ -567,6 +581,7 @@ fun ChatScreen(
                     }
                 } else {
                     LazyColumn(
+                        state = messageListState,
                         modifier = Modifier.weight(1f).fillMaxWidth(),
                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 16.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),

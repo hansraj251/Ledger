@@ -254,6 +254,17 @@ onSalesClick: () -> Unit = {},
     var onlinePartyConnections by remember(onlinePartyRepository, cachedOnlinePartyUserId) {
         mutableStateOf(cachedOnlinePartyUserId?.let { onlinePartyRepository.cachedConnections(it) }.orEmpty())
     }
+    var onlinePartyBalances by remember(
+        onlinePartyRepository,
+        cachedOnlinePartyUserId,
+        onlinePartyConnections
+    ) {
+        mutableStateOf(
+            cachedOnlinePartyUserId?.let { userId ->
+                onlinePartyRepository.cachedBalanceSummariesFromDisk(userId, onlinePartyConnections)
+            }.orEmpty()
+        )
+    }
     var onlinePartyNames by remember(onlinePartyRepository, cachedOnlinePartyUserId, onlinePartyConnections) {
         mutableStateOf(
             cachedOnlinePartyUserId?.let { userId ->
@@ -528,11 +539,61 @@ onSalesClick: () -> Unit = {},
                 val connections = onlinePartyRepository.loadConnections()
                 onlinePartyRepository.cacheConnections(userId, connections)
                 val names = onlinePartyRepository.refreshPartyNames(userId, connections)
-                Triple(email, connections, names)
+                val balances = onlinePartyRepository
+                    .cachedBalanceSummariesFromDisk(userId, connections)
+                    .toMutableMap()
+                connections.filter { it.status == "accepted" }.forEach { connection ->
+                        val data = runCatching {
+                            onlinePartyRepository.loadLedger(connection.id)
+                        }.getOrNull() ?: onlinePartyRepository.cachedLedger(userId, connection.id)
+                        if (data != null) {
+                            onlinePartyRepository.cacheLedger(userId, connection.id, data)
+                            val receivable = data.transactions.sumOf { transaction ->
+                                val direction = if (transaction.createdBy == userId) {
+                                    transaction.typeFromCreator
+                                } else if (transaction.typeFromCreator == "GAVE") {
+                                    "GOT"
+                                } else {
+                                    "GAVE"
+                                }
+                                val settled = data.settlements.asSequence()
+                                    .filter { it.transactionId == transaction.id }
+                                    .sumOf { it.amount }
+                                if (direction == "GAVE") {
+                                    (transaction.amount - settled).coerceAtLeast(0.0)
+                                } else 0.0
+                            }
+                            val payable = data.transactions.sumOf { transaction ->
+                                val direction = if (transaction.createdBy == userId) {
+                                    transaction.typeFromCreator
+                                } else if (transaction.typeFromCreator == "GAVE") {
+                                    "GOT"
+                                } else {
+                                    "GAVE"
+                                }
+                                val settled = data.settlements.asSequence()
+                                    .filter { it.transactionId == transaction.id }
+                                    .sumOf { it.amount }
+                                if (direction == "GOT") {
+                                    (transaction.amount - settled).coerceAtLeast(0.0)
+                                } else 0.0
+                            }
+                            val net = receivable - payable
+                            val label = when {
+                                net > 0.000001 -> "You will get"
+                                net < -0.000001 -> "You will give"
+                                else -> "Settled"
+                            }
+                            balances[connection.id] = label to kotlin.math.abs(net)
+                        }
+                    }
+                onlinePartyRepository.cacheBalanceSummaries(userId, balances)
+                Pair(Triple(email, connections, names), balances)
             }
-            onlinePartyUserEmail = result.first
-            onlinePartyConnections = result.second
-            onlinePartyNames = onlinePartyNames + result.third
+            onlinePartyUserEmail = result.first.first
+            onlinePartyConnections = result.first.second
+            onlinePartyNames = onlinePartyNames + result.first.third
+            onlinePartyBalances = result.second
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
@@ -2279,36 +2340,76 @@ item {
                                 }
                                 Spacer(Modifier.width(12.dp))
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = partyTitle,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1,
-                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = when (connection.status) {
-                                            "pending" -> if (incoming) "Invitation received" else "Invitation sent"
-                                            "accepted" -> "Connected"
-                                            "rejected" -> "Rejected"
-                                            "cancelled" -> "Cancelled"
-                                            else -> connection.status
-                                        },
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = if (connection.status == "pending") {
-                                            MaterialTheme.colorScheme.primary
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = partyTitle,
+                                            modifier = Modifier.weight(1f),
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                                        )
+                                        if (connection.status == "accepted") {
+                                            Icon(
+                                                imageVector = Icons.Outlined.CloudDone,
+                                                contentDescription = "Online",
+                                                modifier = Modifier
+                                                    .padding(start = 8.dp)
+                                                    .size(18.dp),
+                                                tint = MaterialTheme.colorScheme.primary
+                                            )
                                         }
-                                    )
-                                }
-                                if (connection.status == "accepted") {
-                                    Icon(
-                                        imageVector = Icons.Outlined.CloudDone,
-                                        contentDescription = "Online",
-                                        modifier = Modifier.size(18.dp),
-                                        tint = MaterialTheme.colorScheme.primary
-                                    )
+                                    }
+                                    if (connection.status == "accepted") {
+                                        val balance = onlinePartyBalances[connection.id]
+                                        if (balance != null) {
+                                            val statusColor = when (balance.first) {
+                                                "You will get" -> Color(0xFFC62828)
+                                                "You will give" -> Color(0xFF2E7D32)
+                                                else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                            }
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Text(
+                                                    text = balance.first,
+                                                    modifier = Modifier.weight(1f),
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = statusColor
+                                                )
+                                                if (balance.first != "Settled") {
+                                                    Text(
+                                                        text = CurrencySettings.symbol + java.text.DecimalFormat(
+                                                            "#,##0.##",
+                                                            java.text.DecimalFormatSymbols(java.util.Locale.US)
+                                                        ).format(balance.second),
+                                                        style = MaterialTheme.typography.titleSmall,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        color = statusColor
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    } else {
+                                        Text(
+                                            text = when (connection.status) {
+                                                "pending" -> if (incoming) "Invitation received" else "Invitation sent"
+                                                "rejected" -> "Rejected"
+                                                "cancelled" -> "Cancelled"
+                                                else -> connection.status
+                                            },
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = if (connection.status == "pending") {
+                                                MaterialTheme.colorScheme.primary
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurfaceVariant
+                                            }
+                                        )
+                                    }
                                 }
                             }
 

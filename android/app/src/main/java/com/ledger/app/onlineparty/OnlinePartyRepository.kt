@@ -112,6 +112,12 @@ data class OnlinePartyLedgerData(
     val interestPosition: OnlinePartyInterestPosition
 )
 
+@Serializable
+data class OnlinePartyBalanceSummary(
+    val status: String,
+    val amount: Double
+)
+
 class OnlinePartyRepository(context: Context) {
     private val appContext = context.applicationContext
     private val client = CloudSupabaseClient.client
@@ -137,6 +143,92 @@ class OnlinePartyRepository(context: Context) {
     fun cacheLedger(userId: String, connectionId: String, ledger: OnlinePartyLedgerData) {
         if (userId.isBlank() || connectionId.isBlank()) return
         runCatching { prefs.edit().putString("ledger_${userId}_$connectionId", json.encodeToString(ledger)).apply() }
+    }
+
+    /** Reads the last calculated Home-card status and amount before network refresh. */
+    fun cachedBalanceSummariesFromDisk(
+        userId: String,
+        connections: List<OnlinePartyConnection>
+    ): Map<String, Pair<String, Double>> {
+        if (userId.isBlank()) return emptyMap()
+        val raw = prefs.getString("balance_summaries_$userId", null)
+        val stored = raw?.let {
+            runCatching {
+                json.decodeFromString<Map<String, OnlinePartyBalanceSummary>>(it)
+            }.getOrDefault(emptyMap())
+        }.orEmpty()
+        val acceptedIds = connections.asSequence()
+            .filter { it.status == "accepted" }
+            .map { it.id }
+            .toSet()
+        val result = stored.filterKeys { it in acceptedIds }
+            .mapValues { (_, summary) -> summary.status to summary.amount }
+            .toMutableMap()
+
+        // Older app versions cached the ledger rows but not the derived Home summary.
+        // Derive the missing summary from that local ledger so the first upgraded launch
+        // can still paint the status immediately, before the remote refresh completes.
+        (acceptedIds - result.keys).forEach { connectionId ->
+            val cachedLedger = cachedLedger(userId, connectionId) ?: return@forEach
+            result[connectionId] = calculateHomeBalanceSummary(userId, cachedLedger)
+        }
+        if (result.isNotEmpty()) cacheBalanceSummaries(userId, result)
+        return result
+    }
+
+    private fun calculateHomeBalanceSummary(
+        userId: String,
+        ledger: OnlinePartyLedgerData
+    ): Pair<String, Double> {
+        val receivable = ledger.transactions.sumOf { transaction ->
+            val direction = if (transaction.createdBy == userId) {
+                transaction.typeFromCreator
+            } else if (transaction.typeFromCreator == "GAVE") {
+                "GOT"
+            } else {
+                "GAVE"
+            }
+            val settled = ledger.settlements.asSequence()
+                .filter { it.transactionId == transaction.id }
+                .sumOf { it.amount }
+            if (direction == "GAVE") (transaction.amount - settled).coerceAtLeast(0.0) else 0.0
+        }
+        val payable = ledger.transactions.sumOf { transaction ->
+            val direction = if (transaction.createdBy == userId) {
+                transaction.typeFromCreator
+            } else if (transaction.typeFromCreator == "GAVE") {
+                "GOT"
+            } else {
+                "GAVE"
+            }
+            val settled = ledger.settlements.asSequence()
+                .filter { it.transactionId == transaction.id }
+                .sumOf { it.amount }
+            if (direction == "GOT") (transaction.amount - settled).coerceAtLeast(0.0) else 0.0
+        }
+        val net = receivable - payable
+        val status = when {
+            net > 0.000001 -> "You will get"
+            net < -0.000001 -> "You will give"
+            else -> "Settled"
+        }
+        return status to kotlin.math.abs(net)
+    }
+
+    /** Persists status and amount together so Home never has to show a mixed cache state. */
+    fun cacheBalanceSummaries(
+        userId: String,
+        balances: Map<String, Pair<String, Double>>
+    ) {
+        if (userId.isBlank()) return
+        val summaries = balances.mapValues { (_, balance) ->
+            OnlinePartyBalanceSummary(status = balance.first, amount = balance.second)
+        }
+        runCatching {
+            prefs.edit()
+                .putString("balance_summaries_$userId", json.encodeToString(summaries))
+                .apply()
+        }
     }
 
     private fun otherPartyUserIds(userId: String, connections: List<OnlinePartyConnection>): List<String> =
@@ -302,7 +394,19 @@ class OnlinePartyRepository(context: Context) {
         if (userId.isBlank() || connectionId.isBlank()) return
         val key = "connections_$userId"
         val updated = cachedConnections(userId)?.filterNot { it.id == connectionId }
-        val editor = prefs.edit().remove("ledger_${userId}_$connectionId")
+        val cachedBalances = cachedBalanceSummariesFromDisk(userId, cachedConnections(userId).orEmpty())
+            .toMutableMap()
+        cachedBalances.remove(connectionId)
+        val editor = prefs.edit()
+            .remove("ledger_${userId}_$connectionId")
+            .putString(
+                "balance_summaries_$userId",
+                json.encodeToString(
+                    cachedBalances.mapValues { (_, balance) ->
+                        OnlinePartyBalanceSummary(balance.first, balance.second)
+                    }
+                )
+            )
         if (updated != null) {
             editor.putString(key, json.encodeToString(updated))
         }

@@ -675,21 +675,63 @@ fun OnlinePartyScreen(
                                     Text(money(transaction.amount), style = MaterialTheme.typography.titleLarge,
                                         fontWeight = FontWeight.Bold, color = transactionAccent)
                                 }
-                                Text("Int. ${transaction.annualInterestRate}% p.a.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                if (settledAmount > 0.0) {
-                                    Text("Settled ${money(settledAmount)}",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    Text("Remaining ${money(outstandingPrincipal)}",
-                                        style = MaterialTheme.typography.bodySmall,
+                                val transactionSettlements = data.settlements.filter {
+                                    it.transactionId == transaction.id && it.recordStatus == "active"
+                                }
+                                val transactionInterestBalance = calculateOnlinePartyTransactionInterest(
+                                    transaction = transaction,
+                                    settlements = transactionSettlements
+                                )
+                                if (transactionSettlements.isNotEmpty() || transaction.annualInterestRate > 0.0) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        if (transactionSettlements.isNotEmpty()) {
+                                            Text("Settled ${money(settledAmount)}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
+                                        Spacer(Modifier.weight(1f))
+                                        if (transaction.annualInterestRate > 0.0) {
+                                            Text("Int. ${String.format(java.util.Locale.US, "%.2f", transaction.annualInterestRate).trimEnd('0').trimEnd('.')}% p.a.",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
+                                    }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        if (transactionSettlements.isNotEmpty()) {
+                                            Text("Remaining ${money(outstandingPrincipal)}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
+                                        Spacer(Modifier.weight(1f))
+                                        if (transaction.annualInterestRate > 0.0) {
+                                            Text(money(transactionInterestBalance),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
+                                    }
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    if (transaction.note.isNotBlank()) {
+                                        Text(transaction.note,
+                                            modifier = Modifier.weight(1f),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    } else {
+                                        Spacer(Modifier.weight(1f))
+                                    }
+                                    Text(formatPartyDate(transaction.transactionDateMs),
+                                        style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
-                                Text(formatPartyDate(transaction.transactionDateMs),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                if (transaction.note.isNotBlank()) Text(transaction.note, style = MaterialTheme.typography.bodySmall)
                             }
                         }
                     }
@@ -1526,11 +1568,55 @@ private fun requestSummary(request: OnlinePartyRequest): String {
     return parts.joinToString(" · ").ifBlank { "No additional details" }
 }
 
+/** Mirrors the Online Party SQL interest engine for one transaction, using Asia/Kolkata day boundaries. */
+private fun calculateOnlinePartyTransactionInterest(
+    transaction: OnlinePartyTransaction,
+    settlements: List<OnlinePartySettlement>,
+    asOfMillis: Long = System.currentTimeMillis()
+): Double {
+    if (transaction.amount <= 0.0 || transaction.annualInterestRate <= 0.0 || transaction.transactionDateMs <= 0L) {
+        return 0.0
+    }
+    val zone = ZoneId.of("Asia/Kolkata")
+    fun localDay(millis: Long): LocalDate = Instant.ofEpochMilli(millis).atZone(zone).toLocalDate()
+
+    val startDay = localDay(transaction.transactionDateMs)
+    val asOfDay = localDay(asOfMillis)
+    var segmentDay = startDay
+    var principal = transaction.amount
+    var interest = 0.0
+
+    settlements.asSequence()
+        .filter { it.amount > 0.0 }
+        .map { it to localDay(it.settlementDateMs) }
+        .filter { (_, day) -> !day.isBefore(startDay) && day.isBefore(asOfDay) }
+        .sortedWith(compareBy<Pair<OnlinePartySettlement, LocalDate>> { it.second }.thenBy { it.first.id })
+        .forEach { (settlement, settlementDay) ->
+            if (principal > 0.0) {
+                val days = java.time.temporal.ChronoUnit.DAYS.between(segmentDay, settlementDay).coerceAtLeast(0L)
+                interest += principal * transaction.annualInterestRate * days / (365.0 * 100.0)
+                principal = (principal - settlement.amount).coerceAtLeast(0.0)
+                segmentDay = settlementDay
+            }
+        }
+
+    if (principal > 0.0 && segmentDay.isBefore(asOfDay)) {
+        val days = java.time.temporal.ChronoUnit.DAYS.between(segmentDay, asOfDay).coerceAtLeast(0L)
+        interest += principal * transaction.annualInterestRate * days / (365.0 * 100.0)
+    }
+    return interest
+}
+
 private fun partyTitle(connection: OnlinePartyConnection, userId: String?): String =
     if (connection.inviterUserId == userId) connection.inviteeEmail else "Online Party"
 
-private fun money(value: Double): String =
-    CurrencySettings.symbol + String.format(java.util.Locale.US, "%,.2f", value)
+private fun money(value: Double): String {
+    val formatted = java.text.DecimalFormat(
+        "#,##0.##",
+        java.text.DecimalFormatSymbols(java.util.Locale.US)
+    ).format(value)
+    return CurrencySettings.symbol + formatted
+}
 
 private fun formatPartyDate(ms: Long): String =
     Instant.ofEpochMilli(ms).atZone(ZoneId.of("Asia/Kolkata"))

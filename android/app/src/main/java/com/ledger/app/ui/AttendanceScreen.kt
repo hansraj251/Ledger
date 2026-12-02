@@ -8,6 +8,13 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.activity.compose.BackHandler
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import coil.compose.AsyncImage
+import com.ledger.app.chat.ChatRepository
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.material3.Surface
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.size
@@ -99,6 +106,57 @@ fun AttendanceScreen(onBack: () -> Unit) {
     var selectedStaff by remember { mutableStateOf<AttendanceStaffRecord?>(null) }
     var staffPendingDelete by remember { mutableStateOf<AttendanceStaffRecord?>(null) }
     var pendingInviteToCancel by remember { mutableStateOf<AttendanceStaffRecord?>(null) }
+
+    val chatRepository = remember(context) {
+        ChatRepository(context.applicationContext)
+    }
+
+    var staffAvatarUrls by remember {
+        mutableStateOf<Map<String, String>>(emptyMap())
+    }
+
+    val attendanceProfileUserIds = ownerStaff
+        .mapNotNull { it.authUserId?.takeIf(String::isNotBlank) }
+        .distinct()
+
+    LaunchedEffect(attendanceProfileUserIds) {
+        if (attendanceProfileUserIds.isEmpty()) {
+            staffAvatarUrls = emptyMap()
+        } else {
+            try {
+                // First render locally cached profile photos.
+                val cachedAvatars = withContext(Dispatchers.IO) {
+                    chatRepository.cachedProfiles(attendanceProfileUserIds)
+                        .mapNotNull { (userId, profile) ->
+                            profile.avatarUrl
+                                .takeIf { it.isNotBlank() }
+                                ?.let { userId to it }
+                        }
+                        .toMap()
+                }
+
+                staffAvatarUrls = cachedAvatars
+
+                // Then fetch fresh photos and persist them in Chat profile cache.
+                val refreshedAvatars = withContext(Dispatchers.IO) {
+                    chatRepository.userProfiles(attendanceProfileUserIds)
+                        .mapNotNull { (userId, profile) ->
+                            profile.avatarUrl
+                                .takeIf { it.isNotBlank() }
+                                ?.let { userId to it }
+                        }
+                        .toMap()
+                }
+
+                staffAvatarUrls = staffAvatarUrls + refreshedAvatars
+
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                // Keep cached photos or initials if refresh is unavailable.
+            }
+        }
+    }
 
     suspend fun loadOwnerReport(showInitialLoader: Boolean = true) {
         if (showInitialLoader || ownerStaff.isEmpty()) busy = true
@@ -839,17 +897,32 @@ fun AttendanceScreen(onBack: () -> Unit) {
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
+                            val staffAvatarUrl = staff.authUserId
+                                ?.let { staffAvatarUrls[it] }
+                                .orEmpty()
+
                             Surface(
                                 modifier = Modifier.size(46.dp),
                                 shape = CircleShape,
                                 color = Color(0xFFEFF2FF)
                             ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Text(
-                                        staff.displayName.trim().take(1).uppercase(),
-                                        color = Color(0xFF3448C5),
-                                        fontWeight = FontWeight.Bold
+                                if (staffAvatarUrl.isNotBlank()) {
+                                    AsyncImage(
+                                        model = staffAvatarUrl,
+                                        contentDescription = "${staff.displayName} profile photo",
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .clip(CircleShape),
+                                        contentScale = ContentScale.Crop
                                     )
+                                } else {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Text(
+                                            staff.displayName.trim().take(1).uppercase(),
+                                            color = Color(0xFF3448C5),
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
                                 }
                             }
                             Column(

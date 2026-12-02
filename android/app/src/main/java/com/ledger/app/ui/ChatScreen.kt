@@ -342,6 +342,7 @@ fun ChatScreen(
             busy = true
             error = null
             messages = repository.cachedMessages(item.id)
+            messageReceipts = repository.cachedMessageReceipts(item.id)
             peerHasReadLatest = false
             if (item.type == "direct" && item.peerUserId.isNotBlank()) {
                 repository.cachedProfile(item.peerUserId)?.let { cached ->
@@ -361,7 +362,10 @@ fun ChatScreen(
                     messages = repository.messages(item.id)
                     if (item.requestStatus == "accepted") {
                         runCatching { repository.markConversationRead(item.id) }
-                        messageReceipts = runCatching { repository.messageReceipts(item.id) }.getOrDefault(emptyMap())
+                        runCatching { repository.messageReceipts(item.id) }.onSuccess { latestReceipts ->
+                            messageReceipts = latestReceipts
+                            runCatching { repository.saveMessageReceiptsCache(item.id, latestReceipts) }
+                        }
                     } else {
                         messageReceipts = emptyMap()
                     }
@@ -612,9 +616,10 @@ fun ChatScreen(
                     }
 
                     if (chat.requestStatus == "accepted") {
-                        messageReceipts = runCatching {
-                            repository.messageReceipts(chat.id)
-                        }.getOrDefault(messageReceipts)
+                        runCatching { repository.messageReceipts(chat.id) }.onSuccess { latestReceipts ->
+                            messageReceipts = latestReceipts
+                            runCatching { repository.saveMessageReceiptsCache(chat.id, latestReceipts) }
+                        }
                     }
 
                     if (
@@ -644,9 +649,10 @@ fun ChatScreen(
                 launch {
                     while (isActive) {
                         delay(5_000)
-                        messageReceipts = runCatching {
-                            repository.messageReceipts(chat.id)
-                        }.getOrDefault(messageReceipts)
+                        runCatching { repository.messageReceipts(chat.id) }.onSuccess { latestReceipts ->
+                            messageReceipts = latestReceipts
+                            runCatching { repository.saveMessageReceiptsCache(chat.id, latestReceipts) }
+                        }
                     }
                 }
             }
@@ -1049,6 +1055,7 @@ fun ChatScreen(
                                                             )
                                                         }
                                                         dragDistance = 0f
+                                                        hapticTriggered = false
                                                     },
                                                     onDragCancel = {
                                                         scope.launch {
@@ -1058,6 +1065,7 @@ fun ChatScreen(
                                                             )
                                                         }
                                                         dragDistance = 0f
+                                                        hapticTriggered = false
                                                     }
                                                 )
                                             },
@@ -1759,50 +1767,120 @@ fun ChatScreen(
             }
         }
         if (confirmClearChat) {
-            AlertDialog(
-                onDismissRequest = { confirmClearChat = false },
-                title = { Text("Clear this chat?") },
-                text = { Text("Messages will be cleared from your account only. The other participant will still see their chat history.") },
-                confirmButton = {
-                    TextButton(onClick = {
-                        confirmClearChat = false
-                        scope.launch {
-                            profileSaving = true
-                            try {
-                                repository.clearChat(chat.id)
-                                messages = emptyList()
-                                conversations = repository.inbox()
-                                profileOpen = false
-                            } catch (e: Exception) { error = e.message ?: "Chat could not be cleared." }
-                            finally { profileSaving = false }
+            Dialog(
+                onDismissRequest = { if (!profileSaving) confirmClearChat = false },
+                properties = DialogProperties(usePlatformDefaultWidth = false)
+            ) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp),
+                    shape = RoundedCornerShape(26.dp),
+                    color = Color.White,
+                    shadowElevation = 22.dp
+                ) {
+                    Column(Modifier.fillMaxWidth().padding(22.dp), verticalArrangement = Arrangement.spacedBy(13.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Surface(shape = CircleShape, color = Color(0xFFFFF7E6), modifier = Modifier.size(46.dp)) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(Icons.Outlined.Delete, contentDescription = null, tint = Color(0xFFB7791F), modifier = Modifier.size(22.dp))
+                                }
+                            }
+                            Column(Modifier.weight(1f)) {
+                                Text("Clear this chat?", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = Color(0xFF182230))
+                                Text("Only your chat history will be cleared", style = MaterialTheme.typography.bodySmall, color = Color(0xFF667085))
+                            }
                         }
-                    }) { Text("Clear", color = Color(0xFFB42318)) }
-                },
-                dismissButton = { TextButton(onClick = { confirmClearChat = false }) { Text("Cancel") } }
-            )
+                        Text(
+                            "Messages will be cleared from your account only. The other participant will still see their chat history.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = Color(0xFF475467)
+                        )
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            OutlinedButton(
+                                onClick = { confirmClearChat = false }, enabled = !profileSaving,
+                                modifier = Modifier.weight(1f), shape = RoundedCornerShape(13.dp),
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFF344054)),
+                                border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFE4E7EC))
+                            ) { Text("Cancel", fontWeight = FontWeight.SemiBold) }
+                            Button(
+                                onClick = {
+                                    confirmClearChat = false
+                                    scope.launch {
+                                        profileSaving = true
+                                        try {
+                                            repository.clearChat(chat.id)
+                                            messages = emptyList()
+                                            messageReceipts = emptyMap()
+                                            conversations = repository.inbox()
+                                            profileOpen = false
+                                        } catch (e: Exception) { error = e.message ?: "Chat could not be cleared." }
+                                        finally { profileSaving = false }
+                                    }
+                                }, enabled = !profileSaving,
+                                modifier = Modifier.weight(1f), shape = RoundedCornerShape(13.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFB7791F), contentColor = Color.White)
+                            ) { Text(if (profileSaving) "Clearing…" else "Clear chat", fontWeight = FontWeight.SemiBold) }
+                        }
+                    }
+                }
+            }
         }
         if (confirmDeleteChat) {
-            AlertDialog(
-                onDismissRequest = { confirmDeleteChat = false },
-                title = { Text("Delete chat?") },
-                text = { Text("This clears your chat history and removes the conversation from the Chat section. The contact will remain in Contacts, and the other person’s history will not be deleted.") },
-                confirmButton = {
-                    TextButton(onClick = {
-                        confirmDeleteChat = false
-                        scope.launch {
-                            profileSaving = true
-                            try {
-                                repository.deleteChat(chat.id)
-                                messages = emptyList()
-                                profileOpen = false
-                                closeConversation()
-                            } catch (e: Exception) { error = e.message ?: "Chat could not be deleted." }
-                            finally { profileSaving = false }
+            Dialog(
+                onDismissRequest = { if (!profileSaving) confirmDeleteChat = false },
+                properties = DialogProperties(usePlatformDefaultWidth = false)
+            ) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp),
+                    shape = RoundedCornerShape(26.dp),
+                    color = Color.White,
+                    shadowElevation = 22.dp
+                ) {
+                    Column(Modifier.fillMaxWidth().padding(22.dp), verticalArrangement = Arrangement.spacedBy(13.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Surface(shape = CircleShape, color = Color(0xFFFFF1F0), modifier = Modifier.size(46.dp)) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(Icons.Outlined.Delete, contentDescription = null, tint = Color(0xFFB42318), modifier = Modifier.size(22.dp))
+                                }
+                            }
+                            Column(Modifier.weight(1f)) {
+                                Text("Delete chat?", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = Color(0xFF182230))
+                                Text("Remove this conversation from your Chat list", style = MaterialTheme.typography.bodySmall, color = Color(0xFF667085))
+                            }
                         }
-                    }) { Text("Delete chat", color = Color(0xFFB42318)) }
-                },
-                dismissButton = { TextButton(onClick = { confirmDeleteChat = false }) { Text("Cancel") } }
-            )
+                        Text(
+                            "This clears your chat history and removes the conversation from the Chat section. The contact will remain in Contacts, and the other person’s history will not be deleted.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = Color(0xFF475467)
+                        )
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            OutlinedButton(
+                                onClick = { confirmDeleteChat = false }, enabled = !profileSaving,
+                                modifier = Modifier.weight(1f), shape = RoundedCornerShape(13.dp),
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFF344054)),
+                                border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFE4E7EC))
+                            ) { Text("Cancel", fontWeight = FontWeight.SemiBold) }
+                            Button(
+                                onClick = {
+                                    confirmDeleteChat = false
+                                    scope.launch {
+                                        profileSaving = true
+                                        try {
+                                            repository.deleteChat(chat.id)
+                                            messages = emptyList()
+                                            messageReceipts = emptyMap()
+                                            profileOpen = false
+                                            closeConversation()
+                                        } catch (e: Exception) { error = e.message ?: "Chat could not be deleted." }
+                                        finally { profileSaving = false }
+                                    }
+                                }, enabled = !profileSaving,
+                                modifier = Modifier.weight(1f), shape = RoundedCornerShape(13.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFB42318), contentColor = Color.White)
+                            ) { Text(if (profileSaving) "Deleting…" else "Delete chat", fontWeight = FontWeight.SemiBold) }
+                        }
+                    }
+                }
+            }
         }
         return
     }

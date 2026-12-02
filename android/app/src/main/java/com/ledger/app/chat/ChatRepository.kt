@@ -94,6 +94,7 @@ data class ChatMessage(
     val isEdited: Boolean = false
 )
 
+@Serializable
 data class ChatMessageReceiptStatus(
     val recipientCount: Int,
     val deliveredCount: Int,
@@ -147,6 +148,24 @@ class ChatRepository(context: Context) {
 
     private fun inboxCacheKey(userId: String) = "inbox_$userId"
     private fun messagesCacheKey(userId: String, conversationId: String) = "messages_${userId}_$conversationId"
+
+    private fun receiptsCacheKey(userId: String, conversationId: String) = "${userId}_receipts_$conversationId"
+
+    suspend fun cachedMessageReceipts(conversationId: String): Map<String, ChatMessageReceiptStatus> {
+        val owner = currentUserId() ?: return emptyMap()
+        val raw = readLocal(receiptsCacheKey(owner, conversationId)) ?: return emptyMap()
+        return runCatching {
+            cacheJson.decodeFromString<Map<String, ChatMessageReceiptStatus>>(raw)
+        }.getOrDefault(emptyMap())
+    }
+
+    suspend fun saveMessageReceiptsCache(
+        conversationId: String,
+        receipts: Map<String, ChatMessageReceiptStatus>
+    ) {
+        val owner = currentUserId() ?: return
+        writeLocal(receiptsCacheKey(owner, conversationId), cacheJson.encodeToString(receipts))
+    }
 
     private suspend fun persistNormalizedInbox(owner: String, items: List<ChatConversation>) {
         normalizedDao.putConversations(items.map { ChatConversationEntity(
@@ -960,6 +979,7 @@ class ChatRepository(context: Context) {
 
         cachePrefs.edit().remove(messagesCacheKey(owner, conversationId)).apply()
         runCatching { localCacheDao.delete(localKey(owner, "messages", conversationId)) }
+        runCatching { localCacheDao.delete(receiptsCacheKey(owner, conversationId)) }
 
         val currentInbox = cachedInbox()
         val updatedInbox = if (removeConversation) {

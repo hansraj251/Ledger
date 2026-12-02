@@ -7,6 +7,8 @@ import android.content.Intent
 import android.os.Build
 import android.util.Log
 import com.ledger.app.MainActivity
+import com.ledger.app.chat.ChatRepository
+import kotlinx.coroutines.runBlocking
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
 import kotlinx.coroutines.CoroutineScope
@@ -104,6 +106,20 @@ class LedgerFirebaseMessagingService : FirebaseMessagingService() {
         val onlinePartyRequestId = data["online_party_request_id"]
         val conversationId = data["conversation_id"]
         val messageId = data["message_id"]
+
+        if (notificationType == "chat_message" &&
+            !conversationId.isNullOrBlank() && !messageId.isNullOrBlank()
+        ) {
+            // A device has received the push even if its notification is suppressed
+            // because the same conversation is already open.
+            runCatching {
+                runBlocking {
+                    ChatRepository(applicationContext).markMessageDelivered(conversationId, messageId)
+                }
+            }.onFailure { error ->
+                Log.w(TAG, "Could not acknowledge chat message delivery", error)
+            }
+        }
 
         if (notificationType == "chat_message" && !conversationId.isNullOrBlank() &&
             ChatNotificationState.shouldSuppress(this, conversationId)

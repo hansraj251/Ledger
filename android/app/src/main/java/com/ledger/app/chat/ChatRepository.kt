@@ -90,6 +90,15 @@ data class ChatMessage(
     val localAttachmentPath: String? = null
 )
 
+data class ChatMessageReceiptStatus(
+    val recipientCount: Int,
+    val deliveredCount: Int,
+    val readCount: Int
+) {
+    val deliveredToAll: Boolean get() = recipientCount > 0 && deliveredCount >= recipientCount
+    val readByAll: Boolean get() = recipientCount > 0 && readCount >= recipientCount
+}
+
 data class ChatGroupMember(
     val userId: String,
     val email: String,
@@ -882,6 +891,37 @@ class ChatRepository(context: Context) {
 
     suspend fun unblockUser(userId: String) {
         requireUser(); client.postgrest.rpc("chat_unblock_user", buildJsonObject { put("p_user_id", userId) }).decodeAs<Boolean>()
+    }
+
+    suspend fun markMessageDelivered(conversationId: String, messageId: String) {
+        requireUser()
+        client.postgrest.rpc("chat_mark_message_delivered", buildJsonObject {
+            put("p_conversation_id", conversationId)
+            put("p_message_id", messageId)
+        }).decodeAs<Boolean>()
+    }
+
+    suspend fun markConversationRead(conversationId: String) {
+        requireUser()
+        client.postgrest.rpc("chat_mark_conversation_read", buildJsonObject {
+            put("p_conversation_id", conversationId)
+        }).decodeAs<Boolean>()
+    }
+
+    suspend fun messageReceipts(conversationId: String): Map<String, ChatMessageReceiptStatus> {
+        requireUser()
+        val rows = client.postgrest.rpc("chat_get_message_receipts", buildJsonObject {
+            put("p_conversation_id", conversationId)
+        }).decodeAs<JsonArray>()
+        return rows.mapNotNull { element ->
+            val row = element.jsonObject
+            val messageId = row["message_id"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+            ChatMessageReceiptStatus(
+                recipientCount = row["recipient_count"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 0,
+                deliveredCount = row["delivered_count"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 0,
+                readCount = row["read_count"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 0
+            ).let { messageId to it }
+        }.toMap()
     }
 
     suspend fun peerHasReadLatest(conversationId: String): Boolean {

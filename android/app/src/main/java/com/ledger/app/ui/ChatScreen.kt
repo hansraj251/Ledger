@@ -57,6 +57,7 @@ import com.ledger.app.chat.ChatConversation
 import com.ledger.app.chat.ChatGroupDetails
 import com.ledger.app.chat.ChatGroupMember
 import com.ledger.app.chat.ChatMessage
+import com.ledger.app.chat.ChatMessageReceiptStatus
 import com.ledger.app.chat.ChatPerson
 import com.ledger.app.chat.ChatLinkedContact
 import com.ledger.app.chat.ChatUserProfile
@@ -120,6 +121,7 @@ fun ChatScreen(
     var confirmDeleteSelectedContacts by remember { mutableStateOf(false) }
     var deletingSelectedContacts by remember { mutableStateOf(false) }
     var messages by remember { mutableStateOf<List<ChatMessage>>(emptyList()) }
+    var messageReceipts by remember { mutableStateOf<Map<String, ChatMessageReceiptStatus>>(emptyMap()) }
     var peerHasReadLatest by remember { mutableStateOf(false) }
     var conversationPresence by remember { mutableStateOf<List<ChatPresenceMember>>(emptyList()) }
     var typingNames by remember { mutableStateOf<List<String>>(emptyList()) }
@@ -316,6 +318,12 @@ fun ChatScreen(
                     messages = emptyList()
                 } else {
                     messages = repository.messages(item.id)
+                    if (item.requestStatus == "accepted") {
+                        runCatching { repository.markConversationRead(item.id) }
+                        messageReceipts = runCatching { repository.messageReceipts(item.id) }.getOrDefault(emptyMap())
+                    } else {
+                        messageReceipts = emptyMap()
+                    }
                     if (item.type == "direct" && item.requestStatus == "accepted") {
                         peerHasReadLatest = runCatching { repository.peerHasReadLatest(item.id) }.getOrDefault(false)
                     }
@@ -547,7 +555,20 @@ fun ChatScreen(
                     if (selected?.id != chat.id) return
 
                     if (messages != latestMessages) {
+                        val previousIds = messages.mapTo(mutableSetOf()) { it.id }
+                        val hasNewIncoming = latestMessages.any {
+                            it.senderId != repository.currentUserId() && it.id !in previousIds
+                        }
                         messages = latestMessages
+                        if (chat.requestStatus == "accepted" && hasNewIncoming) {
+                            runCatching { repository.markConversationRead(chat.id) }
+                        }
+                    }
+
+                    if (chat.requestStatus == "accepted") {
+                        messageReceipts = runCatching {
+                            repository.messageReceipts(chat.id)
+                        }.getOrDefault(messageReceipts)
                     }
 
                     if (
@@ -572,18 +593,14 @@ fun ChatScreen(
                 }
             }
 
-            // Keep the existing peer-read status check.
-            if (chat.type == "direct" && chat.requestStatus == "accepted") {
+            // Refresh per-message delivery/read receipts for direct and group chats.
+            if (chat.requestStatus == "accepted") {
                 launch {
                     while (isActive) {
-                        try {
-                            peerHasReadLatest = runCatching {
-                                repository.peerHasReadLatest(chat.id)
-                            }.getOrDefault(false)
-                        } catch (_: Exception) {
-                        }
-
                         delay(5_000)
+                        messageReceipts = runCatching {
+                            repository.messageReceipts(chat.id)
+                        }.getOrDefault(messageReceipts)
                     }
                 }
             }
@@ -724,11 +741,6 @@ fun ChatScreen(
                                                 }
 
                                                 conversations = repository.cachedInbox()
-                                                if (chat.type == "direct") {
-                                                    peerHasReadLatest = runCatching {
-                                                        repository.peerHasReadLatest(chat.id)
-                                                    }.getOrDefault(false)
-                                                }
                                             } catch (e: Exception) {
                                                 if (selected?.id == chat.id) {
                                                     error = e.message ?: "Message could not be sent."
@@ -801,6 +813,19 @@ fun ChatScreen(
                     ) {
                         items(messages.asReversed(), key = { it.id }) { msg ->
                             val mine = msg.senderId == repository.currentUserId()
+                            val receipt = if (mine) messageReceipts[msg.id] else null
+                            val receiptBorder = when {
+                                receipt?.readByAll == true -> Color(0xFF2EAD68).copy(alpha = 0.68f)
+                                receipt?.deliveredToAll == true -> Color(0xFFF2A33A).copy(alpha = 0.72f)
+                                else -> null
+                            }
+                            val receiptLabel = when {
+                                receipt?.readByAll == true -> "Read"
+                                receipt?.deliveredToAll == true -> "Delivered"
+                                receipt != null && receipt.readCount > 0 -> "Read ${receipt.readCount}/${receipt.recipientCount}"
+                                receipt != null && receipt.deliveredCount > 0 -> "Delivered ${receipt.deliveredCount}/${receipt.recipientCount}"
+                                else -> null
+                            }
                             val attachmentPath = msg.attachmentPath.orEmpty()
                             val localAttachmentFile = msg.localAttachmentPath?.let { java.io.File(it) }
                                 ?.takeIf { it.isFile }
@@ -810,7 +835,9 @@ fun ChatScreen(
                                     color = if (mine) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
                                     shape = if (mine) RoundedCornerShape(20.dp, 20.dp, 5.dp, 20.dp) else RoundedCornerShape(20.dp, 20.dp, 20.dp, 5.dp),
                                     shadowElevation = if (mine) 0.dp else 1.dp,
-                                    border = if (mine) null else androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f))
+                                    border = if (mine) {
+                                        receiptBorder?.let { androidx.compose.foundation.BorderStroke(1.dp, it) }
+                                    } else androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f))
                                 ) {
                                     Column(Modifier.widthIn(max = 300.dp).padding(horizontal = 14.dp, vertical = 10.dp)) {
                                         if (msg.body.isNotBlank()) {
@@ -876,8 +903,17 @@ fun ChatScreen(
                                         Text(chatClock(msg.createdAt), style = MaterialTheme.typography.labelSmall, color = if (mine) MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f) else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.align(Alignment.End))
                                     }
                                 }
-                                if (mine && msg == messages.lastOrNull() && peerHasReadLatest) {
-                                    Text("Read", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 3.dp, end = 5.dp))
+                                if (mine && receiptLabel != null) {
+                                    Text(
+                                        receiptLabel,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = when {
+                                            receipt?.readByAll == true -> Color(0xFF24945A)
+                                            receipt?.deliveredToAll == true -> Color(0xFFD58A24)
+                                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
+                                        modifier = Modifier.padding(top = 3.dp, end = 5.dp)
+                                    )
                                 }
                             }
                         }

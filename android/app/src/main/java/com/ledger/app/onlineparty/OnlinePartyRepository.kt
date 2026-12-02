@@ -278,6 +278,21 @@ class OnlinePartyRepository(context: Context) {
         return refreshed
     }
 
+    /** Reads the connected parties' profile photos from the shared Chat profile cache. */
+    suspend fun cachedPartyAvatarUrls(
+        userId: String,
+        connections: List<OnlinePartyConnection>
+    ): Map<String, String> {
+        val ids = otherPartyUserIds(userId, connections)
+        if (ids.isEmpty()) return emptyMap()
+
+        return ids.mapNotNull { id ->
+            chatRepository.cachedProfile(id)?.avatarUrl
+                ?.takeIf { it.isNotBlank() }
+                ?.let { id to it }
+        }.toMap()
+    }
+
     /**
      * Restore the persisted Supabase session before Online Party reads.
      * This prevents a foreground/resume request from falling back to the anon role

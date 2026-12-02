@@ -99,8 +99,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import coil.compose.AsyncImage
 import androidx.compose.ui.unit.dp
 import com.ledger.app.data.PartyEntity
 import com.ledger.app.data.StaffEntity
@@ -348,6 +350,9 @@ onSalesClick: () -> Unit = {},
                 onlinePartyRepository.cachedPartyNamesFromDisk(userId, onlinePartyConnections)
             }.orEmpty()
         )
+    }
+    var onlinePartyAvatars by remember(onlinePartyRepository, cachedOnlinePartyUserId) {
+        mutableStateOf(emptyMap<String, String>())
     }
     var onlinePartyUserId by remember { mutableStateOf(cachedOnlinePartyUserId) }
     var onlinePartyUserEmail by remember { mutableStateOf("") }
@@ -616,6 +621,9 @@ onSalesClick: () -> Unit = {},
             if (cached != null) {
                 onlinePartyConnections = cached
                 onlinePartyNames = withContext(Dispatchers.IO) { onlinePartyRepository.cachedPartyNames(userId, cached) }
+                onlinePartyAvatars = onlinePartyAvatars + withContext(Dispatchers.IO) {
+                    onlinePartyRepository.cachedPartyAvatarUrls(userId, cached)
+                }
                 isOnlinePartiesLoading = false
             } else {
                 isOnlinePartiesLoading = true
@@ -702,6 +710,9 @@ onSalesClick: () -> Unit = {},
             onlinePartyUserEmail = result.first.first
             onlinePartyConnections = result.first.second
             onlinePartyNames = onlinePartyNames + result.first.third
+            onlinePartyAvatars = onlinePartyAvatars + withContext(Dispatchers.IO) {
+                onlinePartyRepository.cachedPartyAvatarUrls(userId, result.first.second)
+            }
             onlinePartyBalances = result.second
             onlinePartyApprovalInbox = result.third
             saveCachedHomeApprovalInbox(approvalInboxPrefs, userId, "online_party", result.third)
@@ -2523,17 +2534,28 @@ item {
                             verticalArrangement = Arrangement.spacedBy(7.dp)
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
+                                val avatarUrl = otherUserId?.let { onlinePartyAvatars[it] }.orEmpty()
                                 Surface(
                                     modifier = Modifier.size(44.dp),
                                     shape = CircleShape,
                                     color = MaterialTheme.colorScheme.secondaryContainer
                                 ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            imageVector = Icons.Outlined.Person,
-                                            contentDescription = "Online Party",
-                                            tint = MaterialTheme.colorScheme.onSecondaryContainer
+                                    if (avatarUrl.isNotBlank()) {
+                                        AsyncImage(
+                                            model = avatarUrl,
+                                            contentDescription = "$partyTitle profile photo",
+                                            modifier = Modifier.fillMaxSize().clip(CircleShape),
+                                            contentScale = ContentScale.Crop
                                         )
+                                    } else {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Text(
+                                                text = partyTitle.trim().firstOrNull()?.uppercase() ?: "U",
+                                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                fontWeight = FontWeight.Bold,
+                                                style = MaterialTheme.typography.titleMedium
+                                            )
+                                        }
                                     }
                                 }
                                 Spacer(Modifier.width(12.dp))

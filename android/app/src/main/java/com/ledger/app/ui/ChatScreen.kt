@@ -61,6 +61,7 @@ import com.ledger.app.chat.ChatPerson
 import com.ledger.app.chat.ChatLinkedContact
 import com.ledger.app.chat.ChatUserProfile
 import com.ledger.app.chat.ChatRepository
+import com.ledger.app.chat.ChatPresenceMember
 import com.ledger.app.chat.ChatConnectivityMonitor
 import com.ledger.app.cloudgroup.CloudAuthManager
 import com.ledger.app.cloudgroup.ChatNotificationState
@@ -120,6 +121,9 @@ fun ChatScreen(
     var deletingSelectedContacts by remember { mutableStateOf(false) }
     var messages by remember { mutableStateOf<List<ChatMessage>>(emptyList()) }
     var peerHasReadLatest by remember { mutableStateOf(false) }
+    var conversationPresence by remember { mutableStateOf<List<ChatPresenceMember>>(emptyList()) }
+    var typingNames by remember { mutableStateOf<List<String>>(emptyList()) }
+    var presenceLoaded by remember { mutableStateOf(false) }
     var tab by remember { mutableStateOf("All") }
     var searchEmail by remember { mutableStateOf("") }
     var searchName by remember { mutableStateOf("") }
@@ -458,6 +462,35 @@ fun ChatScreen(
 
     if (selected != null) {
         val chat = selected!!
+
+        DisposableEffect(chat.id) {
+            onDispose {
+                scope.launch { runCatching { repository.setTyping(chat.id, false) } }
+            }
+        }
+
+        val peerPresence = conversationPresence.firstOrNull()
+        val groupTypingLabel = when (typingNames.size) {
+            0 -> ""
+            1 -> "${typingNames[0]} is typing…"
+            2 -> "${typingNames[0]}, ${typingNames[1]} are typing…"
+            else -> "${typingNames[0]}, ${typingNames[1]} and ${typingNames.size - 2} " +
+                (if (typingNames.size - 2 == 1) "other are typing…" else "others are typing…")
+        }
+        val headerSubtitle = when {
+            chat.type == "group" && chat.requestStatus == "pending" -> "Group invitation pending"
+            chat.type == "group" && groupTypingLabel.isNotBlank() -> groupTypingLabel
+            chat.type == "group" -> "Tap to view group settings"
+            chat.requestStatus != "accepted" -> "Invitation pending"
+            typingNames.isNotEmpty() -> "typing…"
+            !presenceLoaded -> "Checking status…"
+            peerPresence?.isOnline == true -> "Online"
+            !peerPresence?.lastSeenAt.isNullOrBlank() -> formatChatLastSeen(peerPresence!!.lastSeenAt)
+            else -> "Offline"
+        }
+        val headerIsOnline = chat.type == "direct" &&
+            typingNames.isEmpty() && peerPresence?.isOnline == true
+
         // reverseLayout keeps the newest message at the bottom immediately.
         // Keep scroll position independent for each conversation.
         val messageListState = key(chat.id) {
@@ -468,6 +501,25 @@ fun ChatScreen(
         LaunchedEffect(chat.id, busy) {
             if (!busy && messages.isNotEmpty()) {
                 messageListState.scrollToItem(0)
+            }
+        }
+
+        LaunchedEffect(chat.id, chatOnline, chat.requestStatus) {
+            conversationPresence = emptyList()
+            typingNames = emptyList()
+            presenceLoaded = false
+            if (!chatOnline || chat.requestStatus != "accepted") return@LaunchedEffect
+
+            while (isActive) {
+                runCatching { repository.conversationStatus(chat.id) }
+                    .onSuccess { status ->
+                        if (selected?.id == chat.id) {
+                            conversationPresence = status.members
+                            typingNames = status.typingUsers
+                            presenceLoaded = true
+                        }
+                    }
+                delay(4_000)
             }
         }
 
@@ -574,6 +626,8 @@ fun ChatScreen(
                     canOpenIdentity = chat.type == "direct" || chat.requestStatus == "accepted",
                     isPendingInvitation = chat.type == "group" && chat.requestStatus == "pending",
                     avatarUrl = if (chat.type == "direct") profilesByUserId[chat.peerUserId]?.avatarUrl.orEmpty() else "",
+                    subtitle = headerSubtitle,
+                    isOnline = headerIsOnline,
                     onBack = { closeConversation() },
                     onIdentityClick = {
                         if (chat.type == "direct") {
@@ -626,7 +680,24 @@ fun ChatScreen(
                             ) {
                                 OutlinedTextField(
                                     value = messageText,
-                                    onValueChange = { messageText = it },
+                                    onValueChange = { value ->
+                                        messageText = value
+                                        // Debounce RPCs; the server expires typing rows after 10 seconds.
+                                        scope.launch {
+                                            delay(350)
+                                            if (selected?.id == chat.id && messageText == value) {
+                                                runCatching {
+                                                    repository.setTyping(chat.id, value.isNotBlank())
+                                                }
+                                                if (value.isNotBlank()) {
+                                                    delay(3_000)
+                                                    if (selected?.id == chat.id && messageText == value) {
+                                                        runCatching { repository.setTyping(chat.id, false) }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    },
                                     modifier = Modifier.weight(1f).height(56.dp),
                                     placeholder = { Text("Write a message…") },
                                     singleLine = true,
@@ -644,6 +715,7 @@ fun ChatScreen(
                                             try {
                                                 repository.send(chat.id, body)
                                                 messageText = ""
+                                                runCatching { repository.setTyping(chat.id, false) }
                                                 messages = repository.cachedMessages(chat.id)
 
                                                 // In reverseLayout, index 0 is the newest message.
@@ -2150,6 +2222,21 @@ private fun ChatHeader(
     }
 }
 
+private fun formatChatLastSeen(rawTimestamp: String): String {
+    return runCatching {
+        val instant = java.time.Instant.parse(rawTimestamp)
+        val zone = java.time.ZoneId.systemDefault()
+        val seen = instant.atZone(zone)
+        val today = java.time.LocalDate.now(zone)
+        val time = seen.format(java.time.format.DateTimeFormatter.ofPattern("h:mm a", java.util.Locale.getDefault()))
+        when (seen.toLocalDate()) {
+            today -> "Last seen today at $time"
+            today.minusDays(1) -> "Last seen yesterday at $time"
+            else -> "Last seen ${seen.format(java.time.format.DateTimeFormatter.ofPattern("d MMM", java.util.Locale.getDefault()))} at $time"
+        }
+    }.getOrDefault("Offline")
+}
+
 @Composable
 private fun ChatConversationHeader(
     title: String,
@@ -2157,6 +2244,8 @@ private fun ChatConversationHeader(
     canOpenIdentity: Boolean,
     isPendingInvitation: Boolean,
     avatarUrl: String = "",
+    subtitle: String,
+    isOnline: Boolean = false,
     onBack: () -> Unit,
     onIdentityClick: () -> Unit
 ) {
@@ -2183,15 +2272,28 @@ private fun ChatConversationHeader(
                 ChatAvatar(title, isGroup = isGroup, size = 44, avatarUrl = avatarUrl)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold, color = Color(0xFF182230))
-                    Text(
-                        when {
-                            isPendingInvitation -> "Group invitation pending"
-                            isGroup -> "Tap to view group settings"
-                            else -> "Tap to view profile"
-                        },
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color(0xFF667085)
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        if (isOnline) {
+                            Box(
+                                Modifier.size(7.dp).clip(CircleShape)
+                                    .background(Color(0xFF12B76A))
+                            )
+                        }
+                        Text(
+                            subtitle,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (isOnline || subtitle == "typing…") {
+                                Color(0xFF12A05C)
+                            } else {
+                                Color(0xFF667085)
+                            }
+                        )
+                    }
                 }
             }
         }

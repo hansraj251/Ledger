@@ -109,6 +109,18 @@ data class ChatGroupDetails(
     val isOwner: Boolean get() = ownerId == currentUserId
 }
 
+data class ChatPresenceMember(
+    val userId: String,
+    val displayName: String,
+    val isOnline: Boolean,
+    val lastSeenAt: String
+)
+
+data class ChatConversationStatus(
+    val members: List<ChatPresenceMember>,
+    val typingUsers: List<String>
+)
+
 class ChatRepository(context: Context) {
     private val appContext = context.applicationContext
     private val client = CloudSupabaseClient.client
@@ -876,6 +888,46 @@ class ChatRepository(context: Context) {
         requireUser()
         val j = client.postgrest.rpc("chat_get_peer_read_status", buildJsonObject { put("p_conversation_id", conversationId) }).decodeAs<JsonObject>()
         return j["peer_has_read_latest"]?.jsonPrimitive?.contentOrNull?.toBooleanStrictOrNull() ?: false
+    }
+
+    /** App-wide foreground heartbeat; invoked by MainActivity, not only ChatScreen. */
+    suspend fun setAppPresence(isOnline: Boolean) {
+        requireUser()
+        client.postgrest.rpc("chat_set_app_presence", buildJsonObject {
+            put("p_is_online", isOnline)
+        }).decodeAs<Boolean>()
+    }
+
+    suspend fun setTyping(conversationId: String, isTyping: Boolean) {
+        requireUser()
+        client.postgrest.rpc("chat_set_typing", buildJsonObject {
+            put("p_conversation_id", conversationId)
+            put("p_is_typing", isTyping)
+        }).decodeAs<Boolean>()
+    }
+
+    /** Only other accepted members of this conversation are returned by the server. */
+    suspend fun conversationStatus(conversationId: String): ChatConversationStatus {
+        requireUser()
+        val result = client.postgrest.rpc("chat_get_conversation_status", buildJsonObject {
+            put("p_conversation_id", conversationId)
+        }).decodeAs<JsonObject>()
+
+        val members = (result["members"] as? JsonArray).orEmpty().mapNotNull { item ->
+            val value = item.jsonObject
+            val userId = value.str("user_id")
+            if (userId.isBlank()) null else ChatPresenceMember(
+                userId = userId,
+                displayName = value.str("display_name").ifBlank { "Ledger user" },
+                isOnline = value["is_online"]?.jsonPrimitive?.contentOrNull
+                    ?.toBooleanStrictOrNull() ?: false,
+                lastSeenAt = value.str("last_seen_at")
+            )
+        }
+        val typingUsers = (result["typing"] as? JsonArray).orEmpty().mapNotNull { item ->
+            item.jsonObject.str("display_name").takeIf { it.isNotBlank() }
+        }
+        return ChatConversationStatus(members, typingUsers)
     }
 
     suspend fun groupDetails(conversationId: String): ChatGroupDetails {

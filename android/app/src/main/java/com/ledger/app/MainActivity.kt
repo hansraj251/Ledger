@@ -23,6 +23,11 @@ import androidx.compose.foundation.layout.heightIn
 import com.ledger.app.data.CurrencySettings
 
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import androidx.lifecycle.lifecycleScope
+import com.ledger.app.chat.ChatRepository
 import androidx.lifecycle.viewModelScope
 import androidx.compose.runtime.collectAsState
 import androidx.compose.material.icons.filled.ArrowBack
@@ -115,13 +120,29 @@ import com.ledger.app.billing.PremiumBillingManager
 
 class MainActivity : ComponentActivity() {
 
+    private var chatPresenceJob: Job? = null
+
     override fun onStart() {
         super.onStart()
         ChatNotificationState.setAppForeground(this, true)
+        chatPresenceJob?.cancel()
+        chatPresenceJob = lifecycleScope.launch {
+            val chatRepository = ChatRepository(this@MainActivity)
+            while (isActive) {
+                runCatching { chatRepository.setAppPresence(true) }
+                delay(20_000)
+            }
+        }
     }
 
     override fun onStop() {
+        chatPresenceJob?.cancel()
+        chatPresenceJob = null
         ChatNotificationState.setAppForeground(this, false)
+        // The server also expires an abandoned heartbeat after 60 seconds.
+        lifecycleScope.launch {
+            runCatching { ChatRepository(this@MainActivity).setAppPresence(false) }
+        }
         super.onStop()
     }
 

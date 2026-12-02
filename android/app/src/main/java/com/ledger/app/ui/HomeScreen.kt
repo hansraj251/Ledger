@@ -597,7 +597,13 @@ onSalesClick: () -> Unit = {},
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
-            onlinePartiesError = error.message ?: "Unable to load Online Parties."
+            // Keep the cached Online Party cards visible during temporary
+            // connectivity failures; do not show raw/red network errors on Home.
+            onlinePartiesError = if (error.isConnectivityError()) {
+                null
+            } else {
+                error.message ?: "Unable to load Online Parties."
+            }
         } finally {
             isOnlinePartiesLoading = false
         }
@@ -2271,16 +2277,6 @@ item {
                         )
                     }
                 }
-                if (!isOnlinePartiesLoading && onlinePartyConnections.isEmpty() && onlinePartiesError == null) {
-                    item(key = "online-party-empty") {
-                        Text(
-                            text = "No Online Party connections yet.",
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
                 items(
                     items = onlinePartyConnections,
                     key = { "online-party-${it.id}" }
@@ -2488,6 +2484,35 @@ item {
                                         }
                                     }
                                 ) { Text("Cancel invitation") }
+                            } else if (connection.status == "rejected") {
+                                TextButton(
+                                    enabled = !onlinePartyActionBusy,
+                                    onClick = {
+                                        scope.launch {
+                                            onlinePartyActionBusy = true
+                                            try {
+                                                withContext(Dispatchers.IO) {
+                                                    val userId = onlinePartyUserId
+                                                        ?.takeIf { it.isNotBlank() }
+                                                        ?: onlinePartyRepository.currentUserId()
+                                                    onlinePartyRepository.removeRejectedInvitation(connection.id)
+                                                    onlinePartyRepository.removeConnectionFromCache(userId, connection.id)
+                                                }
+                                                onlinePartyConnections = onlinePartyConnections.filterNot { it.id == connection.id }
+                                                onlinePartyBalances = onlinePartyBalances - connection.id
+                                                onlinePartyRefreshTrigger++
+                                            } catch (error: Exception) {
+                                                onlinePartiesError = if (error.isConnectivityError()) {
+                                                    "Connection lost. Check your internet connection and try again."
+                                                } else {
+                                                    error.message ?: "Unable to delete rejected invitation."
+                                                }
+                                            } finally {
+                                                onlinePartyActionBusy = false
+                                            }
+                                        }
+                                    }
+                                ) { Text("Delete") }
                             }
                         }
                     }
@@ -4704,13 +4729,31 @@ private fun AddActionCard(
     }
 }
 
-private fun Throwable.isConnectivityError(): Boolean =
-    generateSequence(this) { it.cause }.any { error ->
-        error is java.net.UnknownHostException ||
-            error is java.net.ConnectException ||
-            error is java.net.NoRouteToHostException ||
-            error is java.net.SocketException ||
-            error.message.orEmpty().contains("unable to resolve host", true) ||
-            error.message.orEmpty().contains("no address associated with hostname", true) ||
-            error.message.orEmpty().contains("network is unreachable", true)
-    }
+private fun Throwable.isConnectivityError(): Boolean {
+    val chain = generateSequence(this) { it.cause }.toList()
+    if (chain.any { error ->
+            error is java.io.IOException ||
+                error is java.net.UnknownHostException ||
+                error is java.net.ConnectException ||
+                error is java.net.NoRouteToHostException ||
+                error is java.net.SocketException ||
+                error is java.net.SocketTimeoutException
+        }) return true
+
+    val messages = chain.mapNotNull { it.message }.joinToString(" ").lowercase()
+    return listOf(
+        "unable to resolve host",
+        "no address associated with hostname",
+        "network is unreachable",
+        "failed to connect",
+        "connection refused",
+        "connection reset",
+        "connection aborted",
+        "software caused connection abort",
+        "timed out",
+        "timeout",
+        "no internet",
+        "network error",
+        "offline"
+    ).any { it in messages }
+}

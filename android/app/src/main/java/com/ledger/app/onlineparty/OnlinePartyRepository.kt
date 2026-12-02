@@ -311,6 +311,13 @@ class OnlinePartyRepository(context: Context) {
             buildJsonObject { put("p_connection_id", connectionId) }
         ).decodeAs<String>()
 
+    /** Permanently removes a rejected invitation for either participant. */
+    suspend fun removeRejectedInvitation(connectionId: String): String =
+        client.postgrest.rpc(
+            "remove_rejected_online_party_invitation",
+            buildJsonObject { put("p_connection_id", connectionId) }
+        ).decodeAs<String>()
+
     suspend fun loadLedger(connectionId: String): OnlinePartyLedgerData {
         val transactions = client.from("online_party_transactions").select {
             filter { eq("connection_id", connectionId) }

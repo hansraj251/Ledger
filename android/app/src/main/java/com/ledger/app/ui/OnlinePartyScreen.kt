@@ -114,6 +114,7 @@ fun OnlinePartyScreen(
     val context = androidx.compose.ui.platform.LocalContext.current
     val repository = remember(context) { OnlinePartyRepository(context) }
     val scope = rememberCoroutineScope()
+    val snackbarHostState = remember { androidx.compose.material3.SnackbarHostState() }
     var currentUserId by remember { mutableStateOf<String?>(null) }
     var selected by remember { mutableStateOf<OnlinePartyConnection?>(null) }
     var partyDisplayName by remember { mutableStateOf<String?>(null) }
@@ -121,6 +122,11 @@ fun OnlinePartyScreen(
     var loading by remember { mutableStateOf(true) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    var errorIsNetwork by remember { mutableStateOf(false) }
+    var errorIsFriendly by remember { mutableStateOf(false) }
+    var retryAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+    var loadRetryToken by remember { mutableStateOf(0) }
+    var lastInitialConnectionId by remember { mutableStateOf(initialConnectionId) }
     var inviteDialog by remember { mutableStateOf(openInviteOnStart) }
     var inviteEmail by remember { mutableStateOf("") }
     var entryDraft by remember { mutableStateOf<PartyEntryDraft?>(null) }
@@ -131,14 +137,47 @@ fun OnlinePartyScreen(
     var settlementDraft by remember { mutableStateOf<PartyEntryDraft?>(null) }
     var showDeleteDialog by remember { mutableStateOf(false) }
 
+    fun clearOnlinePartyError() {
+        error = null
+        errorIsNetwork = false
+        errorIsFriendly = false
+        retryAction = null
+    }
+
+    fun handleOnlinePartyError(
+        exception: Throwable,
+        fallback: String,
+        retry: (() -> Unit)? = null
+    ) {
+        val networkFailure = isOnlinePartyNetworkError(exception)
+        val friendlyValidation = friendlyOnlinePartyValidationMessage(exception)
+        errorIsNetwork = networkFailure
+        errorIsFriendly = networkFailure || friendlyValidation != null
+        error = when {
+            networkFailure ->
+                "Connection lost. Check your internet connection, then tap Retry to refresh the latest status."
+            friendlyValidation != null -> friendlyValidation
+            else -> exception.message ?: fallback
+        }
+        retryAction = if (networkFailure) retry else null
+    }
+
+    fun retryOnlinePartyAction() {
+        val action = retryAction
+        clearOnlinePartyError()
+        if (action != null) action() else loadRetryToken += 1
+    }
+
     fun refreshLedger(connection: OnlinePartyConnection) {
         scope.launch {
             loading = true
-            error = null
+            clearOnlinePartyError()
             try {
                 ledger = withContext(Dispatchers.IO) { repository.loadLedger(connection.id) }
             } catch (e: Exception) {
-                error = e.message ?: "Unable to load this party ledger."
+                handleOnlinePartyError(e, "Unable to load this party ledger.") {
+                    refreshLedger(connection)
+                }
             } finally {
                 loading = false
             }
@@ -149,6 +188,7 @@ fun OnlinePartyScreen(
         val connection = selected ?: return
         scope.launch {
             busy = true
+            clearOnlinePartyError()
             try {
                 val dateMs = LocalDate.parse(updated.date).atStartOfDay(ZoneId.of("Asia/Kolkata"))
                     .toInstant().toEpochMilli()
@@ -193,23 +233,103 @@ fun OnlinePartyScreen(
                 entryDraft = null
                 refreshLedger(connection)
             } catch (e: Exception) {
-                error = e.message ?: "Could not submit request."
+                handleOnlinePartyError(e, "Could not submit request.") {
+                    refreshLedger(connection)
+                }
             } finally {
                 busy = false
             }
         }
     }
 
+    fun retrySendInvitation() {
+        scope.launch {
+            busy = true
+            clearOnlinePartyError()
+            try {
+                withContext(Dispatchers.IO) {
+                    repository.sendInvitation(inviteEmail)
+                }
+                inviteDialog = false
+                inviteEmail = ""
+                onBack()
+            } catch (retryError: Exception) {
+                handleOnlinePartyError(retryError, "Could not send the invitation.") {
+                    retrySendInvitation()
+                }
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    fun retryConnectionAfterDelete(connection: OnlinePartyConnection) {
+        scope.launch {
+            loading = true
+            clearOnlinePartyError()
+            try {
+                val refreshedConnections = withContext(Dispatchers.IO) {
+                    repository.loadConnections().also {
+                        repository.cacheConnections(currentUserId.orEmpty(), it)
+                    }
+                }
+                val refreshedConnection = refreshedConnections.firstOrNull {
+                    it.id == connection.id && it.status == "accepted"
+                }
+                if (refreshedConnection == null) {
+                    withContext(Dispatchers.IO) {
+                        repository.removeConnectionFromCache(currentUserId.orEmpty(), connection.id)
+                    }
+                    selected = null
+                    ledger = null
+                    showDeleteDialog = false
+                    onBack()
+                } else {
+                    selected = refreshedConnection
+                    ledger = withContext(Dispatchers.IO) {
+                        repository.loadLedger(refreshedConnection.id)
+                    }
+                }
+            } catch (retryError: Exception) {
+                handleOnlinePartyError(retryError, "Unable to refresh this Online Party.") {
+                    retryConnectionAfterDelete(connection)
+                }
+            } finally {
+                loading = false
+            }
+        }
+    }
+
+    suspend fun returnHomeIfConnectionUnavailable(connectionId: String, userId: String): Boolean {
+        val stillAccepted = withContext(Dispatchers.IO) {
+            repository.loadConnections().any { it.id == connectionId && it.status == "accepted" }
+        }
+        if (stillAccepted) return false
+
+        withContext(Dispatchers.IO) {
+            repository.removeConnectionFromCache(userId, connectionId)
+        }
+        selected = null
+        ledger = null
+        showDeleteDialog = false
+        clearOnlinePartyError()
+        onBack()
+        return true
+    }
+
     // Resolve the requested connection and fetch its ledger in one background
     // operation. Do not publish an intermediate connections-list state.
-    LaunchedEffect(initialConnectionId, openInviteOnStart) {
+    LaunchedEffect(initialConnectionId, openInviteOnStart, loadRetryToken) {
         if (initialConnectionId == null) {
             loading = false
         } else {
             loading = true
-            error = null
-            selected = null
-            ledger = null
+            clearOnlinePartyError()
+            if (loadRetryToken == 0 || lastInitialConnectionId != initialConnectionId) {
+                selected = null
+                ledger = null
+                lastInitialConnectionId = initialConnectionId
+            }
             try {
                 val resolvedUserId = withContext(Dispatchers.IO) { repository.currentUserId() }
                 currentUserId = resolvedUserId
@@ -248,10 +368,19 @@ fun OnlinePartyScreen(
                 val refreshedConnection = result.first
                 val refreshedLedger = result.second
                 val refreshedNames = result.third
-                if (refreshedConnection == null || refreshedLedger == null) {
-                    if (cachedConnection == null || cachedLedger == null) {
-                        error = "This Online Party could not be opened. It may no longer be available."
+                if (refreshedConnection == null) {
+                    // The other participant may have permanently deleted this
+                    // connection while this screen was open. Remove stale local
+                    // state and return directly to Home instead of showing an RLS error.
+                    withContext(Dispatchers.IO) {
+                        repository.removeConnectionFromCache(resolvedUserId, initialConnectionId)
                     }
+                    selected = null
+                    ledger = null
+                    clearOnlinePartyError()
+                    onBack()
+                } else if (refreshedLedger == null) {
+                    error = "This Online Party could not be opened. Please return to Home and try again."
                 } else {
                     repository.cacheLedger(resolvedUserId, initialConnectionId, refreshedLedger)
                     val refreshedOtherUserId = if (refreshedConnection.inviterUserId == resolvedUserId) {
@@ -264,9 +393,57 @@ fun OnlinePartyScreen(
                     selected = refreshedConnection
                 }
             } catch (e: Exception) {
-                error = e.message ?: "Unable to open this Online Party."
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                val returnedHome = if (isOnlinePartyDeletedAccessError(e)) {
+                    try {
+                        returnHomeIfConnectionUnavailable(initialConnectionId, currentUserId.orEmpty())
+                    } catch (checkError: Exception) {
+                        if (checkError is kotlinx.coroutines.CancellationException) throw checkError
+                        false
+                    }
+                } else {
+                    false
+                }
+                if (!returnedHome) {
+                    handleOnlinePartyError(e, "Unable to open this Online Party.") {
+                        loadRetryToken += 1
+                    }
+                }
             } finally {
                 loading = false
+            }
+        }
+    }
+
+    // Keep an already-open Online Party route aware of permanent deletion by
+    // the other participant. Network failures are ignored here; the next poll
+    // retries, while a confirmed missing/non-accepted connection returns Home.
+    LaunchedEffect(initialConnectionId, currentUserId) {
+        val connectionId = initialConnectionId ?: return@LaunchedEffect
+        val userId = currentUserId ?: return@LaunchedEffect
+
+        while (true) {
+            kotlinx.coroutines.delay(12_000L)
+            try {
+                val stillAccepted = withContext(Dispatchers.IO) {
+                    repository.loadConnections().any {
+                        it.id == connectionId && it.status == "accepted"
+                    }
+                }
+                if (!stillAccepted) {
+                    withContext(Dispatchers.IO) {
+                        repository.removeConnectionFromCache(userId, connectionId)
+                    }
+                    selected = null
+                    ledger = null
+                    showDeleteDialog = false
+                    clearOnlinePartyError()
+                    onBack()
+                    return@LaunchedEffect
+                }
+            } catch (pollError: Exception) {
+                if (pollError is kotlinx.coroutines.CancellationException) throw pollError
+                // A transient/offline failure is not proof of deletion.
             }
         }
     }
@@ -316,10 +493,19 @@ fun OnlinePartyScreen(
                 verticalArrangement = Arrangement.Center,
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Text(
-                    error ?: "This Online Party could not be opened.",
-                    color = MaterialTheme.colorScheme.error
-                )
+                val routeError = error
+                if (routeError != null && (errorIsNetwork || errorIsFriendly)) {
+                    OnlinePartyMessageBanner(
+                        message = routeError,
+                        showRetry = errorIsNetwork,
+                        onRetry = { retryOnlinePartyAction() }
+                    )
+                } else {
+                    Text(
+                        routeError ?: "This Online Party could not be opened.",
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
                 TextButton(onClick = onBack) { Text("Back to Ledger Home") }
             }
         } else {
@@ -360,6 +546,10 @@ fun OnlinePartyScreen(
             settlements = ledger?.settlements.orEmpty().filter { it.transactionId == selectedTransaction!!.id },
             currentUserId = userId.orEmpty(),
             busy = busy,
+            errorMessage = error,
+            errorIsNetwork = errorIsNetwork,
+            errorIsFriendly = errorIsFriendly,
+            onRetry = { retryOnlinePartyAction() },
             onBack = { selectedTransaction = null },
             onAdd = { settlementDraft = PartyEntryDraft(kind = "settlement", transactionId = selectedTransaction!!.id) },
             onEdit = { settlement -> settlementDraft = PartyEntryDraft(
@@ -373,6 +563,9 @@ fun OnlinePartyScreen(
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
+        snackbarHost = {
+            androidx.compose.material3.SnackbarHost(hostState = snackbarHostState)
+        },
         topBar = {
             TopAppBar(
                 title = {
@@ -408,7 +601,7 @@ fun OnlinePartyScreen(
                         IconButton(
                             enabled = !busy && !loading && ledger != null,
                             onClick = {
-                                error = null
+                                clearOnlinePartyError()
                                 showDeleteDialog = true
                             }
                         ) {
@@ -432,6 +625,9 @@ fun OnlinePartyScreen(
                 currentUserId = userId,
                 busy = busy,
                 errorMessage = error,
+                errorIsNetwork = errorIsNetwork,
+                errorIsFriendly = errorIsFriendly,
+                onRetry = { retryOnlinePartyAction() },
                 onAdd = { draft -> submitEntry(draft) },
                 onEdit = { draft -> entryDraft = draft },
                 onDelete = { id -> entryDraft = PartyEntryDraft(kind = "delete_interest", targetId = id) }
@@ -441,7 +637,17 @@ fun OnlinePartyScreen(
             else contentModifier,
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            error?.let { message ->
+                if (errorIsNetwork || errorIsFriendly) {
+                    OnlinePartyMessageBanner(
+                        message = message,
+                        showRetry = errorIsNetwork,
+                        onRetry = { retryOnlinePartyAction() }
+                    )
+                } else {
+                    Text(message, color = MaterialTheme.colorScheme.error)
+                }
+            }
             if (loading && (activeConnection == null || ledger == null)) {
                 CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally))
             } else if (activeConnection == null) {
@@ -601,13 +807,34 @@ fun OnlinePartyScreen(
                         onRespond = { requestId, approve ->
                             scope.launch {
                                 busy = true
+                                clearOnlinePartyError()
                                 try {
                                     withContext(Dispatchers.IO) {
                                         repository.respondRequest(requestId, approve, responseNote)
                                     }
                                     refreshLedger(activeConnection)
                                 } catch (e: Exception) {
-                                    error = settlementApprovalErrorMessage(e)
+                                    val interestLimitMessage = interestApprovalLimitMessage(e)
+                                    if (interestLimitMessage != null) {
+                                        clearOnlinePartyError()
+                                        snackbarHostState.showSnackbar(
+                                            message = interestLimitMessage,
+                                            withDismissAction = true,
+                                            duration = androidx.compose.material3.SnackbarDuration.Long
+                                        )
+                                    } else {
+                                        if (isOnlinePartyNetworkError(e)) {
+                                            handleOnlinePartyError(e, "Could not process the approval.") {
+                                                refreshLedger(activeConnection)
+                                            }
+                                        } else {
+                                            val mappedMessage = settlementApprovalErrorMessage(e)
+                                            error = mappedMessage
+                                            errorIsNetwork = false
+                                            errorIsFriendly = isFriendlyOnlinePartyValidationError(e)
+                                            retryAction = null
+                                        }
+                                    }
                                 }
                                 finally { busy = false; responseNote = "" }
                             }
@@ -820,6 +1047,13 @@ fun OnlinePartyScreen(
             },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (!error.isNullOrBlank() && (errorIsNetwork || errorIsFriendly)) {
+                        OnlinePartyMessageBanner(
+                            message = error.orEmpty(),
+                            showRetry = errorIsNetwork,
+                            onRetry = { retryOnlinePartyAction() }
+                        )
+                    }
                     Text(
                         "Gmail address",
                         style = MaterialTheme.typography.labelLarge,
@@ -847,13 +1081,17 @@ fun OnlinePartyScreen(
                     onClick = {
                         scope.launch {
                             busy = true
+                            clearOnlinePartyError()
                             try {
                                 withContext(Dispatchers.IO) { repository.sendInvitation(inviteEmail) }
                                 inviteDialog = false
                                 inviteEmail = ""
                                 onBack()
-                            } catch (e: Exception) { error = e.message }
-                            finally { busy = false }
+                            } catch (e: Exception) {
+                                handleOnlinePartyError(e, "Could not send the invitation.") {
+                                    retrySendInvitation()
+                                }
+                            } finally { busy = false }
                         }
                     },
                     shape = RoundedCornerShape(14.dp),
@@ -997,8 +1235,16 @@ fun OnlinePartyScreen(
                         )
                     }
 
-                    error?.takeIf { showDeleteDialog }?.let {
-                        Text(it, color = Color(0xFFB91C1C), style = MaterialTheme.typography.bodySmall)
+                    error?.takeIf { showDeleteDialog }?.let { message ->
+                        if (errorIsNetwork || errorIsFriendly) {
+                            OnlinePartyMessageBanner(
+                                message = message,
+                                showRetry = errorIsNetwork,
+                                onRetry = { retryOnlinePartyAction() }
+                            )
+                        } else {
+                            Text(message, color = Color(0xFFB91C1C), style = MaterialTheme.typography.bodySmall)
+                        }
                     }
 
                     Row(
@@ -1018,7 +1264,7 @@ fun OnlinePartyScreen(
                             onClick = {
                                 scope.launch {
                                     busy = true
-                                    error = null
+                                    clearOnlinePartyError()
                                     try {
                                         withContext(Dispatchers.IO) {
                                             repository.deleteConnection(activeConnection.id)
@@ -1029,7 +1275,9 @@ fun OnlinePartyScreen(
                                         ledger = null
                                         onBack()
                                     } catch (e: Exception) {
-                                        error = e.message ?: "Unable to permanently delete this Online Party."
+                                        handleOnlinePartyError(e, "Unable to permanently delete this Online Party.") {
+                                            retryConnectionAfterDelete(activeConnection)
+                                        }
                                     } finally {
                                         busy = false
                                     }
@@ -1059,6 +1307,10 @@ fun OnlinePartyScreen(
             draft = draft,
             transactions = ledger?.transactions.orEmpty(),
             busy = busy,
+            errorMessage = error,
+            errorIsNetwork = errorIsNetwork,
+            errorIsFriendly = errorIsFriendly,
+            onRetry = { retryOnlinePartyAction() },
             onDismiss = { entryDraft = null },
             onSave = { updated -> submitEntry(updated) },
             onDelete = { id -> entryDraft = PartyEntryDraft(kind = "delete_interest", targetId = id) }
@@ -1161,6 +1413,9 @@ private fun OnlinePartyInterestAccountPage(
     currentUserId: String,
     busy: Boolean,
     errorMessage: String?,
+    errorIsNetwork: Boolean,
+    errorIsFriendly: Boolean,
+    onRetry: () -> Unit,
     onAdd: (PartyEntryDraft) -> Unit,
     onEdit: (PartyEntryDraft) -> Unit,
     onDelete: (String) -> Unit
@@ -1181,7 +1436,17 @@ private fun OnlinePartyInterestAccountPage(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         if (!errorMessage.isNullOrBlank()) {
-            item { Text(errorMessage, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+            item {
+                if (errorIsNetwork || errorIsFriendly) {
+                    OnlinePartyMessageBanner(
+                        message = errorMessage,
+                        showRetry = errorIsNetwork,
+                        onRetry = onRetry
+                    )
+                } else {
+                    Text(errorMessage, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                }
+            }
         }
         run {
             val hasTotalReceivable = position.accruedReceivable > 0.000001
@@ -1379,6 +1644,10 @@ private fun PartyEntryDialog(
     draft: PartyEntryDraft,
     transactions: List<OnlinePartyTransaction>,
     busy: Boolean,
+    errorMessage: String?,
+    errorIsNetwork: Boolean,
+    errorIsFriendly: Boolean,
+    onRetry: () -> Unit,
     onDismiss: () -> Unit,
     onSave: (PartyEntryDraft) -> Unit,
     onDelete: (String) -> Unit = {}
@@ -1419,6 +1688,15 @@ private fun PartyEntryDialog(
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (!errorMessage.isNullOrBlank() && (errorIsNetwork || errorIsFriendly)) {
+                    OnlinePartyMessageBanner(
+                        message = errorMessage,
+                        showRetry = errorIsNetwork,
+                        onRetry = onRetry
+                    )
+                } else if (!errorMessage.isNullOrBlank()) {
+                    Text(errorMessage, color = MaterialTheme.colorScheme.error)
+                }
                 if (isDelete) {
                     Text(
                         if (isInterestDelete) {
@@ -1822,6 +2100,10 @@ private fun OnlinePartySettlementPage(
     settlements: List<OnlinePartySettlement>,
     currentUserId: String,
     busy: Boolean,
+    errorMessage: String?,
+    errorIsNetwork: Boolean,
+    errorIsFriendly: Boolean,
+    onRetry: () -> Unit,
     onBack: () -> Unit,
     onAdd: () -> Unit,
     onEdit: (OnlinePartySettlement) -> Unit,
@@ -1835,6 +2117,17 @@ private fun OnlinePartySettlementPage(
             .padding(top = 24.dp)
             .padding(horizontal = 20.dp, vertical = 12.dp)
     ) {
+        if (!errorMessage.isNullOrBlank()) {
+            if (errorIsNetwork || errorIsFriendly) {
+                OnlinePartyMessageBanner(
+                    message = errorMessage,
+                    showRetry = errorIsNetwork,
+                    onRetry = onRetry
+                )
+            } else {
+                Text(errorMessage, color = MaterialTheme.colorScheme.error)
+            }
+        }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
@@ -2056,6 +2349,125 @@ private fun OnlinePartySettlementEditPage(
     }
 }
 
+@Composable
+private fun OnlinePartyMessageBanner(
+    message: String,
+    showRetry: Boolean,
+    onRetry: () -> Unit
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 11.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(
+                message,
+                modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.bodySmall
+            )
+            if (showRetry) {
+                TextButton(onClick = onRetry) {
+                    Text("Retry", fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+    }
+}
+
+private fun isOnlinePartyDeletedAccessError(error: Throwable): Boolean {
+    val messages = generateSequence(error) { it.cause }
+        .mapNotNull { it.message }
+        .joinToString(" ")
+        .lowercase()
+    return "permission denied" in messages &&
+        ("online_party_requests" in messages || "42501" in messages)
+}
+
+private fun isOnlinePartyNetworkError(error: Throwable): Boolean {
+    val chain = generateSequence(error) { it.cause }.toList()
+    if (chain.any {
+            it is java.io.IOException ||
+                it.javaClass.name.contains("HttpRequestTimeout", ignoreCase = true) ||
+                it.javaClass.name.contains("ConnectTimeout", ignoreCase = true) ||
+                it.javaClass.name.contains("SocketTimeout", ignoreCase = true)
+        }) return true
+
+    val messages = chain.mapNotNull { it.message }
+        .joinToString(" ")
+        .lowercase()
+
+    return listOf(
+        "unable to resolve host",
+        "no address associated with hostname",
+        "failed to connect",
+        "connection refused",
+        "connection reset",
+        "connection aborted",
+        "network is unreachable",
+        "software caused connection abort",
+        "unexpected end of stream",
+        "socket timeout",
+        "timed out",
+        "timeout",
+        "no internet",
+        "network error",
+        "offline"
+    ).any { it in messages }
+}
+
+private fun friendlyOnlinePartyValidationMessage(error: Throwable): String? {
+    val messages = generateSequence(error) { it.cause }
+        .mapNotNull { it.message }
+        .joinToString(" ")
+        .lowercase()
+
+    return if ("edited principal cannot be lower than active settlements" in messages) {
+        "The principal amount cannot be lower than the total of active settlements. Please increase the principal amount or review the existing settlements."
+    } else {
+        null
+    }
+}
+
+private fun isFriendlyOnlinePartyValidationError(error: Throwable): Boolean =
+    friendlyOnlinePartyValidationMessage(error) != null
+
+/**
+ * Converts server-side interest-limit validation into a user-facing message.
+ * The request remains pending because the approval transaction is rolled back.
+ */
+private fun interestApprovalLimitMessage(error: Throwable): String? {
+    val messages = generateSequence(error) { it.cause }
+        .mapNotNull { it.message }
+        .joinToString(" ")
+
+    val normalized = messages.lowercase()
+    val isInterestLimitError =
+        "interest amount exceeds the remaining available balance" in normalized ||
+        "edited interest amount exceeds the remaining available balance" in normalized
+
+    if (!isInterestLimitError) return null
+
+    val maximum = Regex("""(?i)maximum allowed:\s*([0-9]+(?:\.[0-9]+)?)""")
+        .find(messages)
+        ?.groupValues
+        ?.getOrNull(1)
+        ?.toDoubleOrNull()
+
+    return if (maximum != null) {
+        "Approval not completed. The remaining interest balance is ${money(maximum)}. " +
+            "This request is still pending. Please review the latest balance or reject the request."
+    } else {
+        "Approval not completed because this request exceeds the remaining interest balance. " +
+            "This request is still pending. Please review the latest balance or reject the request."
+    }
+}
+
 /**
  * Converts the server-side outstanding-principal validation into a clear
  * approval message. Other errors are preserved for troubleshooting.
@@ -2067,6 +2479,8 @@ private fun settlementApprovalErrorMessage(error: Throwable): String {
         .lowercase()
 
     return when {
+        "edited principal cannot be lower than active settlements" in messages ->
+            "The principal amount cannot be lower than the total of active settlements. Please increase the principal amount or review the existing settlements."
         "settlement amount exceeds the outstanding principal" in messages ||
             "edited settlement exceeds the outstanding principal" in messages ->
             "This settlement cannot be approved because another approved settlement has already reduced the outstanding balance. Please review the latest balance. This request is still pending; you can reject it if it is no longer valid."

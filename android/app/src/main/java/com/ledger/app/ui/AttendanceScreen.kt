@@ -67,6 +67,9 @@ import com.ledger.app.attendance.AttendanceRepository
 import com.ledger.app.attendance.AttendanceStaffRecord
 import com.ledger.app.attendance.readAttendanceLocation
 import kotlinx.coroutines.launch
+import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.YearMonth
@@ -97,8 +100,8 @@ fun AttendanceScreen(onBack: () -> Unit) {
     var staffPendingDelete by remember { mutableStateOf<AttendanceStaffRecord?>(null) }
     var pendingInviteToCancel by remember { mutableStateOf<AttendanceStaffRecord?>(null) }
 
-    suspend fun loadOwnerReport() {
-        busy = true
+    suspend fun loadOwnerReport(showInitialLoader: Boolean = true) {
+        if (showInitialLoader || ownerStaff.isEmpty()) busy = true
         error = null
         try {
             check(repository.ownerSignedIn()) {
@@ -114,12 +117,22 @@ fun AttendanceScreen(onBack: () -> Unit) {
             gpsAutoApprovalUntil = ownerWorkplace?.gpsAutoApprovalUntil ?: "10:00:00"
             ownerVerificationMode = loadedVerificationMode
 
-            ownerStaff = allOwnerStaff
+            val refreshedOwnerStaff = allOwnerStaff
                 .filter {
                     it.linkStatus == "linked" &&
                         it.approvalStatus == "accepted"
                 }
                 .sortedBy { it.displayName.lowercase() }
+            ownerStaff = refreshedOwnerStaff
+            // Persist the last successful owner staff list for instant display
+            // the next time Attendance Report is opened.
+            val ownerUserId = repository.currentOnlineAccountUserId().orEmpty()
+            if (ownerUserId.isNotBlank()) {
+                context.getSharedPreferences("attendance_report_cache", android.content.Context.MODE_PRIVATE)
+                    .edit()
+                    .putString("owner_staff_$ownerUserId", Json.encodeToString(refreshedOwnerStaff))
+                    .apply()
+            }
 
             ownerPendingInvites = allOwnerStaff
                 .filter {
@@ -246,7 +259,25 @@ fun AttendanceScreen(onBack: () -> Unit) {
         scope.launch { applyOwnerVerificationMode(mode) }
     }
 
-    LaunchedEffect(Unit) { loadOwnerReport() }
+    LaunchedEffect(Unit) {
+        // Cache-first: render the last known staff list before waiting for Supabase.
+        val ownerUserId = runCatching { repository.currentOnlineAccountUserId() }.getOrNull()
+        if (!ownerUserId.isNullOrBlank()) {
+            val cachedJson = context.getSharedPreferences(
+                "attendance_report_cache",
+                android.content.Context.MODE_PRIVATE
+            ).getString("owner_staff_$ownerUserId", null)
+            if (!cachedJson.isNullOrBlank()) {
+                runCatching {
+                    Json.decodeFromString<List<AttendanceStaffRecord>>(cachedJson)
+                }.getOrNull()?.let { cachedStaff ->
+                    ownerStaff = cachedStaff
+                    ownerLoaded = true
+                        }
+            }
+        }
+        loadOwnerReport(showInitialLoader = ownerStaff.isEmpty())
+    }
 
     val activeStaff = selectedStaff
 
@@ -557,12 +588,20 @@ fun AttendanceScreen(onBack: () -> Unit) {
                     .padding(top = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                if (busy) {
+                if (busy && ownerStaff.isEmpty()) {
                     item {
                         Row(
                             modifier = Modifier.fillMaxWidth().padding(24.dp),
                             horizontalArrangement = Arrangement.Center
                         ) { CircularProgressIndicator() }
+                    }
+                } else if (busy && ownerStaff.isNotEmpty()) {
+                    item {
+                        Text(
+                            "Updating staff…",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color(0xFF667085)
+                        )
                     }
                 }
 

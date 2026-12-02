@@ -351,8 +351,19 @@ onSalesClick: () -> Unit = {},
             }.orEmpty()
         )
     }
-    var onlinePartyAvatars by remember(onlinePartyRepository, cachedOnlinePartyUserId) {
-        mutableStateOf(emptyMap<String, String>())
+    var onlinePartyAvatars by remember(
+        onlinePartyRepository,
+        cachedOnlinePartyUserId,
+        onlinePartyConnections
+    ) {
+        mutableStateOf(
+            cachedOnlinePartyUserId?.let { userId ->
+                onlinePartyRepository.cachedPartyAvatarUrlsFromDisk(
+                    userId,
+                    onlinePartyConnections
+                )
+            }.orEmpty()
+        )
     }
     var partyAvatarUrls by remember {
         mutableStateOf<Map<String, String>>(emptyMap())
@@ -635,7 +646,10 @@ onSalesClick: () -> Unit = {},
                 val email = onlinePartyRepository.currentUserEmail()
                 val connections = onlinePartyRepository.loadConnections()
                 onlinePartyRepository.cacheConnections(userId, connections)
-                val names = onlinePartyRepository.refreshPartyNames(userId, connections)
+                val refreshedProfiles =
+                    onlinePartyRepository.refreshPartyProfiles(userId, connections)
+                val names = refreshedProfiles.first
+                val avatars = refreshedProfiles.second
                 val balances = onlinePartyRepository
                     .cachedBalanceSummariesFromDisk(userId, connections)
                     .toMutableMap()
@@ -708,14 +722,22 @@ onSalesClick: () -> Unit = {},
                         }
                     }
                 onlinePartyRepository.cacheBalanceSummaries(userId, balances)
-                Triple(Triple(email, connections, names), balances, approvalItems)
+                Triple(
+                    Pair(Triple(email, connections, names), avatars),
+                    balances,
+                    approvalItems
+                )
             }
-            onlinePartyUserEmail = result.first.first
-            onlinePartyConnections = result.first.second
-            onlinePartyNames = onlinePartyNames + result.first.third
-            onlinePartyAvatars = onlinePartyAvatars + withContext(Dispatchers.IO) {
-                onlinePartyRepository.cachedPartyAvatarUrls(userId, result.first.second)
-            }
+            val partyDetails = result.first.first
+            val refreshedAvatars = result.first.second
+
+            onlinePartyUserEmail = partyDetails.first
+            onlinePartyConnections = partyDetails.second
+            onlinePartyNames = onlinePartyNames + partyDetails.third
+
+            // Apply server-refreshed avatar URLs directly to the visible cards.
+            onlinePartyAvatars = onlinePartyAvatars + refreshedAvatars
+
             onlinePartyBalances = result.second
             onlinePartyApprovalInbox = result.third
             saveCachedHomeApprovalInbox(approvalInboxPrefs, userId, "online_party", result.third)

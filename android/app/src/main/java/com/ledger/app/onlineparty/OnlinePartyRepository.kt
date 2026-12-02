@@ -240,6 +240,40 @@ class OnlinePartyRepository(context: Context) {
             }
         }.filter { it.isNotBlank() }.distinct()
 
+    /** Synchronous persistent avatar URL cache used during the first Home composition. */
+    fun cachedPartyAvatarUrlsFromDisk(
+        userId: String,
+        connections: List<OnlinePartyConnection>
+    ): Map<String, String> {
+        if (userId.isBlank()) return emptyMap()
+
+        val raw = prefs.getString("party_avatars_$userId", null) ?: return emptyMap()
+        val stored = runCatching {
+            json.decodeFromString<Map<String, String>>(raw)
+        }.getOrDefault(emptyMap())
+
+        val allowedIds = otherPartyUserIds(userId, connections).toSet()
+        return stored.filter { (id, url) ->
+            id in allowedIds && url.isNotBlank()
+        }
+    }
+
+    private fun cachePartyAvatarUrls(userId: String, avatars: Map<String, String>) {
+        if (userId.isBlank() || avatars.isEmpty()) return
+
+        val key = "party_avatars_$userId"
+        val existing = prefs.getString(key, null)?.let {
+            runCatching {
+                json.decodeFromString<Map<String, String>>(it)
+            }.getOrDefault(emptyMap())
+        }.orEmpty()
+
+        val merged = existing + avatars.filterValues { it.isNotBlank() }
+        runCatching {
+            prefs.edit().putString(key, json.encodeToString(merged)).apply()
+        }
+    }
+
     /** Synchronous persistent name cache used during the first Home composition. */
     fun cachedPartyNamesFromDisk(userId: String, connections: List<OnlinePartyConnection>): Map<String, String> {
         if (userId.isBlank()) return emptyMap()
@@ -270,15 +304,34 @@ class OnlinePartyRepository(context: Context) {
         return merged
     }
 
-    suspend fun refreshPartyNames(userId: String, connections: List<OnlinePartyConnection>): Map<String, String> {
+    suspend fun refreshPartyProfiles(
+        userId: String,
+        connections: List<OnlinePartyConnection>
+    ): Pair<Map<String, String>, Map<String, String>> {
         val ids = otherPartyUserIds(userId, connections)
-        if (ids.isEmpty()) return emptyMap()
-        val refreshed = chatRepository.userProfiles(ids).mapValues { it.value.name }.filterValues { it.isNotBlank() }
-        cachePartyNames(userId, refreshed)
-        return refreshed
+        if (ids.isEmpty()) return emptyMap<String, String>() to emptyMap()
+
+        val profiles = chatRepository.userProfiles(ids)
+
+        val names = profiles.mapValues { it.value.name }
+            .filterValues { it.isNotBlank() }
+
+        val avatars = profiles.mapNotNull { (id, profile) ->
+            profile.avatarUrl.takeIf { it.isNotBlank() }?.let { id to it }
+        }.toMap()
+
+        cachePartyNames(userId, names)
+        cachePartyAvatarUrls(userId, avatars)
+        return names to avatars
     }
 
-    /** Reads the connected parties' profile photos from the shared Chat profile cache. */
+    suspend fun refreshPartyNames(
+        userId: String,
+        connections: List<OnlinePartyConnection>
+    ): Map<String, String> =
+        refreshPartyProfiles(userId, connections).first
+
+    /** Reads avatar URLs from persistent disk cache and the shared Chat profile cache. */
     suspend fun cachedPartyAvatarUrls(
         userId: String,
         connections: List<OnlinePartyConnection>
@@ -286,11 +339,17 @@ class OnlinePartyRepository(context: Context) {
         val ids = otherPartyUserIds(userId, connections)
         if (ids.isEmpty()) return emptyMap()
 
-        return ids.mapNotNull { id ->
+        val stored = cachedPartyAvatarUrlsFromDisk(userId, connections)
+
+        val chatCached = ids.mapNotNull { id ->
             chatRepository.cachedProfile(id)?.avatarUrl
                 ?.takeIf { it.isNotBlank() }
                 ?.let { id to it }
         }.toMap()
+
+        val merged = stored + chatCached
+        cachePartyAvatarUrls(userId, merged)
+        return merged
     }
 
     /**

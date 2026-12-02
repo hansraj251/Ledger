@@ -278,17 +278,30 @@ class OnlinePartyRepository(context: Context) {
         return refreshed
     }
 
-    suspend fun currentUserId(): String =
-        client.auth.currentUserOrNull()?.id
-            ?: error("Please sign in to your Online Account.")
+    /**
+     * Restore the persisted Supabase session before Online Party reads.
+     * This prevents a foreground/resume request from falling back to the anon role
+     * while the auth plugin is still restoring its stored session.
+     */
+    suspend fun restoreAuthenticatedSession(): String {
+        client.auth.loadFromStorage()
+        return client.auth.currentUserOrNull()?.id
+            ?: error("Your Online Account session could not be restored. Please reconnect and try again.")
+    }
 
-    suspend fun currentUserEmail(): String =
-        client.auth.currentUserOrNull()?.email.orEmpty()
+    suspend fun currentUserId(): String = restoreAuthenticatedSession()
 
-    suspend fun loadConnections(): List<OnlinePartyConnection> =
-        client.from("online_party_connections").select()
+    suspend fun currentUserEmail(): String {
+        restoreAuthenticatedSession()
+        return client.auth.currentUserOrNull()?.email.orEmpty()
+    }
+
+    suspend fun loadConnections(): List<OnlinePartyConnection> {
+        restoreAuthenticatedSession()
+        return client.from("online_party_connections").select()
             .decodeList<OnlinePartyConnection>()
             .sortedByDescending { it.createdAt }
+    }
 
     suspend fun sendInvitation(email: String): String =
         client.postgrest.rpc(
@@ -319,6 +332,10 @@ class OnlinePartyRepository(context: Context) {
         ).decodeAs<String>()
 
     suspend fun loadLedger(connectionId: String): OnlinePartyLedgerData {
+        // Always restore/check auth before querying member-only tables, including
+        // online_party_request_approvals. Never grant anon access as a workaround.
+        restoreAuthenticatedSession()
+
         val transactions = client.from("online_party_transactions").select {
             filter { eq("connection_id", connectionId) }
         }.decodeList<OnlinePartyTransaction>().filter { it.recordStatus == "active" }

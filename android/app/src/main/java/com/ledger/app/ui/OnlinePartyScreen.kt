@@ -51,6 +51,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -112,8 +116,22 @@ fun OnlinePartyScreen(
     openInviteOnStart: Boolean = false
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val repository = remember(context) { OnlinePartyRepository(context) }
     val scope = rememberCoroutineScope()
+    var resumeRefreshTrigger by remember { mutableStateOf(0) }
+
+    // OnlinePartyScreen can remain on top while HomeScreen is not composed.
+    // Own the resume refresh here so lock/unlock restores auth before member reads.
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                resumeRefreshTrigger++
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     val snackbarHostState = remember { androidx.compose.material3.SnackbarHostState() }
     var currentUserId by remember { mutableStateOf<String?>(null) }
     var selected by remember { mutableStateOf<OnlinePartyConnection?>(null) }
@@ -325,7 +343,7 @@ fun OnlinePartyScreen(
 
     // Resolve the requested connection and fetch its ledger in one background
     // operation. Do not publish an intermediate connections-list state.
-    LaunchedEffect(initialConnectionId, openInviteOnStart, loadRetryToken) {
+    LaunchedEffect(initialConnectionId, openInviteOnStart, loadRetryToken, resumeRefreshTrigger) {
         if (initialConnectionId == null) {
             loading = false
         } else {
@@ -337,7 +355,11 @@ fun OnlinePartyScreen(
                 lastInitialConnectionId = initialConnectionId
             }
             try {
-                val resolvedUserId = withContext(Dispatchers.IO) { repository.currentUserId() }
+                // Restore the persisted Supabase session before any Online Party
+                // REST request. This avoids a transient anon-role request on resume.
+                val resolvedUserId = withContext(Dispatchers.IO) {
+                    repository.restoreAuthenticatedSession()
+                }
                 currentUserId = resolvedUserId
                 val cachedLedger = withContext(Dispatchers.IO) {
                     repository.cachedLedger(resolvedUserId, initialConnectionId)

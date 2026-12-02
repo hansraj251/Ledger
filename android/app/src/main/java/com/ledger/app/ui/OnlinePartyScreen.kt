@@ -25,6 +25,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.PersonAdd
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.ReceiptLong
 import androidx.compose.material.icons.outlined.DateRange
 import androidx.compose.material.icons.outlined.Payments
@@ -78,6 +79,19 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 
+private data class OnlinePartyDeleteCheck(
+    val netPrincipal: Double,
+    val remainingReceivableInterest: Double,
+    val remainingPayableInterest: Double,
+    val pendingRequestCount: Int
+) {
+    val principalSettled: Boolean get() = kotlin.math.abs(netPrincipal) <= 0.01
+    val interestSettled: Boolean get() =
+        remainingReceivableInterest <= 0.01 && remainingPayableInterest <= 0.01
+    val hasPendingRequests: Boolean get() = pendingRequestCount > 0
+    val canDelete: Boolean get() = principalSettled && interestSettled && !hasPendingRequests
+}
+
 private data class PartyEntryDraft(
     val kind: String,
     val targetId: String? = null,
@@ -115,6 +129,7 @@ fun OnlinePartyScreen(
     var selectedTransaction by remember { mutableStateOf<OnlinePartyTransaction?>(null) }
     var editingTransaction by remember { mutableStateOf<OnlinePartyTransaction?>(null) }
     var settlementDraft by remember { mutableStateOf<PartyEntryDraft?>(null) }
+    var showDeleteDialog by remember { mutableStateOf(false) }
 
     fun refreshLedger(connection: OnlinePartyConnection) {
         scope.launch {
@@ -268,6 +283,29 @@ fun OnlinePartyScreen(
 
     val userId = currentUserId
     val activeConnection = selected
+    val deleteCheck = ledger?.let { data ->
+        val viewerId = userId.orEmpty()
+        val receivable = data.transactions.sumOf { transaction ->
+            val direction = viewerDirection(transaction.createdBy, transaction.typeFromCreator, viewerId)
+            val settled = data.settlements.asSequence()
+                .filter { it.transactionId == transaction.id }
+                .sumOf { it.amount }
+            if (direction == "GAVE") (transaction.amount - settled).coerceAtLeast(0.0) else 0.0
+        }
+        val payable = data.transactions.sumOf { transaction ->
+            val direction = viewerDirection(transaction.createdBy, transaction.typeFromCreator, viewerId)
+            val settled = data.settlements.asSequence()
+                .filter { it.transactionId == transaction.id }
+                .sumOf { it.amount }
+            if (direction == "GOT") (transaction.amount - settled).coerceAtLeast(0.0) else 0.0
+        }
+        OnlinePartyDeleteCheck(
+            netPrincipal = receivable - payable,
+            remainingReceivableInterest = data.interestPosition.remainingReceivable,
+            remainingPayableInterest = data.interestPosition.remainingPayable,
+            pendingRequestCount = data.requests.count { it.status == "pending" }
+        )
+    }
 
     // A direct connection route must never compose the generic Online Party
     // page or toolbar. Resolve the connection and ledger off-screen first.
@@ -366,6 +404,19 @@ fun OnlinePartyScreen(
                             onClick = { refreshLedger(activeConnection) }
                         ) {
                             Icon(Icons.Outlined.Refresh, contentDescription = "Refresh Online Party")
+                        }
+                        IconButton(
+                            enabled = !busy && !loading && ledger != null,
+                            onClick = {
+                                error = null
+                                showDeleteDialog = true
+                            }
+                        ) {
+                            Icon(
+                                Icons.Outlined.Delete,
+                                contentDescription = "Delete Online Party",
+                                tint = MaterialTheme.colorScheme.error
+                            )
                         }
                     }
                 }
@@ -778,6 +829,187 @@ fun OnlinePartyScreen(
                 }
             }
         )
+    }
+
+    if (showDeleteDialog && activeConnection != null) {
+        val check = deleteCheck
+        Dialog(
+            onDismissRequest = { if (!busy) showDeleteDialog = false },
+            properties = DialogProperties(
+                dismissOnBackPress = !busy,
+                dismissOnClickOutside = !busy,
+                usePlatformDefaultWidth = false
+            )
+        ) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(0.92f),
+                shape = RoundedCornerShape(28.dp),
+                color = Color.White,
+                shadowElevation = 18.dp,
+                border = BorderStroke(1.dp, Color(0xFFE5E7EB))
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(22.dp),
+                    verticalArrangement = Arrangement.spacedBy(13.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Surface(
+                            modifier = Modifier.size(44.dp),
+                            shape = CircleShape,
+                            color = Color(0xFFFEE2E2)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    Icons.Outlined.Delete,
+                                    contentDescription = null,
+                                    tint = Color(0xFFDC2626)
+                                )
+                            }
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                "Delete Online Party?",
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFF111827)
+                            )
+                            Text(
+                                "Permanent deletion",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color(0xFFDC2626)
+                            )
+                        }
+                    }
+
+                    Text(
+                        "This will permanently delete this shared Online Party and its complete ledger history for both participants. This action cannot be undone.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Color(0xFF4B5563)
+                    )
+
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(18.dp),
+                        color = Color(0xFFF8FAFC),
+                        border = BorderStroke(1.dp, Color(0xFFE2E8F0))
+                    ) {
+                        Column(
+                            Modifier.fillMaxWidth().padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Text(
+                                "Balance verification",
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color(0xFF111827)
+                            )
+                            val principalOk = check?.principalSettled == true
+                            val interestOk = check?.interestSettled == true
+                            val requestsOk = check?.hasPendingRequests == false
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("Principal balance", Modifier.weight(1f), color = Color(0xFF475569))
+                                Text(
+                                    if (principalOk) "Settled" else check?.let { money(kotlin.math.abs(it.netPrincipal)) } ?: "Checking",
+                                    color = if (principalOk) Color(0xFF15803D) else Color(0xFFB91C1C),
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("Interest balance", Modifier.weight(1f), color = Color(0xFF475569))
+                                Text(
+                                    if (interestOk) "Settled" else check?.let {
+                                        money(it.remainingReceivableInterest + it.remainingPayableInterest)
+                                    } ?: "Checking",
+                                    color = if (interestOk) Color(0xFF15803D) else Color(0xFFB91C1C),
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("Pending requests", Modifier.weight(1f), color = Color(0xFF475569))
+                                Text(
+                                    if (requestsOk) "None" else "${check?.pendingRequestCount ?: 0} pending",
+                                    color = if (requestsOk) Color(0xFF15803D) else Color(0xFFB91C1C),
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+                    }
+
+                    if (check?.canDelete != true) {
+                        Text(
+                            when {
+                                check == null -> "Balance information is not available. Refresh the ledger and try again."
+                                !check.principalSettled -> "Deletion blocked: the principal balance must be fully settled first."
+                                !check.interestSettled -> "Deletion blocked: all accrued and recorded interest must be fully settled first."
+                                check.hasPendingRequests -> "Deletion blocked: resolve all pending requests first."
+                                else -> "Deletion is not available."
+                            },
+                            color = Color(0xFFB91C1C),
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    } else {
+                        Text(
+                            "Principal and interest are settled. The server will verify the balances again before deletion.",
+                            color = Color(0xFF15803D),
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+
+                    error?.takeIf { showDeleteDialog }?.let {
+                        Text(it, color = Color(0xFFB91C1C), style = MaterialTheme.typography.bodySmall)
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        TextButton(
+                            enabled = !busy,
+                            onClick = { showDeleteDialog = false }
+                        ) {
+                            Text("Cancel", color = Color(0xFF64748B))
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Button(
+                            enabled = !busy && check?.canDelete == true,
+                            onClick = {
+                                scope.launch {
+                                    busy = true
+                                    error = null
+                                    try {
+                                        withContext(Dispatchers.IO) {
+                                            repository.deleteConnection(activeConnection.id)
+                                            repository.removeConnectionFromCache(userId.orEmpty(), activeConnection.id)
+                                        }
+                                        showDeleteDialog = false
+                                        selected = null
+                                        ledger = null
+                                        onBack()
+                                    } catch (e: Exception) {
+                                        error = e.message ?: "Unable to permanently delete this Online Party."
+                                    } finally {
+                                        busy = false
+                                    }
+                                }
+                            },
+                            shape = RoundedCornerShape(14.dp),
+                            colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                                containerColor = Color(0xFFDC2626),
+                                contentColor = Color.White,
+                                disabledContainerColor = Color(0xFFFCA5A5),
+                                disabledContentColor = Color.White
+                            )
+                        ) {
+                            Text(
+                                if (busy) "Deleting..." else "Delete permanently",
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 
     entryDraft?.let { draft ->
@@ -1319,72 +1551,181 @@ private fun OnlinePartyTransactionEditPage(
 ) {
     var amount by remember(transaction.id) { mutableStateOf(transaction.amount.toString()) }
     var rate by remember(transaction.id) { mutableStateOf(transaction.annualInterestRate.toString()) }
-    var direction by remember(transaction.id) {
-        mutableStateOf(viewerDirection(transaction.createdBy, transaction.typeFromCreator, currentUserId))
+    val originalDirection = remember(transaction.id) {
+        viewerDirection(transaction.createdBy, transaction.typeFromCreator, currentUserId)
     }
-    var date by remember(transaction.id) { mutableStateOf(formatPartyDateInput(transaction.transactionDateMs)) }
+    var direction by remember(transaction.id) { mutableStateOf(originalDirection) }
+    val originalDate = remember(transaction.id) { formatPartyDateInput(transaction.transactionDateMs) }
+    var date by remember(transaction.id) { mutableStateOf(originalDate) }
     var note by remember(transaction.id) { mutableStateOf(transaction.note) }
     var confirmDelete by remember { mutableStateOf(false) }
-    val valid = (amount.toDoubleOrNull() ?: 0.0) > 0.0 &&
-        (rate.toDoubleOrNull() ?: -1.0) >= 0.0 &&
-        runCatching { LocalDate.parse(date) }.isSuccess
 
-    Column(
-        Modifier.fillMaxSize().background(Color.White).padding(horizontal = 20.dp, vertical = 12.dp)
+    val amountValue = amount.toDoubleOrNull()
+    val rateValue = rate.toDoubleOrNull()
+    val valid = amountValue != null && amountValue > 0.0 &&
+        rateValue != null && rateValue >= 0.0 &&
+        runCatching { LocalDate.parse(date) }.isSuccess
+    val hasChanges =
+        (amountValue != null && kotlin.math.abs(amountValue - transaction.amount) > 0.000001) ||
+        (rateValue != null && kotlin.math.abs(rateValue - transaction.annualInterestRate) > 0.000001) ||
+        direction != originalDirection ||
+        date != originalDate ||
+        note != transaction.note
+
+    Dialog(
+        onDismissRequest = onBack,
+        properties = DialogProperties(usePlatformDefaultWidth = true)
     ) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-            }
-            Text("Edit Transaction", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-        }
-        Column(
-            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(28.dp),
+            color = Color.White,
+            tonalElevation = 10.dp
         ) {
-            Text("Update transaction details. Changes require approval from the connected party.",
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { direction = "GAVE" }, modifier = Modifier.weight(1f)) { Text(if (direction == "GAVE") "✓ You Gave" else "You Gave") }
-                Button(onClick = { direction = "GOT" }, modifier = Modifier.weight(1f)) { Text(if (direction == "GOT") "✓ You Got" else "You Got") }
+            Column(
+                Modifier.fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(13.dp)
+            ) {
+                Text(
+                    "Edit Transaction",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = Color(0xFF172033)
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = { direction = "GAVE" },
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = if (direction == "GAVE") {
+                            androidx.compose.material3.ButtonDefaults.buttonColors(
+                                containerColor = Color(0xFFE8EEF9),
+                                contentColor = Color(0xFF1D3B70)
+                            )
+                        } else {
+                            androidx.compose.material3.ButtonDefaults.buttonColors(
+                                containerColor = Color(0xFFF1F3F6),
+                                contentColor = Color(0xFF475569)
+                            )
+                        }
+                    ) { Text(if (direction == "GAVE") "✓ You Gave" else "You Gave") }
+                    Button(
+                        onClick = { direction = "GOT" },
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = if (direction == "GOT") {
+                            androidx.compose.material3.ButtonDefaults.buttonColors(
+                                containerColor = Color(0xFFE8EEF9),
+                                contentColor = Color(0xFF1D3B70)
+                            )
+                        } else {
+                            androidx.compose.material3.ButtonDefaults.buttonColors(
+                                containerColor = Color(0xFFF1F3F6),
+                                contentColor = Color(0xFF475569)
+                            )
+                        }
+                    ) { Text(if (direction == "GOT") "✓ You Got" else "You Got") }
+                }
+                OutlinedTextField(
+                    value = amount,
+                    onValueChange = { amount = it.filter { c -> c.isDigit() || c == '.' } },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Amount") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(15.dp),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
+                )
+                OutlinedTextField(
+                    value = rate,
+                    onValueChange = { rate = it.filter { c -> c.isDigit() || c == '.' } },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Annual interest rate (%)") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(15.dp),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
+                )
+                OnlinePartyDateField(date, { date = it }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(
+                    value = note,
+                    onValueChange = { note = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Note (optional)") },
+                    shape = RoundedCornerShape(15.dp),
+                    maxLines = 3
+                )
+                TextButton(
+                    onClick = { confirmDelete = true },
+                    enabled = !busy,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Delete Transaction", color = Color(0xFFDC2626), fontWeight = FontWeight.SemiBold)
+                }
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    androidx.compose.material3.OutlinedButton(
+                        onClick = onBack,
+                        enabled = !busy,
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(14.dp)
+                    ) { Text("Cancel") }
+                    Button(
+                        onClick = {
+                            onSave(PartyEntryDraft(
+                                kind = "transaction",
+                                targetId = transaction.id,
+                                creatorId = transaction.createdBy,
+                                amount = amount,
+                                direction = direction,
+                                rate = rate,
+                                date = date,
+                                note = note
+                            ))
+                        },
+                        modifier = Modifier.weight(1f),
+                        enabled = !busy && valid && hasChanges,
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Text(if (busy) "Sending..." else "Send for Approval")
+                    }
+                }
             }
-            OutlinedTextField(amount, { amount = it.filter { c -> c.isDigit() || c == '.' } },
-                modifier = Modifier.fillMaxWidth(), label = { Text("Amount") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
-            OutlinedTextField(rate, { rate = it.filter { c -> c.isDigit() || c == '.' } },
-                modifier = Modifier.fillMaxWidth(), label = { Text("Annual interest rate (%)") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
-            OnlinePartyDateField(date, { date = it }, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(note, { note = it }, modifier = Modifier.fillMaxWidth(),
-                label = { Text("Note") })
-            androidx.compose.material3.OutlinedButton(
-                onClick = { confirmDelete = true }, modifier = Modifier.fillMaxWidth(),
-                colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)
-            ) { Text("Delete Transaction") }
         }
-        Button(
-            onClick = onBack, modifier = Modifier.fillMaxWidth().height(50.dp),
-            enabled = !busy && valid
-        ) {
-            Text("Cancel")
-        }
-        Spacer(Modifier.height(8.dp))
-        Button(
-            onClick = { onSave(PartyEntryDraft(
-                kind = "transaction", targetId = transaction.id, creatorId = transaction.createdBy,
-                amount = amount, direction = direction, rate = rate, date = date, note = note
-            )) },
-            modifier = Modifier.fillMaxWidth().height(50.dp), enabled = !busy && valid
-        ) { Text(if (busy) "Submitting..." else "Request Edit Approval") }
     }
+
     if (confirmDelete) {
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
-            title = { Text("Request transaction deletion?") },
-            text = { Text("The transaction will be deleted only after the connected party approves the request.") },
-            confirmButton = {
-                TextButton(onClick = { confirmDelete = false; onDelete(transaction.id) },
-                    enabled = !busy) { Text("Submit Delete Request", color = MaterialTheme.colorScheme.error) }
+            shape = RoundedCornerShape(28.dp),
+            containerColor = Color.White,
+            tonalElevation = 10.dp,
+            titleContentColor = Color(0xFF172033),
+            textContentColor = Color(0xFF64748B),
+            title = {
+                Text("Request transaction deletion?", fontWeight = FontWeight.Bold)
             },
-            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } }
+            text = {
+                Text("This transaction will be deleted only after the connected party approves the request.")
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmDelete = false
+                        onDelete(transaction.id)
+                    },
+                    enabled = !busy
+                ) {
+                    Text("Send Delete Request", color = Color(0xFFDC2626), fontWeight = FontWeight.SemiBold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDelete = false }) {
+                    Text("Cancel", color = Color(0xFF64748B))
+                }
+            }
         )
     }
 }
@@ -1502,16 +1843,22 @@ private fun OnlinePartySettlementEditPage(
     val exceedsRemaining = amountValue != null && amountValue > remainingAllowed + 0.000001
     val valid = amountValue != null && amountValue > 0.0 &&
         !exceedsRemaining && runCatching { LocalDate.parse(date) }.isSuccess
+    val hasChanges = draft.targetId == null ||
+        (amountValue != null && kotlin.math.abs(amountValue - (draft.amount.toDoubleOrNull() ?: 0.0)) > 0.000001) ||
+        date != draft.date ||
+        note != draft.note
 
     Dialog(onDismissRequest = onBack) {
         Surface(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(28.dp),
             color = Color.White,
-            tonalElevation = 8.dp
+            tonalElevation = 10.dp
         ) {
             Column(
-                Modifier.fillMaxWidth().padding(20.dp),
+                Modifier.fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Text(
@@ -1531,7 +1878,7 @@ private fun OnlinePartySettlementEditPage(
                     modifier = Modifier.fillMaxWidth(),
                     label = { Text("Settlement amount") },
                     singleLine = true,
-                    shape = RoundedCornerShape(16.dp),
+                    shape = RoundedCornerShape(15.dp),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
                 )
                 if (exceedsRemaining) {
@@ -1547,7 +1894,7 @@ private fun OnlinePartySettlementEditPage(
                     onValueChange = { note = it },
                     modifier = Modifier.fillMaxWidth(),
                     label = { Text("Note (optional)") },
-                    shape = RoundedCornerShape(16.dp),
+                    shape = RoundedCornerShape(15.dp),
                     maxLines = 3
                 )
                 if (linked != null) {
@@ -1570,7 +1917,7 @@ private fun OnlinePartySettlementEditPage(
                     Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    OutlinedButton(
+                    androidx.compose.material3.OutlinedButton(
                         onClick = onBack,
                         enabled = !busy,
                         modifier = Modifier.weight(1f),
@@ -1579,10 +1926,10 @@ private fun OnlinePartySettlementEditPage(
                     Button(
                         onClick = { onSave(draft.copy(amount = amount, date = date, note = note)) },
                         modifier = Modifier.weight(1f),
-                        enabled = !busy && valid,
+                        enabled = !busy && valid && hasChanges,
                         shape = RoundedCornerShape(14.dp)
                     ) {
-                        Text(if (busy) "Submitting..." else "Send for Approval")
+                        Text(if (busy) "Sending..." else "Send for Approval")
                     }
                 }
             }
@@ -1594,7 +1941,7 @@ private fun OnlinePartySettlementEditPage(
             onDismissRequest = { showDeleteConfirmation = false },
             shape = RoundedCornerShape(28.dp),
             containerColor = Color.White,
-            tonalElevation = 8.dp,
+            tonalElevation = 10.dp,
             titleContentColor = Color(0xFF172033),
             textContentColor = Color(0xFF64748B),
             title = {
@@ -1622,7 +1969,6 @@ private fun OnlinePartySettlementEditPage(
         )
     }
 }
-
 
 /**
  * Converts the server-side outstanding-principal validation into a clear

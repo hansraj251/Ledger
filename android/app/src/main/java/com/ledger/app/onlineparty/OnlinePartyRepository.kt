@@ -283,6 +283,32 @@ class OnlinePartyRepository(context: Context) {
             }
         ).decodeAs<String>()
 
+    /**
+     * Permanently deletes a fully settled Online Party connection.
+     * The database RPC rechecks principal, accrued interest and pending requests
+     * under a connection lock before deleting any related records.
+     */
+    suspend fun deleteConnection(connectionId: String): String =
+        client.postgrest.rpc(
+            "delete_online_party_connection",
+            buildJsonObject { put("p_connection_id", connectionId) }
+        ).decodeAs<String>()
+
+    /**
+     * Remove this connection from the current device's Online Party cache.
+     * The other participant's cache is refreshed from Supabase on next load.
+     */
+    fun removeConnectionFromCache(userId: String, connectionId: String) {
+        if (userId.isBlank() || connectionId.isBlank()) return
+        val key = "connections_$userId"
+        val updated = cachedConnections(userId)?.filterNot { it.id == connectionId }
+        val editor = prefs.edit().remove("ledger_${userId}_$connectionId")
+        if (updated != null) {
+            editor.putString(key, json.encodeToString(updated))
+        }
+        editor.apply()
+    }
+
     fun payload(block: kotlinx.serialization.json.JsonObjectBuilder.() -> Unit) =
         buildJsonObject(block)
 }

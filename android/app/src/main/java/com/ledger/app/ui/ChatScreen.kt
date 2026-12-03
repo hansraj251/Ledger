@@ -1176,7 +1176,7 @@ fun ChatScreen(
                                             }
                                         }
                                         Spacer(Modifier.height(4.dp))
-                                        Text(chatClock(msg.createdAt), style = MaterialTheme.typography.labelSmall, color = if (mine) MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f) else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.align(Alignment.End))
+                                        Text(chatMessageClock(msg.createdAt), style = MaterialTheme.typography.labelSmall, color = if (mine) MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f) else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.align(Alignment.End))
                                     }
                                     }
                                 }
@@ -2951,7 +2951,7 @@ private fun ChatConversationCard(
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(item.title.ifBlank { "Ledger user" }, modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(chatClock(item.updatedAt), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(chatListClock(item.updatedAt), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Text(item.lastMessage.ifBlank { if (item.type == "group") "Group conversation" else "Start a conversation" }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (item.isBlockedByMe || item.isBlockedByPeer || pending) {
@@ -3040,9 +3040,43 @@ private fun ChatInlineMessage(message: String, isError: Boolean) {
     }
 }
 
-private fun chatClock(value: String): String {
+private fun chatMessageClock(value: String): String {
     if (value.isBlank()) return ""
-    val time = Regex("T(\\d{2}:\\d{2})").find(value)?.groupValues?.getOrNull(1)
-    if (time != null) return time
-    return value.take(10)
+
+    return runCatching {
+        java.time.Instant.parse(value)
+            .atZone(java.time.ZoneId.systemDefault())
+            .format(
+                java.time.format.DateTimeFormatter.ofPattern(
+                    "h:mm a",
+                    java.util.Locale.getDefault()
+                )
+            )
+    }.getOrDefault(value)
+}
+
+private fun chatListClock(value: String): String {
+    if (value.isBlank()) return ""
+
+    return runCatching {
+        val zone = java.time.ZoneId.systemDefault()
+        val localTime = java.time.Instant.parse(value).atZone(zone)
+        val today = java.time.LocalDate.now(zone)
+
+        when (localTime.toLocalDate()) {
+            today -> localTime.format(
+                java.time.format.DateTimeFormatter.ofPattern(
+                    "h:mm a",
+                    java.util.Locale.getDefault()
+                )
+            )
+            today.minusDays(1) -> "Yesterday"
+            else -> localTime.format(
+                java.time.format.DateTimeFormatter.ofPattern(
+                    "d MMM",
+                    java.util.Locale.getDefault()
+                )
+            )
+        }
+    }.getOrDefault(value)
 }

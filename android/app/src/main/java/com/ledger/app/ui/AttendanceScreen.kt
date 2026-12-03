@@ -1208,6 +1208,7 @@ fun StaffAttendanceScreen(onBack: () -> Unit) {
     var error by remember { mutableStateOf<String?>(null) }
     var info by remember { mutableStateOf<String?>(null) }
     var myStaff by remember { mutableStateOf<List<AttendanceStaffRecord>>(emptyList()) }
+    var myWorkplaceOwners by remember { mutableStateOf<Map<String, com.ledger.app.attendance.AttendanceWorkplaceOwnerDetails>>(emptyMap()) }
     var myRecords by remember { mutableStateOf<List<AttendanceRecord>>(emptyList()) }
     var myRequests by remember { mutableStateOf<List<AttendanceMarkRequest>>(emptyList()) }
     var myVerificationModes by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
@@ -1227,6 +1228,8 @@ fun StaffAttendanceScreen(onBack: () -> Unit) {
                 ?: kotlin.error("Connect your Google account from the Ledger Online card in Profile.")
             repository.claimStaffLinks()
             myStaff = repository.fetchMyStaff()
+            myWorkplaceOwners = repository.fetchMyAttendanceWorkplaceOwners()
+                .associateBy { it.workplaceId }
             myVerificationModes = myStaff.associate { staff ->
                 staff.id to runCatching { repository.fetchMyAttendanceVerificationMode(staff.id) }
                     .getOrDefault("owner_approval")
@@ -1409,6 +1412,7 @@ fun StaffAttendanceScreen(onBack: () -> Unit) {
             }
 
             items(myStaff, key = { "staff-attendance-${it.id}" }) { staff ->
+                val workplaceOwner = myWorkplaceOwners[staff.workplaceId]
                 val staffRecords = myRecords.filter { it.staffId == staff.id }
                 val recordsInMonth = staffRecords.filter {
                     YearMonth.from(LocalDate.parse(it.attendanceDate)) == selectedMonth
@@ -1452,6 +1456,22 @@ fun StaffAttendanceScreen(onBack: () -> Unit) {
                                 style = MaterialTheme.typography.bodySmall,
                                 color = Color(0xFF667085)
                             )
+                        }
+
+                        workplaceOwner?.let { owner ->
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    "Workplace: ${owner.ownerName.ifBlank { "Workplace owner" }}",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color(0xFF344054)
+                                )
+                                Text(
+                                    owner.ownerEmail,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Color(0xFF667085)
+                                )
+                            }
                         }
 
                         Row(

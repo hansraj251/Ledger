@@ -40,6 +40,14 @@ data class AttendanceWorkplaceRecord(
 )
 
 @Serializable
+data class AttendanceWorkplaceOwnerDetails(
+    @SerialName("workplace_id") val workplaceId: String,
+    @SerialName("owner_user_id") val ownerUserId: String,
+    @SerialName("owner_name") val ownerName: String,
+    @SerialName("owner_email") val ownerEmail: String
+)
+
+@Serializable
 data class AttendanceInviteRecord(
     @SerialName("staff_id") val staffId: String,
     @SerialName("display_name") val displayName: String,
@@ -395,6 +403,21 @@ class AttendanceRepository {
      */
     suspend fun fetchMyStaff(): List<AttendanceStaffRecord> =
         fetchMyStaffForHomeCard()
+
+
+    /**
+     * Returns the owner identity for each accepted staff workplace. The name is
+     * taken from chat_get_linked_contacts(), so Chat Profile's saved contact name
+     * has exactly the same precedence as it does on the Contacts page.
+     */
+    suspend fun fetchMyAttendanceWorkplaceOwners(): List<AttendanceWorkplaceOwnerDetails> {
+        check(onlineClient.auth.currentUserOrNull() != null) {
+            "Staff is not signed in."
+        }
+        return onlineClient.postgrest
+            .rpc("get_my_attendance_workplace_owners", buildJsonObject {})
+            .decodeList<AttendanceWorkplaceOwnerDetails>()
+    }
 
     suspend fun fetchMyRecords(): List<AttendanceRecord> {
         check(onlineClient.auth.currentUserOrNull() != null) {

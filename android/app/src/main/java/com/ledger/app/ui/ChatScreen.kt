@@ -2934,51 +2934,87 @@ private fun ChatMonthPickerDialog(
     var draftMonth by remember(selectedMonth) {
         mutableStateOf(selectedMonth ?: java.time.YearMonth.now())
     }
-
     val monthRows = java.time.Month.values().toList().chunked(4)
 
-    AlertDialog(
+    Dialog(
         onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(24.dp),
-        containerColor = Color.White,
-        tonalElevation = 8.dp,
-        textContentColor = Color(0xFF344054),
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp),
+            shape = RoundedCornerShape(26.dp),
+            color = Color.White,
+            shadowElevation = 22.dp
+        ) {
+            Column(
+                Modifier.fillMaxWidth().padding(22.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = Color(0xFFEAF2FF),
+                        modifier = Modifier.size(46.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                Icons.Outlined.AccessTime,
+                                contentDescription = null,
+                                tint = Color(0xFF175CD3),
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                    }
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            "Filter by month",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF182230)
+                        )
+                        Text(
+                            "Choose a month to view its messages",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color(0xFF667085)
+                        )
+                    }
+                }
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    TextButton(onClick = { displayedYear-- }) {
-                        Text("‹ Previous")
-                    }
+                    TextButton(onClick = { displayedYear-- }) { Text("‹ Previous") }
                     Text(
                         displayedYear.toString(),
                         style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color(0xFF182230)
                     )
-                    TextButton(onClick = { displayedYear++ }) {
-                        Text("Next ›")
-                    }
+                    TextButton(onClick = { displayedYear++ }) { Text("Next ›") }
                 }
 
                 monthRows.forEach { rowMonths ->
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        horizontalArrangement = Arrangement.spacedBy(7.dp)
                     ) {
                         rowMonths.forEach { month ->
                             val candidate = java.time.YearMonth.of(displayedYear, month)
                             val isSelected = draftMonth == candidate
-
                             Surface(
-                                modifier = Modifier.weight(1f).height(42.dp)
-                                    .clip(RoundedCornerShape(9.dp))
+                                modifier = Modifier.weight(1f).height(44.dp)
+                                    .clip(RoundedCornerShape(10.dp))
                                     .clickable { draftMonth = candidate },
-                                color = if (isSelected) Color(0xFFEAF2FF)
-                                    else Color(0xFFF2F4F7),
-                                shape = RoundedCornerShape(9.dp)
+                                color = if (isSelected) Color(0xFFEAF2FF) else Color(0xFFF2F4F7),
+                                shape = RoundedCornerShape(10.dp),
+                                border = if (isSelected)
+                                    androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF84ADFF))
+                                else null
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Text(
@@ -2986,34 +3022,49 @@ private fun ChatMonthPickerDialog(
                                             java.time.format.TextStyle.SHORT,
                                             java.util.Locale.getDefault()
                                         ),
-                                        color = if (isSelected) Color(0xFF175CD3)
-                                            else Color(0xFF344054),
-                                        fontWeight = if (isSelected) FontWeight.Bold
-                                            else FontWeight.Normal
+                                        color = if (isSelected) Color(0xFF175CD3) else Color(0xFF344054),
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
                                     )
                                 }
                             }
                         }
                     }
                 }
-            }
-        },
-        confirmButton = {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = { onApply(null) }) {
-                    Text("All months")
+
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(13.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFF344054)),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFE4E7EC)),
+                        contentPadding = PaddingValues(horizontal = 5.dp, vertical = 10.dp)
+                    ) { Text("Cancel", fontWeight = FontWeight.SemiBold, maxLines = 1) }
+                    OutlinedButton(
+                        onClick = { onApply(null) },
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(13.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFF344054)),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFE4E7EC)),
+                        contentPadding = PaddingValues(horizontal = 5.dp, vertical = 10.dp)
+                    ) { Text("All months", fontWeight = FontWeight.SemiBold, maxLines = 1) }
+                    Button(
+                        onClick = { onApply(draftMonth) },
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(13.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Color(0xFF175CD3),
+                            contentColor = Color.White
+                        ),
+                        contentPadding = PaddingValues(horizontal = 5.dp, vertical = 10.dp)
+                    ) { Text("Apply", fontWeight = FontWeight.SemiBold, maxLines = 1) }
                 }
-                TextButton(onClick = { onApply(draftMonth) }) {
-                    Text("Apply")
-                }
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Cancel")
             }
         }
-    )
+    }
 }
 
 @Composable

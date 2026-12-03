@@ -2507,7 +2507,7 @@ item {
                 }
             }
 
-            if (!hideHomeDashboardCards && !hidePartyAndGroupSections && (activeHomeFilter == "All" || activeHomeFilter == "Parties")) {
+            if (!hidePartyAndGroupSections && (activeHomeFilter == "All" || activeHomeFilter == "Parties")) {
                 if (onlinePartiesError != null) {
                     item(key = "online-party-load-error") {
                         Text(
@@ -2903,7 +2903,7 @@ item {
                 }
             }
 
-            if (!hideHomeDashboardCards && !hidePartyAndGroupSections && (activeHomeFilter == "All" || activeHomeFilter == "Groups")) {
+            if (!hidePartyAndGroupSections && (activeHomeFilter == "All" || activeHomeFilter == "Groups")) {
 
                 items(
                     items = visibleOnlineGroups,

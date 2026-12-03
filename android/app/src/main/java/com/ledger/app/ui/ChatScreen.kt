@@ -258,8 +258,9 @@ fun ChatScreen(
                 runCatching { repository.userProfiles(directUserIds) }
                     .onSuccess { profilesByUserId = profilesByUserId + it }
                 error = null
-            } catch (e: Exception) {
-                if (chatOnline) error = e.message ?: "Unable to load chats."
+            } catch (_: Exception) {
+                // Keep the last cached inbox visible. Background refresh failure
+                // is not a user-action error.
             }
         }
     }
@@ -284,8 +285,8 @@ fun ChatScreen(
 
                 val linked = try {
                     repository.linkedContacts()
-                } catch (e: Exception) {
-                    contactsError = e.message ?: "Linked contacts could not be loaded."
+                } catch (_: Exception) {
+                    // Preserve cached contacts if the server cannot be reached.
                     cachedContacts
                 }
 
@@ -329,8 +330,8 @@ fun ChatScreen(
 
                 contacts = latestContacts
                 repository.saveContactsCache(latestContacts)
-            } catch (e: Exception) {
-                if (chatOnline) contactsError = e.message ?: "Contacts could not be loaded."
+            } catch (_: Exception) {
+                // Keep cached contacts; background refresh failures stay non-blocking.
             } finally {
                 contactsLoading = false
             }
@@ -380,12 +381,8 @@ fun ChatScreen(
                         peerHasReadLatest = runCatching { repository.peerHasReadLatest(item.id) }.getOrDefault(false)
                     }
                 }
-            } catch (e: Exception) {
-                // Do not publish a late conversation error after the user has
-                // already navigated back to the inbox.
-                if (selected?.id == item.id) {
-                    if (chatOnline) error = e.message ?: "Unable to load messages."
-                }
+            } catch (_: Exception) {
+                // Keep cached messages visible when a background server refresh fails.
             } finally {
                 busy = false
             }
@@ -479,17 +476,26 @@ fun ChatScreen(
         checkLedgerOnlineConnection()
     }
 
-    LaunchedEffect(initialConversationId) {
+    LaunchedEffect(initialConversationId, chatOnline) {
         val conversationId = initialConversationId?.takeIf { it.isNotBlank() }
             ?: return@LaunchedEffect
+        val cachedInbox = runCatching { repository.cachedInbox() }.getOrDefault(emptyList())
+        conversations = cachedInbox
+        var target = cachedInbox.firstOrNull { it.id == conversationId }
+
+        // If there is no local copy yet, wait for connectivity instead of failing.
+        if (target == null && !chatOnline) return@LaunchedEffect
+
         try {
-            val latestInbox = repository.inbox()
-            conversations = latestInbox
-            val target = latestInbox.firstOrNull { it.id == conversationId }
-                ?: error("The requested chat is not available in your inbox.")
-            loadMessages(target)
-        } catch (e: Exception) {
-            error = e.message ?: "Could not open the requested chat."
+            if (target == null) {
+                val latestInbox = repository.inbox()
+                conversations = latestInbox
+                target = latestInbox.firstOrNull { it.id == conversationId }
+                if (target == null) error = "The requested chat is not available in your inbox."
+            }
+            target?.let { loadMessages(it) }
+        } catch (_: Exception) {
+            // A network failure must not hide the locally cached inbox.
         } finally {
             onInitialConversationHandled()
         }
@@ -531,8 +537,8 @@ fun ChatScreen(
                 repository.observeInboxMessageInserts().collect { conversations = repository.inbox() }
             } catch (_: kotlinx.coroutines.CancellationException) {
                 throw kotlinx.coroutines.CancellationException()
-            } catch (e: Exception) {
-                if (chatOnline) error = e.message ?: "Realtime inbox connection unavailable. Use refresh to reload."
+            } catch (_: Exception) {
+                // Realtime is best-effort. Keep the cached inbox visible.
             }
         }
     }
@@ -858,13 +864,24 @@ fun ChatScreen(
                                 }
                             } else if (chat.requestStatus == "accepted") {
                                 scope.launch {
-                                    error = null
-                                    try {
-                                        groupDetails = repository.groupDetails(chat.id)
-                                        groupEditName = chat.title
+                                    val cachedDetails = runCatching {
+                                        repository.cachedGroupDetails(chat.id)
+                                    }.getOrNull()
+                                    if (cachedDetails != null) {
+                                        groupDetails = cachedDetails
+                                        groupEditName = cachedDetails.title.ifBlank { chat.title }
                                         groupManageOpen = true
-                                    } catch (e: Exception) {
-                                        error = e.message ?: "Unable to load group details."
+                                    }
+
+                                    if (!chatOnline) return@launch
+
+                                    try {
+                                        val latestDetails = repository.groupDetails(chat.id)
+                                        groupDetails = latestDetails
+                                        groupEditName = latestDetails.title.ifBlank { chat.title }
+                                        groupManageOpen = true
+                                    } catch (_: Exception) {
+                                        // Keep cached details and the open modal on refresh failure.
                                     }
                                 }
                             }

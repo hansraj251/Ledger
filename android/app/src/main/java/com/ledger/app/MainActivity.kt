@@ -1,5 +1,9 @@
 package com.ledger.app
 
+import coil.Coil
+import coil.ImageLoader
+import coil.disk.DiskCache
+
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -222,6 +226,20 @@ override fun onNewIntent(intent: Intent) {
     ) {
         super.onCreate(
             savedInstanceState
+        )
+
+        // Coil 2.7.0 singleton configuration: retain downloaded profile photos
+        // on disk so previously viewed avatars can still render without internet.
+        Coil.setImageLoader(
+            ImageLoader.Builder(this)
+                .respectCacheHeaders(false)
+                .diskCache {
+                    DiskCache.Builder()
+                        .directory(filesDir.resolve("chat_avatar_image_cache"))
+                        .maxSizePercent(0.02)
+                        .build()
+                }
+                .build()
         )
 
         notificationGroupIdState.value = intent?.getStringExtra("group_id")

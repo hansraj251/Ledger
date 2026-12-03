@@ -104,6 +104,7 @@ data class ChatMessageReceiptStatus(
     val readByAll: Boolean get() = recipientCount > 0 && readCount >= recipientCount
 }
 
+@Serializable
 data class ChatGroupMember(
     val userId: String,
     val email: String,
@@ -113,6 +114,7 @@ data class ChatGroupMember(
     val avatarUrl: String = ""
 )
 
+@Serializable
 data class ChatGroupDetails(
     val conversationId: String,
     val title: String,
@@ -1158,6 +1160,20 @@ class ChatRepository(context: Context) {
         return ChatConversationStatus(members, typingUsers)
     }
 
+    suspend fun cachedGroupDetails(conversationId: String): ChatGroupDetails? {
+        val owner = currentUserId() ?: return null
+        val raw = readLocal(localKey(owner, "group_details", conversationId)) ?: return null
+        return runCatching { cacheJson.decodeFromString<ChatGroupDetails>(raw) }.getOrNull()
+    }
+
+    private suspend fun saveGroupDetailsCache(details: ChatGroupDetails) {
+        val owner = currentUserId() ?: return
+        writeLocal(
+            localKey(owner, "group_details", details.conversationId),
+            cacheJson.encodeToString(details)
+        )
+    }
+
     suspend fun groupDetails(conversationId: String): ChatGroupDetails {
         requireUser()
         val j = client.postgrest.rpc("chat_get_group_details", buildJsonObject {
@@ -1175,13 +1191,15 @@ class ChatRepository(context: Context) {
         }
         val memberProfiles = runCatching { userProfiles(members.map { it.userId }) }.getOrDefault(emptyMap())
         val membersWithAvatars = members.map { it.copy(avatarUrl = memberProfiles[it.userId]?.avatarUrl.orEmpty()) }
-        return ChatGroupDetails(
+        val details = ChatGroupDetails(
             conversationId = j.str("conversation_id"),
             title = j.str("title"),
             ownerId = j.str("owner_id"),
             currentUserId = j.str("current_user_id"),
             members = membersWithAvatars
         )
+        saveGroupDetailsCache(details)
+        return details
     }
 
     suspend fun addGroupMembers(conversationId: String, memberIds: List<String>) {

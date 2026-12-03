@@ -1,5 +1,15 @@
 package com.ledger.app.chat
 
+import kotlin.math.roundToInt
+import java.io.ByteArrayOutputStream
+import androidx.exifinterface.media.ExifInterface
+import android.os.Build
+import android.graphics.Matrix
+import android.graphics.ImageDecoder
+import android.graphics.Color
+import android.graphics.Canvas
+import android.graphics.BitmapFactory
+import android.graphics.Bitmap
 import android.content.Context
 import android.net.Uri
 import android.content.Context.MODE_PRIVATE
@@ -447,24 +457,157 @@ class ChatRepository(context: Context) {
         saveProfileCache(updated)
     }
 
+
+    private fun prepareAvatarImage(uri: Uri): ByteArray {
+        val resolver = appContext.contentResolver
+
+        val decoded = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            ImageDecoder.decodeBitmap(ImageDecoder.createSource(resolver, uri)) {
+                    decoder, info, _ ->
+                val width = info.size.width.coerceAtLeast(1)
+                val height = info.size.height.coerceAtLeast(1)
+                val scale = minOf(1f, 512f / maxOf(width, height).toFloat())
+
+                decoder.setTargetSize(
+                    (width * scale).roundToInt().coerceAtLeast(1),
+                    (height * scale).roundToInt().coerceAtLeast(1)
+                )
+                decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+            }
+        } else {
+            val bounds = BitmapFactory.Options().apply {
+                inJustDecodeBounds = true
+            }
+
+            resolver.openInputStream(uri)?.use {
+                BitmapFactory.decodeStream(it, null, bounds)
+            } ?: error("Selected photo could not be opened.")
+
+            require(bounds.outWidth > 0 && bounds.outHeight > 0) {
+                "Selected file is not a valid image."
+            }
+
+            var sampleSize = 1
+            while (
+                maxOf(bounds.outWidth / sampleSize, bounds.outHeight / sampleSize) > 1024
+            ) {
+                sampleSize *= 2
+            }
+
+            val orientation = resolver.openInputStream(uri)?.use {
+                ExifInterface(it).getAttributeInt(
+                    ExifInterface.TAG_ORIENTATION,
+                    ExifInterface.ORIENTATION_NORMAL
+                )
+            } ?: ExifInterface.ORIENTATION_NORMAL
+
+            val options = BitmapFactory.Options().apply {
+                inSampleSize = sampleSize
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+            }
+
+            val original = resolver.openInputStream(uri)?.use {
+                BitmapFactory.decodeStream(it, null, options)
+            } ?: error(
+                "This image format is not supported on this device. Try a JPG or PNG photo."
+            )
+
+            val matrix = Matrix()
+            when (orientation) {
+                ExifInterface.ORIENTATION_FLIP_HORIZONTAL ->
+                    matrix.setScale(-1f, 1f)
+
+                ExifInterface.ORIENTATION_ROTATE_180 ->
+                    matrix.setRotate(180f)
+
+                ExifInterface.ORIENTATION_FLIP_VERTICAL ->
+                    matrix.setScale(1f, -1f)
+
+                ExifInterface.ORIENTATION_TRANSPOSE -> {
+                    matrix.setRotate(90f)
+                    matrix.postScale(-1f, 1f)
+                }
+
+                ExifInterface.ORIENTATION_ROTATE_90 ->
+                    matrix.setRotate(90f)
+
+                ExifInterface.ORIENTATION_TRANSVERSE -> {
+                    matrix.setRotate(-90f)
+                    matrix.postScale(-1f, 1f)
+                }
+
+                ExifInterface.ORIENTATION_ROTATE_270 ->
+                    matrix.setRotate(-90f)
+            }
+
+            if (orientation == ExifInterface.ORIENTATION_NORMAL ||
+                orientation == ExifInterface.ORIENTATION_UNDEFINED
+            ) {
+                original
+            } else {
+                Bitmap.createBitmap(
+                    original, 0, 0, original.width, original.height, matrix, true
+                ).also {
+                    if (it !== original) original.recycle()
+                }
+            }
+        }
+
+        val maxDimension = maxOf(decoded.width, decoded.height)
+        val resized = if (maxDimension > 512) {
+            val scale = 512f / maxDimension.toFloat()
+            Bitmap.createScaledBitmap(
+                decoded,
+                (decoded.width * scale).roundToInt().coerceAtLeast(1),
+                (decoded.height * scale).roundToInt().coerceAtLeast(1),
+                true
+            ).also {
+                if (it !== decoded) decoded.recycle()
+            }
+        } else {
+            decoded
+        }
+
+        // Flatten transparent PNG/WebP backgrounds before JPEG conversion.
+        val rgbBitmap = Bitmap.createBitmap(
+            resized.width, resized.height, Bitmap.Config.ARGB_8888
+        )
+        Canvas(rgbBitmap).apply {
+            drawColor(Color.WHITE)
+            drawBitmap(resized, 0f, 0f, null)
+        }
+        if (rgbBitmap !== resized) resized.recycle()
+
+        var result = ByteArray(0)
+        for (quality in listOf(88, 80, 72, 64, 56)) {
+            val stream = ByteArrayOutputStream()
+            rgbBitmap.compress(Bitmap.CompressFormat.JPEG, quality, stream)
+            result = stream.toByteArray()
+            if (result.size <= 2 * 1024 * 1024) break
+        }
+
+        rgbBitmap.recycle()
+
+        require(result.isNotEmpty() && result.size <= 2 * 1024 * 1024) {
+            "Could not optimize this photo. Please select another image."
+        }
+
+        return result
+    }
+
     suspend fun uploadMyAvatar(uri: Uri): String {
         requireUser()
-        val userId = currentUserId() ?: error("Ledger Online account is not connected.")
-        val bytes = appContext.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-            ?: error("Selected photo could not be opened.")
-        require(bytes.isNotEmpty() && bytes.size <= 8 * 1024 * 1024) { "Choose an image smaller than 8 MB." }
-        val mime = appContext.contentResolver.getType(uri).orEmpty().lowercase()
-        require(mime in setOf("image/jpeg", "image/png", "image/webp")) { "Choose a JPG, PNG or WebP image." }
-        val extension = when (mime) {
-            "image/png" -> "png"
-            "image/webp" -> "webp"
-            else -> "jpg"
-        }
-        val path = "$userId/avatar-${System.currentTimeMillis()}.$extension"
+        val userId = currentUserId()
+            ?: error("Ledger Online account is not connected.")
+
+        val bytes = prepareAvatarImage(uri)
+        val path = "$userId/avatar-${System.currentTimeMillis()}.jpg"
+
         client.storage.from("chat-avatars").upload(path, bytes) {
             upsert = false
-            contentType = io.ktor.http.ContentType.parse(mime)
+            contentType = io.ktor.http.ContentType.parse("image/jpeg")
         }
+
         return client.storage.from("chat-avatars").publicUrl(path)
     }
 

@@ -201,7 +201,7 @@ class ChatRepository(context: Context) {
     }
 
     private suspend fun persistNormalizedContacts(owner: String, items: List<ChatLinkedContact>) {
-        normalizedDao.putContacts(items.map { item ->
+        normalizedDao.replaceContacts(owner, items.map { item ->
             ChatContactEntity("$owner:${item.userId}", owner, item.userId, item.email,
                 item.displayName, item.sources, item.avatarUrl)
         })

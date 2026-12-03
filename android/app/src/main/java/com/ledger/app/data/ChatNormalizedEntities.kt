@@ -91,6 +91,15 @@ interface ChatNormalizedDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun putContacts(items: List<ChatContactEntity>)
 
+    @Query("DELETE FROM chat_contacts WHERE ownerUserId = :ownerUserId")
+    suspend fun deleteContacts(ownerUserId: String)
+
+    @Transaction
+    suspend fun replaceContacts(ownerUserId: String, items: List<ChatContactEntity>) {
+        deleteContacts(ownerUserId)
+        if (items.isNotEmpty()) putContacts(items)
+    }
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun putMessages(items: List<ChatMessageEntity>)
 

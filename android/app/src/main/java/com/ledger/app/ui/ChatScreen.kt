@@ -280,6 +280,10 @@ fun ChatScreen(
                         sources = visibleSources.ifEmpty { listOf("Contact") }.joinToString(", ")
                     )
                 }
+
+            // Render the local snapshot immediately in both online and
+            // offline modes. In online mode the server refresh below updates
+            // this list in the background when the authoritative response arrives.
             contacts = cachedContacts
 
             if (!chatOnline) {
@@ -288,38 +292,24 @@ fun ChatScreen(
             }
 
             try {
-                val latestInbox = runCatching { repository.inbox() }.getOrElse { conversations }
-                conversations = latestInbox
+                // linkedContacts() already fetches/enriches profiles and saves
+                // the verified contacts cache. Avoid a separate inbox request,
+                // duplicate profile request, and duplicate cache write here.
+                val linked = repository.linkedContacts()
 
-                val linked = try {
-                    repository.linkedContacts()
-                } catch (_: Exception) {
-                    // Preserve cached contacts if the server cannot be reached.
-                    cachedContacts
-                }
-
-                // Contacts are independent of Chat conversations. Only the
-                // linked-contact RPC supplies feature links and manually saved contacts.
-                val merged = linked.associateBy { it.userId }.toMutableMap()
-                val ids = merged.keys.toList()
-                val profiles = runCatching { repository.userProfiles(ids) }
-                    .getOrElse {
-                        ids.mapNotNull { id ->
-                            repository.cachedProfile(id)?.let { id to it }
-                        }.toMap()
-                    }
-
-                val latestContacts = merged.values.map { contact ->
+                val latestContacts = linked.map { contact ->
+                    val visibleSources = contact.sources.split(",")
+                        .map { it.trim() }
+                        .filter { it.isNotBlank() && !it.equals("Chat", ignoreCase = true) }
                     contact.copy(
-                        avatarUrl = profiles[contact.userId]?.avatarUrl
-                            ?.takeIf { it.isNotBlank() } ?: contact.avatarUrl
+                        sources = visibleSources.ifEmpty { listOf("Contact") }.joinToString(", ")
                     )
                 }.sortedBy { it.displayName.lowercase() }
 
                 contacts = latestContacts
-                repository.saveContactsCache(latestContacts)
             } catch (_: Exception) {
-                // Keep cached contacts; background refresh failures stay non-blocking.
+                // If refresh fails, retain the last known snapshot.
+                contacts = cachedContacts
             } finally {
                 contactsLoading = false
             }

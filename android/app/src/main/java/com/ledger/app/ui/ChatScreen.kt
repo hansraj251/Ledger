@@ -272,6 +272,14 @@ fun ChatScreen(
 
             val cachedContacts = runCatching { repository.cachedContacts() }
                 .getOrDefault(emptyList())
+                .map { contact ->
+                    val visibleSources = contact.sources.split(",")
+                        .map { it.trim() }
+                        .filter { it.isNotBlank() && !it.equals("Chat", ignoreCase = true) }
+                    contact.copy(
+                        sources = visibleSources.ifEmpty { listOf("Contact") }.joinToString(", ")
+                    )
+                }
             contacts = cachedContacts
 
             if (!chatOnline) {
@@ -280,7 +288,7 @@ fun ChatScreen(
             }
 
             try {
-                val latestInbox = repository.inbox()
+                val latestInbox = runCatching { repository.inbox() }.getOrElse { conversations }
                 conversations = latestInbox
 
                 val linked = try {
@@ -290,29 +298,9 @@ fun ChatScreen(
                     cachedContacts
                 }
 
+                // Contacts are independent of Chat conversations. Only the
+                // linked-contact RPC supplies feature links and manually saved contacts.
                 val merged = linked.associateBy { it.userId }.toMutableMap()
-                latestInbox
-                    .filter { it.type == "direct" && it.requestStatus == "accepted" && it.peerUserId.isNotBlank() }
-                    .forEach { conversation ->
-                        val existing = merged[conversation.peerUserId]
-                        if (existing == null) {
-                            merged[conversation.peerUserId] = ChatLinkedContact(
-                                userId = conversation.peerUserId,
-                                email = "",
-                                displayName = conversation.title.ifBlank { "Ledger contact" },
-                                sources = "Chat"
-                            )
-                        } else {
-                            val sourceNames = existing.sources.split(",")
-                                .map { it.trim() }.filter { it.isNotBlank() }
-                            if (sourceNames.none { it.equals("Chat", ignoreCase = true) }) {
-                                merged[conversation.peerUserId] = existing.copy(
-                                    sources = (sourceNames + "Chat").joinToString(", ")
-                                )
-                            }
-                        }
-                    }
-
                 val ids = merged.keys.toList()
                 val profiles = runCatching { repository.userProfiles(ids) }
                     .getOrElse {
@@ -2119,7 +2107,7 @@ fun ChatScreen(
                                 onClick = { confirmDeleteSelectedContacts = true },
                                 enabled = !deletingSelectedContacts
                             ) {
-                                Icon(Icons.Outlined.Delete, contentDescription = "Delete selected Chat contacts", tint = Color(0xFFB42318))
+                                Icon(Icons.Outlined.Delete, contentDescription = "Remove selected saved contacts", tint = Color(0xFFB42318))
                             }
                             IconButton(onClick = { selectedContactIds = emptySet() }, enabled = !deletingSelectedContacts) {
                                 Icon(Icons.Outlined.Close, contentDescription = "Cancel selection")
@@ -2240,7 +2228,7 @@ fun ChatScreen(
                                 Box(contentAlignment = Alignment.Center) { Icon(Icons.Outlined.PersonOutline, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(32.dp)) }
                             }
                             Text("No contacts yet", style = MaterialTheme.typography.titleMedium)
-                            Text("Add a Ledger account or connect people through Online Groups, Attendance or Supplier.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("Add a Ledger account or connect people through Expense Groups, Attendance, Supplier or Online Party.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                     else -> LazyColumn(
@@ -2286,12 +2274,12 @@ fun ChatScreen(
                                     Column(Modifier.weight(1f).padding(start = 11.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                         Text(contact.displayName.ifBlank { contact.email.substringBefore('@').ifBlank { "Ledger contact" } }, fontWeight = FontWeight.SemiBold, color = Color(0xFF182230), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         if (contact.email.isNotBlank()) Text(contact.email, style = MaterialTheme.typography.bodySmall, color = Color(0xFF667085), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        Text(contact.sources.ifBlank { "Chat" }.replace("Online Group", "Expense Group", ignoreCase = true), style = MaterialTheme.typography.labelSmall, color = Color(0xFF175CD3), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(contact.sources.ifBlank { "Contact" }, style = MaterialTheme.typography.labelSmall, color = Color(0xFF175CD3), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     }
                                     if (isContactSelected) {
                                         Icon(Icons.Outlined.Check, contentDescription = "Selected", tint = Color(0xFFB7791F))
                                     } else {
-                                        Icon(Icons.Outlined.ChatBubbleOutline, contentDescription = "Open chat", tint = Color(0xFF175CD3))
+                                        Icon(Icons.Outlined.Forward, contentDescription = "Open contact", tint = Color(0xFF175CD3))
                                     }
                                 }
                             }
@@ -2525,7 +2513,7 @@ fun ChatScreen(
             ) {
                 Column(Modifier.padding(22.dp), verticalArrangement = Arrangement.spacedBy(13.dp)) {
                     Text("Add People", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = Color(0xFF182230))
-                    Text("Enter an email to find an existing Ledger account. If no account is found, you can invite them by SMS.", style = MaterialTheme.typography.bodySmall, color = Color(0xFF667085))
+                    Text("Save an existing Ledger account to Contacts. This will not start a chat. If no account is found, you can invite them by SMS.", style = MaterialTheme.typography.bodySmall, color = Color(0xFF667085))
                     OutlinedTextField(
                         value = searchName,
                         onValueChange = { searchName = it },
@@ -2570,17 +2558,14 @@ fun ChatScreen(
                                 Surface(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable {
                                     scope.launch {
                                         try {
-                                            var item = repository.openDirect(person.userId)
-                                            if (searchName.isNotBlank()) repository.setContactName(person.userId, searchName.trim())
-                                            val latest = repository.inbox()
-                                            conversations = latest
-                                            item = latest.firstOrNull { it.id == item.id } ?: item
+                                            repository.saveContact(person.userId, searchName.trim())
                                             searchOpen = false
                                             searchEmail = ""
                                             searchName = ""
-                                            loadMessages(item, fromContacts = contactsOpen)
+                                            contactsError = null
+                                            loadContacts()
                                         }
-                                        catch (e: Exception) { error = e.message }
+                                        catch (e: Exception) { contactsError = e.message ?: "Contact could not be saved." }
                                     }
                                 }, color = Color(0xFFF7F9FC), shape = RoundedCornerShape(16.dp)) {
                                     Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -2589,7 +2574,7 @@ fun ChatScreen(
                                             Text(person.displayName.ifBlank { person.email }, fontWeight = FontWeight.SemiBold, color = Color(0xFF182230))
                                             Text(person.email, style = MaterialTheme.typography.bodySmall, color = Color(0xFF667085))
                                         }
-                                        Text("Add", color = Color(0xFF175CD3), fontWeight = FontWeight.SemiBold)
+                                        Text("Save", color = Color(0xFF175CD3), fontWeight = FontWeight.SemiBold)
                                     }
                                 }
                             }
@@ -2651,14 +2636,14 @@ fun ChatScreen(
                     verticalArrangement = Arrangement.spacedBy(13.dp)
                 ) {
                     Text(
-                        "Delete selected Chat contacts?",
+                        "Remove selected saved contacts?",
                         style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.Bold,
                         color = Color(0xFF182230)
                     )
 
                     Text(
-                        "This removes only the Chat connection for the selected people. Their Online Groups, Attendance, Supplier and other connections will remain in Contacts.",
+                        "This removes only manually saved Contact entries. Their Expense Group, Attendance, Supplier, Online Party and other feature connections will remain in Contacts.",
                         style = MaterialTheme.typography.bodySmall,
                         color = Color(0xFF667085)
                     )
@@ -2682,38 +2667,31 @@ fun ChatScreen(
                                 confirmDeleteSelectedContacts = false
                                 scope.launch {
                                     deletingSelectedContacts = true
-                                    var deletedCount = 0
+                                    var removedCount = 0
                                     var failedCount = 0
+                                    var skippedCount = 0
                                     try {
                                         val targets = contacts.filter { it.userId in selectedContactIds }
                                         targets.forEach { contact ->
-                                            val hasChatSource = contact.sources.split(",")
-                                                .any { it.trim().equals("Chat", ignoreCase = true) }
-                                            if (hasChatSource) {
-                                                val direct = conversations.firstOrNull {
-                                                    it.type == "direct" &&
-                                                        it.peerUserId == contact.userId &&
-                                                        it.requestStatus == "accepted"
-                                                }
-                                                if (direct != null) {
-                                                    try {
-                                                        repository.deleteContact(direct.id)
-                                                        deletedCount++
-                                                    } catch (_: Exception) {
-                                                        failedCount++
-                                                    }
-                                                } else {
+                                            val hasSavedContactSource = contact.sources.split(",")
+                                                .any { it.trim().equals("Contact", ignoreCase = true) }
+                                            if (hasSavedContactSource) {
+                                                try {
+                                                    repository.removeSavedContact(contact.userId)
+                                                    removedCount++
+                                                } catch (_: Exception) {
                                                     failedCount++
                                                 }
+                                            } else {
+                                                skippedCount++
                                             }
                                         }
                                         selectedContactIds = emptySet()
-                                        conversations = repository.inbox()
                                         loadContacts()
                                         contactsError = when {
-                                            failedCount > 0 -> "$deletedCount Chat contact(s) deleted; $failedCount could not be deleted."
-                                            deletedCount > 0 -> null
-                                            else -> "No selected contact had a removable Chat connection."
+                                            failedCount > 0 -> "$removedCount saved contact(s) removed; $failedCount could not be removed."
+                                            removedCount == 0 && skippedCount > 0 -> "Only manually saved contacts can be removed here. Feature-linked contacts remain available."
+                                            else -> null
                                         }
                                     } catch (e: Exception) {
                                         contactsError = e.message ?: "Selected contacts could not be deleted."
@@ -2728,7 +2706,7 @@ fun ChatScreen(
                                 containerColor = Color(0xFFB42318)
                             )
                         ) {
-                            Text(if (deletingSelectedContacts) "Deleting…" else "Delete")
+                            Text(if (deletingSelectedContacts) "Removing…" else "Remove")
                         }
                     }
                 }

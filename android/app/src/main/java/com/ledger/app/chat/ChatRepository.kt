@@ -688,11 +688,21 @@ class ChatRepository(context: Context) {
         }).decodeAs<Boolean>()
     }
 
-    /** Adds/restores this person in the current user's Chat Contacts without changing their name. */
-    suspend fun saveContact(userId: String) {
+    /** Saves a standalone Contact entry without creating a Chat conversation. */
+    suspend fun saveContact(userId: String, displayName: String = "") {
         requireUser()
         require(userId.isNotBlank()) { "Contact details are unavailable. Refresh the inbox." }
-        client.postgrest.rpc("chat_restore_contact", buildJsonObject {
+        client.postgrest.rpc("chat_save_contact", buildJsonObject {
+            put("p_user_id", userId)
+            put("p_display_name", displayName.trim())
+        }).decodeAs<Boolean>()
+    }
+
+    /** Removes only the manually saved Contact entry; feature links and chats are untouched. */
+    suspend fun removeSavedContact(userId: String) {
+        requireUser()
+        require(userId.isNotBlank()) { "Contact details are unavailable. Refresh the inbox." }
+        client.postgrest.rpc("chat_remove_saved_contact", buildJsonObject {
             put("p_user_id", userId)
         }).decodeAs<Boolean>()
     }

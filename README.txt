@@ -1,18 +1,13 @@
-# Online Party modal premium-white patch
+Chat UI update
 
-## Changes
-- Restyles the invitation modal as a clean white premium dialog.
-- Changes the modal and toolbar wording to **Add Online Party**.
-- Preserves the existing Gmail invitation call, validation, loading state, success handling, and error handling.
+Replace:
+android/app/src/main/java/com/ledger/app/ui/ChatScreen.kt
 
-## Apply
+Changes:
+- Disappearing Messages dialog: white premium styling, selected retention card states, clearer hierarchy.
+- Set Message Timer dialog: matching white premium styling and emphasized duration.
+- Message bubble: timer icon and remaining countdown displayed inline in the bubble footer.
+- Month filter: changed from AccessTime to CalendarMonth.
 
-```bash
-cd ~/Desktop/Ledger
-unzip -o ~/Downloads/Online_Party_Modal_Premium_Patch.zip -d .
-python3 apply_online_party_modal_patch.py
-cd android
-./gradlew :app:compileDebugKotlin
-```
-
-The script validates all expected source anchors before writing. If validation fails, no source changes are made.
+The SQL migration included in the user's source ZIP was reviewed but is NOT included for reapplication.
+The migration has already been applied according to the user.

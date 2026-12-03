@@ -124,10 +124,12 @@ class CloudAuthManager(
         claimPendingMembershipsSafely()
         FcmTokenRepository.registerCurrentDevice()
 
-        return CloudAuthenticatedUser(
+        val authenticatedUser = CloudAuthenticatedUser(
             userId = user.id,
             email = email
         )
+        CloudOnlineSession.setUser(authenticatedUser)
+        return authenticatedUser
     }
 
     suspend fun restoreSession(): CloudAuthenticatedUser? {
@@ -159,5 +161,66 @@ class CloudAuthManager(
 
     suspend fun signOut() {
         supabase.auth.signOut()
+        CloudOnlineSession.setUser(null)
+    }
+}
+
+/**
+ * One app-wide Ledger Online session state.
+ *
+ * Initial restoration is single-flight and runs once per process. Screens observe
+ * this state instead of independently restoring the same Supabase session.
+ */
+object CloudOnlineSession {
+    private val restoreMutex = kotlinx.coroutines.sync.Mutex()
+    private val _user = kotlinx.coroutines.flow.MutableStateFlow<CloudAuthenticatedUser?>(null)
+    val user: kotlinx.coroutines.flow.StateFlow<CloudAuthenticatedUser?> = _user
+    private val _checking = kotlinx.coroutines.flow.MutableStateFlow(false)
+    val checking: kotlinx.coroutines.flow.StateFlow<Boolean> = _checking
+    private val _initialized = kotlinx.coroutines.flow.MutableStateFlow(false)
+    val initialized: kotlinx.coroutines.flow.StateFlow<Boolean> = _initialized
+
+    fun setUser(value: CloudAuthenticatedUser?) {
+        _user.value = value
+    }
+
+    suspend fun initialize(context: android.content.Context) {
+        if (_initialized.value) return
+        restoreMutex.lock()
+        try {
+            if (_initialized.value) return
+            _checking.value = true
+            val manager = CloudAuthManager(context.applicationContext)
+            _user.value = manager.currentUser() ?: _user.value
+            var completed = false
+            try {
+                _user.value = manager.restoreSession()
+                completed = true
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                _user.value = manager.currentUser() ?: _user.value
+                android.util.Log.w("CloudOnlineSession", "Initial session restore failed", error)
+                completed = true
+            } finally {
+                if (completed) _initialized.value = true
+                _checking.value = false
+            }
+        } finally {
+            if (restoreMutex.isLocked) restoreMutex.unlock()
+        }
+    }
+
+    suspend fun revalidate(context: android.content.Context): CloudAuthenticatedUser? {
+        restoreMutex.lock()
+        try {
+            _checking.value = true
+            val restored = CloudAuthManager(context.applicationContext).restoreSession()
+            _user.value = restored
+            return restored
+        } finally {
+            _checking.value = false
+            restoreMutex.unlock()
+        }
     }
 }

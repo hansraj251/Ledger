@@ -344,10 +344,8 @@ onSalesClick: () -> Unit = {},
         cloudGroupCache.loadLastGroups()
     }
 
-    var cloudUser by remember {
-        mutableStateOf<CloudAuthenticatedUser?>(null)
-    }
-    var onlineSessionResolved by remember { mutableStateOf(false) }
+    val cloudUser by com.ledger.app.cloudgroup.CloudOnlineSession.user.collectAsState()
+    val onlineSessionResolved by com.ledger.app.cloudgroup.CloudOnlineSession.initialized.collectAsState()
     val supplierOrderRepository = remember { SupplierOrderRepository() }
     var pendingSupplierInvites by remember { mutableStateOf(emptyList<SupplierInviteRecord>()) }
     var pendingOutgoingSupplierInvites by remember { mutableStateOf(emptyList<SupplierInviteRecord>()) }
@@ -436,7 +434,7 @@ onSalesClick: () -> Unit = {},
     }
     var onlineGroupsError by remember { mutableStateOf<String?>(null) }
     var onlineGroupsLoadTrigger by remember { mutableStateOf(0) }
-    var isOnlineConnectionChecking by remember { mutableStateOf(false) }
+    val isOnlineConnectionChecking by com.ledger.app.cloudgroup.CloudOnlineSession.checking.collectAsState()
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -688,75 +686,55 @@ onSalesClick: () -> Unit = {},
         }
     }
 
-    LaunchedEffect(cloudAuthManager, onlineGroupsLoadTrigger) {
-        // Re-check the persisted Ledger Online session on every app resume
-        // and whenever the user taps the status control in the Search field.
-        isOnlineConnectionChecking = true
+    LaunchedEffect(onlineSessionResolved, cloudUser?.userId, onlineGroupsLoadTrigger) {
+        if (!onlineSessionResolved) return@LaunchedEffect
+
+        // Authentication is owned by CloudOnlineSession and is not restored on
+        // every Home/Updates resume. This effect only refreshes account-scoped data.
         isOnlineGroupsLoading = true
         onlineGroupsError = null
+        onOnlineAccountSessionReady(cloudUser?.userId)
+
+        if (cloudUser == null) {
+            pendingSupplierInvites = emptyList()
+            pendingOutgoingSupplierInvites = emptyList()
+            supplierConnectionCount = 0
+            supplierBuyerCount = 0
+            supplierSupplierCount = 0
+            supplierPendingApprovalCount = 0
+            supplierPendingDeliveryCount = 0
+            pendingBuyerRequestCount = 0
+            pendingOutgoingSupplierRequestCount = 0
+            onlineGroups = emptyList()
+            isOnlineGroupsLoading = false
+            return@LaunchedEffect
+        }
 
         var lastError: Exception? = null
-
         try {
             repeat(3) { attempt ->
                 try {
-                    val restoredUser = withContext(Dispatchers.IO) {
-                        cloudAuthManager.restoreSession()
+                    val latestGroups = withContext(Dispatchers.IO) {
+                        cloudGroupRepository.loadGroups()
                     }
-
-                    cloudUser = restoredUser
-                    onlineSessionResolved = true
-                    // Attendance and Supplier features use the same authenticated
-                    // Ledger Online account; load their account-scoped home data only
-                    // after the session has been restored.
-                    onOnlineAccountSessionReady(restoredUser?.userId)
-                    if (restoredUser == null) {
-                        pendingSupplierInvites = emptyList()
-                        pendingOutgoingSupplierInvites = emptyList()
-                        supplierConnectionCount = 0
-                        supplierBuyerCount = 0
-                        supplierSupplierCount = 0
-                        supplierPendingApprovalCount = 0
-                        supplierPendingDeliveryCount = 0
-                        pendingBuyerRequestCount = 0
-                        pendingOutgoingSupplierRequestCount = 0
-                    }
-
-                    val latestGroups = if (restoredUser != null) {
-                        withContext(Dispatchers.IO) {
-                            cloudGroupRepository.loadGroups()
-                        }
-                    } else {
-                        emptyList()
-                    }
-
-                    // Only a successful server response may replace the current list.
                     onlineGroups = latestGroups
-
-                    if (restoredUser != null) {
-                        cloudGroupCache.saveGroups(restoredUser.userId, latestGroups)
-                    }
-
-                    lastError = null
+                    cloudGroupCache.saveGroups(cloudUser!!.userId, latestGroups)
                     onlineGroupsError = null
+                    lastError = null
                     return@LaunchedEffect
                 } catch (error: CancellationException) {
                     throw error
                 } catch (error: Exception) {
                     lastError = error
-                    if (attempt < 2) {
-                        kotlinx.coroutines.delay(1000L * (attempt + 1))
-                    }
+                    if (attempt < 2) kotlinx.coroutines.delay(1000L * (attempt + 1))
                 }
             }
-
             if (lastError != null) {
                 onlineGroupsError =
                     "Unable to refresh Online Groups. Check your internet and retry."
             }
         } finally {
             isOnlineGroupsLoading = false
-            isOnlineConnectionChecking = false
         }
     }
 

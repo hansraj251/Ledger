@@ -207,6 +207,8 @@ fun ChatScreen(
         timerPickerOpen = false
     }
     var busy by remember { mutableStateOf(false) }
+    var conversationLoading by remember { mutableStateOf(false) }
+    var conversationLoadGeneration by remember { mutableStateOf(0) }
     var error by remember { mutableStateOf<String?>(null) }
     var selectedMessageIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var replyTarget by remember { mutableStateOf<ChatMessage?>(null) }
@@ -259,8 +261,9 @@ fun ChatScreen(
     // Internet availability and Ledger Online authentication are separate states.
     // Chat data loading uses chatOnline; the search badge uses this account state.
     var chatOnline by remember { mutableStateOf(false) }
-    var chatLedgerAccountOnline by remember { mutableStateOf(isLedgerOnline) }
-    var chatLedgerAccountChecking by remember { mutableStateOf(true) }
+    val sharedLedgerOnlineUser by com.ledger.app.cloudgroup.CloudOnlineSession.user.collectAsState()
+    val chatLedgerAccountOnline = sharedLedgerOnlineUser != null
+    val chatLedgerAccountChecking by com.ledger.app.cloudgroup.CloudOnlineSession.checking.collectAsState()
     var chatOnlineRetry by remember { mutableStateOf(false) }
 
     LaunchedEffect(connectivityMonitor) {
@@ -394,6 +397,9 @@ fun ChatScreen(
     }
 
     fun loadMessages(item: ChatConversation, fromContacts: Boolean = false) {
+        val loadGeneration = conversationLoadGeneration + 1
+        conversationLoadGeneration = loadGeneration
+        conversationLoading = true
         openedFromContacts = fromContacts
         contactsOpen = false
         scope.launch {
@@ -402,7 +408,6 @@ fun ChatScreen(
             replyTarget = null
             editMessageTarget = null
             messageText = ""
-            busy = true
             error = null
             messages = repository.cachedMessages(item.id)
             messageReceipts = repository.cachedMessageReceipts(item.id)
@@ -413,7 +418,10 @@ fun ChatScreen(
                     profilesByUserId = profilesByUserId + (item.peerUserId to cached)
                 }
             }
-            if (!chatOnline) { busy = false; return@launch }
+            if (!chatOnline) {
+                if (conversationLoadGeneration == loadGeneration) conversationLoading = false
+                return@launch
+            }
             messageText = ""
             try {
                 if (item.type == "direct" && item.peerUserId.isNotBlank()) {
@@ -444,7 +452,7 @@ fun ChatScreen(
             } catch (_: Exception) {
                 // Keep cached messages visible when a background server refresh fails.
             } finally {
-                busy = false
+                if (conversationLoadGeneration == loadGeneration) conversationLoading = false
             }
         }
     }
@@ -489,22 +497,14 @@ fun ChatScreen(
     }
 
     fun checkLedgerOnlineConnection() {
-        chatLedgerAccountChecking = true
         scope.launch {
             try {
-                val restoredUser = withContext(Dispatchers.IO) {
-                    cloudAuthManager.restoreSession()
-                }
-                chatLedgerAccountOnline = restoredUser != null
+                com.ledger.app.cloudgroup.CloudOnlineSession.revalidate(context)
                 chatOnlineRetry = false
-
-                // Refresh chat data only when internet is available.
                 if (chatOnline) refresh()
             } catch (_: Exception) {
-                chatLedgerAccountOnline = false
+                // Keep the last known account identity on transient failures.
                 chatOnlineRetry = true
-            } finally {
-                chatLedgerAccountChecking = false
             }
         }
     }
@@ -533,7 +533,6 @@ fun ChatScreen(
             myProfileAbout = profile.about
             myProfileAvatar = profile.avatarUrl
         }
-        checkLedgerOnlineConnection()
     }
 
     LaunchedEffect(initialConversationId, chatOnline) {
@@ -961,8 +960,8 @@ fun ChatScreen(
         }
 
         // After the initial conversation load completes, show the latest message.
-        LaunchedEffect(chat.id, busy, selectedMessageMonth) {
-            if (!busy && visibleMessages.isNotEmpty()) {
+        LaunchedEffect(chat.id, conversationLoading, selectedMessageMonth) {
+            if (!conversationLoading && visibleMessages.isNotEmpty()) {
                 messageListState.scrollToItem(0)
             }
         }
@@ -1482,7 +1481,7 @@ fun ChatScreen(
                 }
                 error?.takeUnless { it.contains("messaging is unavailable for this conversation", ignoreCase = true) }
                     ?.let { ChatInlineMessage(it, isError = true) }
-                if (visibleMessages.isEmpty() && !busy && chat.requestStatus == "accepted") {
+                if (visibleMessages.isEmpty() && !conversationLoading && chat.requestStatus == "accepted") {
                     Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             ChatAvatar(chat.title, isGroup = chat.type == "group", size = 68, avatarUrl = profilesByUserId[chat.peerUserId]?.avatarUrl.orEmpty())

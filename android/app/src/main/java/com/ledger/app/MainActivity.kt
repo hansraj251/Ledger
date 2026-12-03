@@ -228,7 +228,12 @@ override fun onNewIntent(intent: Intent) {
             savedInstanceState
         )
 
-        // Coil 2.7.0 singleton configuration: retain downloaded profile photos
+        // Restore Ledger Online authentication once for the whole app process.
+        lifecycleScope.launch {
+            com.ledger.app.cloudgroup.CloudOnlineSession.initialize(applicationContext)
+        }
+
+        // Coil 2.7.0 singleton configuration
         // on disk so previously viewed avatars can still render without internet.
         Coil.setImageLoader(
             ImageLoader.Builder(this)

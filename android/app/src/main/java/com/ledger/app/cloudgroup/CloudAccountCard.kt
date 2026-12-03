@@ -16,6 +16,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -46,23 +47,12 @@ fun CloudAccountCard() {
     }
     val scope = rememberCoroutineScope()
 
-    var user by remember { mutableStateOf<CloudAuthenticatedUser?>(null) }
-    var loading by remember { mutableStateOf(true) }
+    val user by CloudOnlineSession.user.collectAsState()
+    val sessionChecking by CloudOnlineSession.checking.collectAsState()
+    val sessionInitialized by CloudOnlineSession.initialized.collectAsState()
+    val loading = sessionChecking || !sessionInitialized
     var working by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
-
-    LaunchedEffect(authManager) {
-        loading = true
-        try {
-            if (authManager != null) {
-                user = authManager.restoreSession()
-            }
-        } catch (error: Exception) {
-            errorMessage = error.message ?: "Could not restore account session."
-        } finally {
-            loading = false
-        }
-    }
 
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -120,7 +110,6 @@ fun CloudAccountCard() {
                                     val manager = authManager
                                         ?: error("Activity context is unavailable.")
                                     manager.signOut()
-                                    user = null
                                 } catch (error: Exception) {
                                     errorMessage = error.message ?: "Sign-out failed."
                                 } finally {
@@ -144,7 +133,7 @@ fun CloudAccountCard() {
                                 try {
                                     val manager = authManager
                                         ?: error("Activity context is unavailable.")
-                                    user = manager.signInWithGoogle()
+                                    manager.signInWithGoogle()
                                 } catch (error: Exception) {
                                     errorMessage = error.message
                                         ?: "Google sign-in failed."

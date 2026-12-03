@@ -77,11 +77,14 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.Serializable
 import java.time.LocalDate
+import java.time.OffsetDateTime
 import java.time.LocalTime
 import java.time.YearMonth
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -720,7 +723,19 @@ fun AttendanceScreen(onBack: () -> Unit) {
                                     Text("Pending", color = Color(0xFFB54708), fontWeight = FontWeight.SemiBold)
                                 }
                                 Text(
-                                    "Attendance request · ${request.attendanceDate}",
+                                    "Attendance date · ${request.attendanceDate}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Color(0xFF667085)
+                                )
+                                val requestedTimeIst = runCatching {
+                                    OffsetDateTime.parse(request.requestedAt)
+                                        .atZoneSameInstant(ZoneId.of("Asia/Kolkata"))
+                                        .format(DateTimeFormatter.ofPattern("hh:mm a 'IST'", Locale.ENGLISH))
+                                }.getOrElse {
+                                    "Time unavailable"
+                                }
+                                Text(
+                                    "Requested at · $requestedTimeIst",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = Color(0xFF667085)
                                 )
@@ -1197,12 +1212,24 @@ private fun OwnerStaffAttendanceScreen(
 
 }
 
+@Serializable
+private data class StaffAttendanceCache(
+    val staff: List<AttendanceStaffRecord> = emptyList(),
+    val workplaceOwners: List<com.ledger.app.attendance.AttendanceWorkplaceOwnerDetails> = emptyList(),
+    val records: List<AttendanceRecord> = emptyList(),
+    val requests: List<AttendanceMarkRequest> = emptyList(),
+    val verificationModes: Map<String, String> = emptyMap()
+)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun StaffAttendanceScreen(onBack: () -> Unit) {
     val repository = remember { AttendanceRepository() }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    val attendanceCachePrefs = remember(context) {
+        context.getSharedPreferences("attendance_staff_screen_cache", android.content.Context.MODE_PRIVATE)
+    }
 
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -1220,27 +1247,79 @@ fun StaffAttendanceScreen(onBack: () -> Unit) {
 
     val today = LocalDate.now(ZoneId.of("Asia/Kolkata"))
 
+    suspend fun saveStaffAttendanceCache(userId: String) {
+        val snapshot = StaffAttendanceCache(
+            staff = myStaff,
+            workplaceOwners = myWorkplaceOwners.values.toList(),
+            records = myRecords,
+            requests = myRequests,
+            verificationModes = myVerificationModes
+        )
+        attendanceCachePrefs.edit()
+            .putString("staff_attendance_$userId", Json.encodeToString(snapshot))
+            .apply()
+    }
+
+    suspend fun loadCachedStaffAttendance(userId: String): Boolean {
+        val raw = attendanceCachePrefs.getString("staff_attendance_$userId", null)
+            ?: return false
+        val snapshot = runCatching {
+            Json.decodeFromString<StaffAttendanceCache>(raw)
+        }.getOrNull() ?: return false
+
+        myStaff = snapshot.staff
+        myWorkplaceOwners = snapshot.workplaceOwners.associateBy { it.workplaceId }
+        myRecords = snapshot.records
+        myRequests = snapshot.requests
+        myVerificationModes = snapshot.verificationModes
+        return true
+    }
+
     suspend fun loadStaffAttendance() {
-        busy = true
         error = null
+        info = null
+        val userId = repository.currentOnlineAccountUserId()
+        if (userId.isNullOrBlank()) {
+            busy = false
+            error = "Connect your Google account from the Ledger Online card in Profile."
+            return
+        }
+
+        // Render saved data immediately; refresh it from Supabase below.
+        val hasCachedData = loadCachedStaffAttendance(userId)
+        busy = !hasCachedData
+
         try {
             val email = repository.currentOnlineAccountEmail()
                 ?: kotlin.error("Connect your Google account from the Ledger Online card in Profile.")
             repository.claimStaffLinks()
-            myStaff = repository.fetchMyStaff()
-            myWorkplaceOwners = repository.fetchMyAttendanceWorkplaceOwners()
+
+            val refreshedStaff = repository.fetchMyStaff()
+            val refreshedOwners = repository.fetchMyAttendanceWorkplaceOwners()
                 .associateBy { it.workplaceId }
-            myVerificationModes = myStaff.associate { staff ->
+            val refreshedModes = refreshedStaff.associate { staff ->
                 staff.id to runCatching { repository.fetchMyAttendanceVerificationMode(staff.id) }
                     .getOrDefault("owner_approval")
             }
-            myRecords = repository.fetchMyRecords()
-            myRequests = repository.fetchMyAttendanceRequests()
+            val refreshedRecords = repository.fetchMyRecords()
+            val refreshedRequests = repository.fetchMyAttendanceRequests()
+
+            myStaff = refreshedStaff
+            myWorkplaceOwners = refreshedOwners
+            myVerificationModes = refreshedModes
+            myRecords = refreshedRecords
+            myRequests = refreshedRequests
+            saveStaffAttendanceCache(userId)
+
             if (myStaff.isEmpty()) {
                 error = "No accepted attendance registration found for $email. Check your invitation on Home or contact your employer."
             }
         } catch (e: Exception) {
-            error = e.message ?: "Unable to load staff attendance."
+            if (hasCachedData) {
+                info = "Showing saved attendance data. Could not refresh from the server."
+            } else {
+                error = e.message ?: "Unable to load staff attendance."
+            }
         } finally {
             busy = false
         }
@@ -1275,6 +1354,7 @@ fun StaffAttendanceScreen(onBack: () -> Unit) {
                 )
                 myRecords = repository.fetchMyRecords()
                 myRequests = repository.fetchMyAttendanceRequests()
+                repository.currentOnlineAccountUserId()?.let { saveStaffAttendanceCache(it) }
                 info = if (result.result == "present") {
                     "Attendance marked Present. GPS accuracy: ${result.accuracyM?.toInt() ?: 0} m."
                 } else {
@@ -1293,6 +1373,7 @@ fun StaffAttendanceScreen(onBack: () -> Unit) {
             } else {
                 repository.requestMyAttendance(staffId)
                 myRequests = repository.fetchMyAttendanceRequests()
+                repository.currentOnlineAccountUserId()?.let { saveStaffAttendanceCache(it) }
             }
         } catch (e: Exception) {
             error = e.message ?: "Unable to mark attendance or send approval request."

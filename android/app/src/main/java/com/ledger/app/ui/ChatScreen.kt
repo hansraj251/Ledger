@@ -530,17 +530,25 @@ fun ChatScreen(
             mutableStateOf<java.time.YearMonth?>(null)
         }
         var monthPickerOpen by remember(chat.id) { mutableStateOf(false) }
+        var messageSearchOpen by remember(chat.id) { mutableStateOf(false) }
+        var messageSearchQuery by remember(chat.id) { mutableStateOf("") }
 
-        val visibleMessages = remember(messages, selectedMessageMonth) {
-            selectedMessageMonth?.let { month ->
-                messages.filter { message ->
+        // Search and month filtering are combined over the messages already loaded.
+        val visibleMessages = remember(messages, selectedMessageMonth, messageSearchQuery) {
+            messages.filter { message ->
+                val matchesMonth = selectedMessageMonth?.let { month ->
                     runCatching {
                         val date = java.time.Instant.parse(message.createdAt)
                             .atZone(java.time.ZoneId.systemDefault())
                         java.time.YearMonth.from(date) == month
                     }.getOrDefault(false)
-                }
-            } ?: messages
+                } ?: true
+                val query = messageSearchQuery.trim()
+                val matchesSearch = query.isBlank() ||
+                    message.body.contains(query, ignoreCase = true) ||
+                    message.attachmentName.orEmpty().contains(query, ignoreCase = true)
+                matchesMonth && matchesSearch
+            }
         }
 
         if (monthPickerOpen) {
@@ -824,6 +832,17 @@ fun ChatScreen(
                         subtitle = headerSubtitle,
                         isOnline = headerIsOnline,
                         onBack = { closeConversation() },
+                        onSearchClick = {
+                            messageSearchOpen = !messageSearchOpen
+                            if (!messageSearchOpen) messageSearchQuery = ""
+                        },
+                        messageSearchOpen = messageSearchOpen,
+                        messageSearchQuery = messageSearchQuery,
+                        onMessageSearchQueryChange = { messageSearchQuery = it },
+                        onCloseSearch = {
+                            messageSearchOpen = false
+                            messageSearchQuery = ""
+                        },
                         onMonthClick = { monthPickerOpen = true },
                         monthFilterActive = selectedMessageMonth != null,
                         onIdentityClick = {
@@ -1033,8 +1052,11 @@ fun ChatScreen(
                         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             ChatAvatar(chat.title, isGroup = chat.type == "group", size = 68, avatarUrl = profilesByUserId[chat.peerUserId]?.avatarUrl.orEmpty())
                             Text(
-                                if (selectedMessageMonth != null) "No messages in this month"
-                                else "Start the conversation",
+                                when {
+                                    messageSearchQuery.isNotBlank() -> "No matching messages"
+                                    selectedMessageMonth != null -> "No messages in this month"
+                                    else -> "Start the conversation"
+                                },
                                 style = MaterialTheme.typography.titleMedium
                             )
                             Text(
@@ -3088,6 +3110,11 @@ private fun ChatConversationHeader(
     subtitle: String,
     isOnline: Boolean = false,
     onBack: () -> Unit,
+    onSearchClick: () -> Unit = {},
+    messageSearchOpen: Boolean = false,
+    messageSearchQuery: String = "",
+    onMessageSearchQueryChange: (String) -> Unit = {},
+    onCloseSearch: () -> Unit = {},
     onMonthClick: () -> Unit = {},
     monthFilterActive: Boolean = false,
     onIdentityClick: () -> Unit
@@ -3105,39 +3132,73 @@ private fun ChatConversationHeader(
             IconButton(onClick = onBack, modifier = Modifier.size(42.dp)) {
                 Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back", tint = Color(0xFF344054))
             }
-            Row(
-                modifier = Modifier.weight(1f).clip(RoundedCornerShape(14.dp))
-                    .then(if (canOpenIdentity) Modifier.clickable(onClick = onIdentityClick) else Modifier)
-                    .padding(horizontal = 3.dp, vertical = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                ChatAvatar(title, isGroup = isGroup, size = 44, avatarUrl = avatarUrl)
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold, color = Color(0xFF182230))
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
-                    ) {
-                        if (isOnline) {
-                            Box(
-                                Modifier.size(7.dp).clip(CircleShape)
-                                    .background(Color(0xFF12B76A))
+            if (messageSearchOpen) {
+                OutlinedTextField(
+                    value = messageSearchQuery,
+                    onValueChange = onMessageSearchQueryChange,
+                    modifier = Modifier.weight(1f).height(54.dp),
+                    singleLine = true,
+                    placeholder = { Text("Search messages…", maxLines = 1) },
+                    leadingIcon = {
+                        Icon(Icons.Outlined.Search, contentDescription = null, tint = Color(0xFF667085))
+                    },
+                    trailingIcon = {
+                        IconButton(onClick = onCloseSearch) {
+                            Icon(Icons.Outlined.Close, contentDescription = "Close message search")
+                        }
+                    },
+                    shape = RoundedCornerShape(16.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        unfocusedContainerColor = Color(0xFFF7F8FA),
+                        focusedContainerColor = Color.White
+                    )
+                )
+            } else {
+                Row(
+                    modifier = Modifier.weight(1f).clip(RoundedCornerShape(14.dp))
+                        .then(if (canOpenIdentity) Modifier.clickable(onClick = onIdentityClick) else Modifier)
+                        .padding(horizontal = 3.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    ChatAvatar(title, isGroup = isGroup, size = 44, avatarUrl = avatarUrl)
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold, color = Color(0xFF182230))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            if (isOnline) {
+                                Box(
+                                    Modifier.size(7.dp).clip(CircleShape)
+                                        .background(Color(0xFF12B76A))
+                                )
+                            }
+                            Text(
+                                subtitle,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (isOnline || subtitle == "typing…") {
+                                    Color(0xFF12A05C)
+                                } else {
+                                    Color(0xFF667085)
+                                }
                             )
                         }
-                        Text(
-                            subtitle,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (isOnline || subtitle == "typing…") {
-                                Color(0xFF12A05C)
-                            } else {
-                                Color(0xFF667085)
-                            }
-                        )
                     }
                 }
+            }
+            IconButton(
+                onClick = onSearchClick,
+                modifier = Modifier.size(42.dp)
+            ) {
+                Icon(
+                    Icons.Outlined.Search,
+                    contentDescription = if (messageSearchOpen) "Close message search" else "Search within chat",
+                    tint = if (messageSearchOpen || messageSearchQuery.isNotBlank()) Color(0xFF175CD3)
+                    else Color(0xFF344054)
+                )
             }
             IconButton(
                 onClick = onMonthClick,

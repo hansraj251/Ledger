@@ -313,18 +313,6 @@ onSalesClick = onSalesClick, onPlayClick = onPlayClick, onChatClick = onChatClic
                                                     modifier = Modifier.weight(1f)
                                                 )
                                             } ?: Spacer(Modifier.weight(1f))
-                                            if (!selectionMode) {
-                                                IconButton(
-                                                    onClick = { deleteNoteTarget = note },
-                                                    modifier = Modifier.size(36.dp)
-                                                ) {
-                                                    Icon(
-                                                        Icons.Outlined.Delete,
-                                                        contentDescription = "Delete note",
-                                                        tint = Color(0xFFD64545)
-                                                    )
-                                                }
-                                            }
                                         }
                                     }
                                 }
@@ -396,11 +384,6 @@ onSalesClick = onSalesClick, onPlayClick = onPlayClick, onChatClick = onChatClic
                                             if (task.details.isNotBlank()) Text(task.details, color = writeMuted, style = MaterialTheme.typography.bodySmall, maxLines = 2)
                                             task.reminderAt?.let { Text("${formatWriteReminder(it)} · ${task.repeatRule}", color = writeMuted, style = MaterialTheme.typography.labelSmall) }
                                             if (task.repeatRule != "Never") Text("Repeats ${task.repeatRule.lowercase()}", color = writeBlue, style = MaterialTheme.typography.labelSmall)
-                                        }
-                                        if (!selectionMode) {
-                                            IconButton(onClick = { deleteTaskTarget = task }) {
-                                                Icon(Icons.Outlined.Delete, "Delete task", tint = Color(0xFFD64545))
-                                            }
                                         }
                                     }
                                 }

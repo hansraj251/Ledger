@@ -616,6 +616,7 @@ fun ChatScreen(
         var retentionLoading by remember(chat.id) { mutableStateOf(false) }
         var retentionSaving by remember(chat.id) { mutableStateOf(false) }
         var retentionDuration by remember(chat.id) { mutableStateOf("2_years") }
+        var retentionSettingsLoaded by remember(chat.id) { mutableStateOf(false) }
         var canChangeRetention by remember(chat.id) { mutableStateOf(false) }
 
         LaunchedEffect(chat.id) {
@@ -815,12 +816,12 @@ fun ChatScreen(
                             color = Color(0xFF475467)
                         )
                         options.forEach { (value, label) ->
-                            val selectedOption = retentionDuration == value
+                            val selectedOption = retentionSettingsLoaded && retentionDuration == value
                             Surface(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .then(
-                                        if (canChangeRetention) Modifier.clickable {
+                                        if (retentionSettingsLoaded && canChangeRetention) Modifier.clickable {
                                             retentionDuration = value
                                         } else Modifier
                                     ),
@@ -837,8 +838,8 @@ fun ChatScreen(
                                 ) {
                                     RadioButton(
                                         selected = selectedOption,
-                                        onClick = { retentionDuration = value },
-                                        enabled = canChangeRetention,
+                                        onClick = { if (retentionSettingsLoaded && canChangeRetention) retentionDuration = value },
+                                        enabled = retentionSettingsLoaded && canChangeRetention,
                                         colors = RadioButtonDefaults.colors(
                                             selectedColor = Color(0xFF175CD3),
                                             unselectedColor = Color(0xFF98A2B3)
@@ -861,7 +862,13 @@ fun ChatScreen(
                                 }
                             }
                         }
-                        if (!canChangeRetention) {
+                        if (!retentionSettingsLoaded && !retentionLoading) {
+                            Text(
+                                "Current retention setting is unavailable offline. Connect to the internet to load the existing setting and make changes.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color(0xFF667085)
+                            )
+                        } else if (retentionSettingsLoaded && !canChangeRetention) {
                             Text(
                                 "Only the group owner can change this setting.",
                                 style = MaterialTheme.typography.bodySmall,
@@ -879,7 +886,7 @@ fun ChatScreen(
                 },
                 confirmButton = {
                     Button(
-                        enabled = canChangeRetention && !retentionSaving && !retentionLoading,
+                        enabled = retentionSettingsLoaded && canChangeRetention && !retentionSaving && !retentionLoading,
                         onClick = {
                             scope.launch {
                                 retentionSaving = true
@@ -1236,15 +1243,18 @@ fun ChatScreen(
                         monthFilterActive = selectedMessageMonth != null,
                         showRetentionSettings = chat.requestStatus == "accepted",
                         onRetentionClick = {
+                            // Open immediately; fetch authoritative settings in the background.
+                            retentionSettingsLoaded = false
+                            retentionDialogOpen = true
                             scope.launch {
                                 retentionLoading = true
                                 try {
                                     val settings = repository.disappearingDuration(chat.id)
                                     retentionDuration = settings.first
                                     canChangeRetention = settings.second
-                                    retentionDialogOpen = true
-                                } catch (e: Exception) {
-                                    error = e.message ?: "Disappearing-message settings could not be loaded."
+                                    retentionSettingsLoaded = true
+                                } catch (_: Exception) {
+                                    // Passive refresh failure is not a chat action error.
                                 } finally {
                                     retentionLoading = false
                                 }
@@ -1266,8 +1276,8 @@ fun ChatScreen(
                                             contacts = latestContacts
                                             profileIsSavedContact = latestContacts.any { it.userId == chat.peerUserId }
                                         }
-                                    } catch (e: Exception) {
-                                        error = e.message ?: "Contact profile could not be loaded."
+                                    } catch (_: Exception) {
+                                        // Preserve cached profile data if the network refresh fails.
                                     } finally {
                                         peerProfileLoading = false
                                     }
@@ -2769,8 +2779,8 @@ fun ChatScreen(
                                             contacts = latestContacts
                                             profileIsSavedContact = latestContacts.any { it.userId == item.peerUserId }
                                         }
-                                    } catch (e: Exception) {
-                                        error = e.message ?: "Contact profile could not be loaded."
+                                    } catch (_: Exception) {
+                                        // Preserve cached profile data if the network refresh fails.
                                     } finally {
                                         peerProfileLoading = false
                                     }

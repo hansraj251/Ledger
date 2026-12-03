@@ -147,6 +147,9 @@ interface ChatNormalizedDao {
     @Query("SELECT * FROM chat_sync_queue WHERE ownerUserId = :ownerUserId AND status IN ('PENDING', 'SENDING') ORDER BY createdAt")
     suspend fun pendingQueue(ownerUserId: String): List<ChatSyncQueueEntity>
 
+    @Query("SELECT payload FROM chat_sync_queue WHERE ownerUserId = :ownerUserId AND conversationId = :conversationId AND operation IN ('SEND_MESSAGE', 'SEND_PDF_ATTACHMENT') AND status != 'SENT'")
+    suspend fun unsentMessagePayloads(ownerUserId: String, conversationId: String): List<String>
+
     @Query("SELECT * FROM chat_sync_queue WHERE id = :id LIMIT 1")
     suspend fun queueItem(id: String): ChatSyncQueueEntity?
 

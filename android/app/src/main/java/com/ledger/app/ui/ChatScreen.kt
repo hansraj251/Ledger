@@ -152,6 +152,8 @@ fun ChatScreen(
     var confirmDeleteSelectedContacts by remember { mutableStateOf(false) }
     var deletingSelectedContacts by remember { mutableStateOf(false) }
     var messages by remember { mutableStateOf<List<ChatMessage>>(emptyList()) }
+    // null means the local send queue has not been checked for the selected conversation yet.
+    var unsentMessageIds by remember { mutableStateOf<Set<String>?>(null) }
     var messageReceipts by remember { mutableStateOf<Map<String, ChatMessageReceiptStatus>>(emptyMap()) }
     var peerHasReadLatest by remember { mutableStateOf(false) }
     var conversationPresence by remember { mutableStateOf<List<ChatPresenceMember>>(emptyList()) }
@@ -627,6 +629,19 @@ fun ChatScreen(
             }
         }
 
+        // Track local queued sends independently of network message refresh.
+        // This also works offline and notices when WorkManager changes PENDING to SENT.
+        LaunchedEffect(chat.id) {
+            unsentMessageIds = null
+            while (isActive) {
+                runCatching { repository.unsentMessageIds(chat.id) }
+                    .onSuccess { latest ->
+                        if (selected?.id == chat.id) unsentMessageIds = latest
+                    }
+                delay(2_000)
+            }
+        }
+
         LaunchedEffect(chat.id, chat.type, chat.requestStatus, chatOnline) {
             if (chat.type == "group" && chat.requestStatus != "accepted") {
                 return@LaunchedEffect
@@ -1036,6 +1051,8 @@ fun ChatScreen(
                             val receiptBorder = when {
                                 receipt?.readByAll == true -> Color(0xFF2EAD68).copy(alpha = 0.68f)
                                 receipt?.deliveredToAll == true -> Color(0xFFF2A33A).copy(alpha = 0.72f)
+                                mine && !msg.isDeleted && unsentMessageIds?.contains(msg.id) == false ->
+                                    Color(0xFF175CD3).copy(alpha = 0.72f)
                                 else -> null
                             }
                             val attachmentPath = msg.attachmentPath.orEmpty()

@@ -7,7 +7,15 @@ import android.content.Intent
 import android.os.Build
 import android.util.Log
 import com.ledger.app.MainActivity
-import com.ledger.app.chat.ChatRepository
+import com.ledger.app.chat.ChatDeliveryReceiptWorker
+import androidx.work.BackoffPolicy
+import androidx.work.Constraints
+import androidx.work.ExistingWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.workDataOf
+import java.util.concurrent.TimeUnit
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
 import kotlinx.coroutines.CoroutineScope
@@ -111,7 +119,7 @@ class LedgerFirebaseMessagingService : FirebaseMessagingService() {
         ) {
             Log.d(TAG, "Suppressing Chat notification for active conversation=$conversationId")
             if (!messageId.isNullOrBlank()) {
-                acknowledgeChatDeliveryAsync(conversationId, messageId)
+                enqueueChatDeliveryAcknowledgement(conversationId, messageId)
             }
             return
         }
@@ -143,17 +151,39 @@ class LedgerFirebaseMessagingService : FirebaseMessagingService() {
         if (notificationType == "chat_message" &&
             !conversationId.isNullOrBlank() && !messageId.isNullOrBlank()
         ) {
-            acknowledgeChatDeliveryAsync(conversationId, messageId)
+            enqueueChatDeliveryAcknowledgement(conversationId, messageId)
         }
     }
 
-    private fun acknowledgeChatDeliveryAsync(conversationId: String, messageId: String) {
-        serviceScope.launch {
-            runCatching {
-                ChatRepository(applicationContext).markMessageDelivered(conversationId, messageId)
-            }.onFailure { error ->
-                Log.w(TAG, "Could not acknowledge chat message delivery", error)
-            }
+    /**
+     * Use durable WorkManager work because FirebaseMessagingService may be
+     * destroyed immediately after onMessageReceived().
+     */
+    private fun enqueueChatDeliveryAcknowledgement(conversationId: String, messageId: String) {
+        try {
+            val request = OneTimeWorkRequestBuilder<ChatDeliveryReceiptWorker>()
+                .setConstraints(
+                    Constraints.Builder()
+                        .setRequiredNetworkType(NetworkType.CONNECTED)
+                        .build()
+                )
+                .setInputData(
+                    workDataOf(
+                        ChatDeliveryReceiptWorker.KEY_CONVERSATION_ID to conversationId,
+                        ChatDeliveryReceiptWorker.KEY_MESSAGE_ID to messageId
+                    )
+                )
+                .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 10, TimeUnit.SECONDS)
+                .build()
+
+            WorkManager.getInstance(applicationContext).enqueueUniqueWork(
+                "chat-delivery-$messageId",
+                ExistingWorkPolicy.KEEP,
+                request
+            )
+            Log.d(TAG, "Queued durable delivery acknowledgement for message=$messageId")
+        } catch (error: Exception) {
+            Log.e(TAG, "Could not enqueue chat delivery acknowledgement", error)
         }
     }
 

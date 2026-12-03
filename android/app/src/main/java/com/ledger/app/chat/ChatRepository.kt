@@ -377,6 +377,19 @@ class ChatRepository(context: Context) {
         normalizedDao.updateQueueStatus(id, status, retryCount, lastError)
     }
 
+    /**
+     * Returns local message IDs that have not been acknowledged by the server yet.
+     * FAILED/CANCELLED queue entries are intentionally treated as unsent.
+     */
+    suspend fun unsentMessageIds(conversationId: String): Set<String> {
+        val owner = currentUserId() ?: return emptySet()
+        return normalizedDao.unsentMessagePayloads(owner, conversationId)
+            .mapNotNull { payload ->
+                runCatching { cacheJson.decodeFromString<ChatMessage>(payload).id }.getOrNull()
+            }
+            .toSet()
+    }
+
     private suspend fun requireUser() {
         if (client.auth.currentUserOrNull() == null) client.auth.loadFromStorage()
         check(client.auth.currentUserOrNull() != null) { "Connect your Ledger Online account to use Chat." }
@@ -1067,9 +1080,9 @@ class ChatRepository(context: Context) {
         requireUser(); client.postgrest.rpc("chat_unblock_user", buildJsonObject { put("p_user_id", userId) }).decodeAs<Boolean>()
     }
 
-    suspend fun markMessageDelivered(conversationId: String, messageId: String) {
+    suspend fun markMessageDelivered(conversationId: String, messageId: String): Boolean {
         requireUser()
-        client.postgrest.rpc("chat_mark_message_delivered", buildJsonObject {
+        return client.postgrest.rpc("chat_mark_message_delivered", buildJsonObject {
             put("p_conversation_id", conversationId)
             put("p_message_id", messageId)
         }).decodeAs<Boolean>()

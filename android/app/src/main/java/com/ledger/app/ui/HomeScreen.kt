@@ -290,6 +290,21 @@ onSalesClick: () -> Unit = {},
     val context = androidx.compose.ui.platform.LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
 
+    val salesSummaryDatabase = remember(context) {
+        LedgerDatabaseProvider.get(context)
+    }
+    var salesSummaryRefreshTrigger by remember { mutableStateOf(0) }
+    var thisMonthSalesTotal by remember { mutableStateOf(0.0) }
+    var thisMonthPurchaseTotal by remember { mutableStateOf(0.0) }
+    var stockItemCount by remember { mutableStateOf(0) }
+    var lowStockItemCount by remember { mutableStateOf(0) }
+    val salesSummaryCurrencyFormat = remember {
+        java.text.NumberFormat.getCurrencyInstance(java.util.Locale("en", "IN")).apply {
+            minimumFractionDigits = 0
+            maximumFractionDigits = 0
+        }
+    }
+
     val cloudAuthManager = remember(context) {
         CloudAuthManager(context.applicationContext)
     }
@@ -403,11 +418,60 @@ onSalesClick: () -> Unit = {},
             if (event == Lifecycle.Event.ON_RESUME) {
                 onlineGroupsLoadTrigger++
                 onlinePartyRefreshTrigger++
+            salesSummaryRefreshTrigger++
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
+    LaunchedEffect(context, salesSummaryRefreshTrigger) {
+        val summary = kotlinx.coroutines.withContext(Dispatchers.IO) {
+            val now = java.util.Calendar.getInstance()
+
+            val monthStart = (now.clone() as java.util.Calendar).apply {
+                set(java.util.Calendar.DAY_OF_MONTH, 1)
+                set(java.util.Calendar.HOUR_OF_DAY, 0)
+                set(java.util.Calendar.MINUTE, 0)
+                set(java.util.Calendar.SECOND, 0)
+                set(java.util.Calendar.MILLISECOND, 0)
+            }.timeInMillis
+
+            val monthEnd = (now.clone() as java.util.Calendar).apply {
+                set(
+                    java.util.Calendar.DAY_OF_MONTH,
+                    getActualMaximum(java.util.Calendar.DAY_OF_MONTH)
+                )
+                set(java.util.Calendar.HOUR_OF_DAY, 23)
+                set(java.util.Calendar.MINUTE, 59)
+                set(java.util.Calendar.SECOND, 59)
+                set(java.util.Calendar.MILLISECOND, 999)
+            }.timeInMillis
+
+            val salesTotal = salesSummaryDatabase.salesEntryDao()
+                .getTotalBetweenDates(monthStart, monthEnd)
+
+            val purchaseTotal = salesSummaryDatabase.purchaseEntryDao()
+                .getTotalBetweenDates(monthStart, monthEnd)
+
+            val stockDao = salesSummaryDatabase.stockItemDao()
+            val items = stockDao.getAll()
+            var lowCount = 0
+
+            for (item in items) {
+                if (stockDao.getCurrentQuantity(item.id) <= item.minimumStock) {
+                    lowCount++
+                }
+            }
+
+            Triple(salesTotal, purchaseTotal, items.size to lowCount)
+        }
+
+        thisMonthSalesTotal = summary.first
+        thisMonthPurchaseTotal = summary.second
+        stockItemCount = summary.third.first
+        lowStockItemCount = summary.third.second
+    }
+
     var showCreateOnlineGroupDialog by rememberSaveable {
         mutableStateOf(false)
     }
@@ -483,6 +547,7 @@ onSalesClick: () -> Unit = {},
     var totalStaffAdvanceOutstanding by remember { mutableStateOf(0.0) }
     var groupPayableTotal by remember { mutableStateOf(0.0) }
     var totalRemainingStaffSalary by remember { mutableStateOf(0.0) }
+    var totalMonthlyStaffSalary by remember { mutableStateOf(0.0) }
     var receivableEmiTotal by remember { mutableStateOf(0.0) }
     var payableEmiTotal by remember { mutableStateOf(0.0) }
     var partyReceivableEmiBalances by remember { mutableStateOf(emptyMap<Long, Double>()) }
@@ -1112,85 +1177,92 @@ onSalesClick: () -> Unit = {},
         }
     }
 
-    LaunchedEffect(staffMembers) {
-            totalRemainingStaffSalary =
-                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    val dao = LedgerDatabaseProvider.get(context).staffDao()
-                    val month = java.time.YearMonth.now()
-                    val monthKey = month.toString()
-                    val zone = java.time.ZoneId.systemDefault()
+    LaunchedEffect(staffMembers, salesSummaryRefreshTrigger) {
+        val totals = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val dao = LedgerDatabaseProvider.get(context).staffDao()
+            val month = java.time.YearMonth.now()
+            val monthKey = month.toString()
+            val zone = java.time.ZoneId.systemDefault()
 
-                    fun monthOf(timestamp: Long): java.time.YearMonth =
-                        java.time.Instant.ofEpochMilli(timestamp)
-                            .atZone(zone)
-                            .toLocalDate()
-                            .let { java.time.YearMonth.from(it) }
+            fun monthOf(timestamp: Long): java.time.YearMonth =
+                java.time.Instant.ofEpochMilli(timestamp)
+                    .atZone(zone)
+                    .toLocalDate()
+                    .let { java.time.YearMonth.from(it) }
 
-                    fun dayOf(timestamp: Long): Int =
-                        java.time.Instant.ofEpochMilli(timestamp)
-                            .atZone(zone)
-                            .dayOfMonth
-                            .coerceAtMost(30)
+            fun dayOf(timestamp: Long): Int =
+                java.time.Instant.ofEpochMilli(timestamp)
+                    .atZone(zone)
+                    .dayOfMonth
+                    .coerceAtMost(30)
 
-                    dao.getAllStaff()
-                        .filter { it.isActive }
-                        .sumOf { staff ->
-                            val revisions = dao.getSalaryRevisions(staff.id)
-                            val payments = dao.getSalaryPayments(staff.id)
-                            val advances = dao.getStaffAdvanceTransactions(staff.id)
-                            val deductions = dao.getStaffSalaryDeductions(staff.id)
+            dao.getAllStaff()
+                .filter { it.isActive }
+                .fold(0.0 to 0.0) { totals, staff ->
+                    val revisions = dao.getSalaryRevisions(staff.id)
+                    val payments = dao.getSalaryPayments(staff.id)
+                    val advances = dao.getStaffAdvanceTransactions(staff.id)
+                    val deductions = dao.getStaffSalaryDeductions(staff.id)
 
-                            val joiningMonth = monthOf(staff.joiningDate)
-                            val firstEligibleDay =
-                                if (month == joiningMonth) dayOf(staff.joiningDate) else 1
+                    val joiningMonth = monthOf(staff.joiningDate)
+                    val firstEligibleDay =
+                        if (month == joiningMonth) dayOf(staff.joiningDate) else 1
 
-                            val salaryForMonth =
-                                if (month < joiningMonth || firstEligibleDay > 30) {
-                                    0.0
-                                } else {
-                                    (firstEligibleDay..30).sumOf { payrollDay ->
-                                        val revision = revisions
-                                            .filter {
-                                                val revisionMonth = monthOf(it.effectiveDate)
-                                                revisionMonth < month ||
-                                                    (revisionMonth == month &&
-                                                        dayOf(it.effectiveDate) <= payrollDay)
-                                            }
-                                            .maxWithOrNull(
-                                                compareBy<com.ledger.app.data.SalaryRevisionEntity> {
-                                                    monthOf(it.effectiveDate)
-                                                }.thenBy {
-                                                    dayOf(it.effectiveDate)
-                                                }.thenBy {
-                                                    it.id
-                                                }
-                                            )
-                                        (revision?.amount ?: 0.0) / 30.0
+                    val salaryForMonth =
+                        if (month < joiningMonth || firstEligibleDay > 30) {
+                            0.0
+                        } else {
+                            (firstEligibleDay..30).sumOf { payrollDay ->
+                                val revision = revisions
+                                    .filter {
+                                        val revisionMonth = monthOf(it.effectiveDate)
+                                        revisionMonth < month ||
+                                            (revisionMonth == month &&
+                                                dayOf(it.effectiveDate) <= payrollDay)
                                     }
-                                }
+                                    .maxWithOrNull(
+                                        compareBy<com.ledger.app.data.SalaryRevisionEntity> {
+                                            monthOf(it.effectiveDate)
+                                        }.thenBy {
+                                            dayOf(it.effectiveDate)
+                                        }.thenBy {
+                                            it.id
+                                        }
+                                    )
 
-                            val alreadyPaid = payments
-                                .filter { it.salaryMonth == monthKey }
-                                .sumOf { it.amount }
-
-                            val adjustedAdvances = advances
-                                .filter {
-                                    it.transactionType == "ADJUST" &&
-                                        it.salaryMonth == monthKey
-                                }
-                                .sumOf { it.amount }
-
-                            val totalDeductions = deductions
-                                .filter { it.salaryMonth == monthKey }
-                                .sumOf { it.amount }
-
-                            val remaining = salaryForMonth - alreadyPaid -
-                                adjustedAdvances - totalDeductions
-
-                            if (kotlin.math.abs(remaining) < 0.005) 0.0 else remaining
+                                (revision?.amount ?: 0.0) / 30.0
+                            }
                         }
+
+                    val alreadyPaid = payments
+                        .filter { it.salaryMonth == monthKey }
+                        .sumOf { it.amount }
+
+                    val adjustedAdvances = advances
+                        .filter {
+                            it.transactionType == "ADJUST" &&
+                                it.salaryMonth == monthKey
+                        }
+                        .sumOf { it.amount }
+
+                    val totalDeductions = deductions
+                        .filter { it.salaryMonth == monthKey }
+                        .sumOf { it.amount }
+
+                    val remaining = salaryForMonth - alreadyPaid -
+                        adjustedAdvances - totalDeductions
+
+                    val normalizedRemaining =
+                        if (kotlin.math.abs(remaining) < 0.005) 0.0 else remaining
+
+                    (totals.first + salaryForMonth) to
+                        (totals.second + normalizedRemaining)
                 }
         }
+
+        totalMonthlyStaffSalary = totals.first
+        totalRemainingStaffSalary = totals.second
+    }
 
     LaunchedEffect(context) {
         val totals = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
@@ -2277,62 +2349,80 @@ item {
 
             if (navigationSelectedTab == "business" && !hideHomeDashboardCards) {
                 item(key = "business-staff-management-entry") {
-                    val totalStaff = staffMembers.size
-
                     Card(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable(onClick = onStaffManagementClick),
                         shape = RoundedCornerShape(22.dp),
                         colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.primaryContainer
+                            containerColor = Color(0xFF102A43)
                         ),
-                        elevation = CardDefaults.cardElevation(defaultElevation = 3.dp)
+                        elevation = CardDefaults.cardElevation(defaultElevation = 5.dp)
                     ) {
-                        Row(
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(18.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                                .padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                color = MaterialTheme.colorScheme.primary
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = Color(0xFF243765)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.AccountCircle,
+                                        contentDescription = null,
+                                        tint = Color.White,
+                                        modifier = Modifier.padding(10.dp).size(24.dp)
+                                    )
+                                }
+
+                                Spacer(Modifier.width(10.dp))
+
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        "STAFF MANAGEMENT",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color(0xFFD5DDF2)
+                                    )
+                                    Text(
+                                        "Staff",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color.White
+                                    )
+                                }
+
                                 Icon(
-                                    imageVector = Icons.Outlined.AccountCircle,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onPrimary,
-                                    modifier = Modifier.padding(13.dp).size(27.dp)
+                                    imageVector = Icons.Outlined.Person,
+                                    contentDescription = "Open staff list",
+                                    tint = Color(0xFFD5DDF2)
                                 )
                             }
-                            Spacer(Modifier.width(14.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    "STAFF MANAGEMENT",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                SalesManagementMetric(
+                                    label = "Monthly Salaries",
+                                    value = salesSummaryCurrencyFormat.format(totalMonthlyStaffSalary),
+                                    tint = Color(0xFF86EFAC),
+                                    modifier = Modifier.weight(1f)
                                 )
-                                Spacer(Modifier.height(4.dp))
-                                Text(
-                                    "Staff",
-                                    style = MaterialTheme.typography.titleLarge,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer
-                                )
-                                Spacer(Modifier.height(3.dp))
-                                Text(
-                                    "$totalStaff total staff",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+
+                                SalesManagementMetric(
+                                    label = "Remaining Salaries",
+                                    value = salesSummaryCurrencyFormat.format(totalRemainingStaffSalary),
+                                    tint = Color(0xFFFDE68A),
+                                    modifier = Modifier.weight(1f)
                                 )
                             }
-                            Icon(
-                                imageVector = Icons.Outlined.Person,
-                                contentDescription = "Open staff list",
-                                tint = MaterialTheme.colorScheme.onPrimaryContainer
-                            )
                         }
                     }
                 }
@@ -2346,59 +2436,89 @@ item {
                             .clickable(onClick = onSalesClick),
                         shape = RoundedCornerShape(22.dp),
                         colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.secondaryContainer
+                            containerColor = Color(0xFF102A43)
                         ),
-                        elevation = CardDefaults.cardElevation(defaultElevation = 3.dp)
+                        elevation = CardDefaults.cardElevation(defaultElevation = 5.dp)
                     ) {
-                        Row(
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(18.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                                .padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                color = MaterialTheme.colorScheme.secondary
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.ReceiptLong,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSecondary,
-                                    modifier = Modifier.padding(13.dp).size(27.dp)
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = Color(0xFF244B68)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.ReceiptLong,
+                                        contentDescription = null,
+                                        tint = Color(0xFF7DD3FC),
+                                        modifier = Modifier.padding(10.dp).size(25.dp)
+                                    )
+                                }
+
+                                Spacer(Modifier.width(12.dp))
+
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        "SALES MANAGEMENT",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color(0xFFD5DDF2)
+                                    )
+                                    Text(
+                                        "Sales & Inventory",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color.White
+                                    )
+                                }
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                SalesManagementMetric(
+                                    "This Month Sales",
+                                    salesSummaryCurrencyFormat.format(thisMonthSalesTotal),
+                                    Color(0xFF7DD3FC),
+                                    Modifier.weight(1f)
+                                )
+                                SalesManagementMetric(
+                                    "Purchase Total",
+                                    salesSummaryCurrencyFormat.format(thisMonthPurchaseTotal),
+                                    Color(0xFFFDE68A),
+                                    Modifier.weight(1f)
                                 )
                             }
-                            Spacer(Modifier.width(14.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    "SALES MANAGEMENT",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSecondaryContainer
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                SalesManagementMetric(
+                                    "Stock Items",
+                                    stockItemCount.toString(),
+                                    Color(0xFF6EE7B7),
+                                    Modifier.weight(1f)
                                 )
-                                Spacer(Modifier.height(4.dp))
-                                Text(
-                                    "Sales Management",
-                                    style = MaterialTheme.typography.titleLarge,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSecondaryContainer
-                                )
-                                Spacer(Modifier.height(3.dp))
-                                Text(
-                                    "Sales & Inventory",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSecondaryContainer
+                                SalesManagementMetric(
+                                    "Low Stock Items",
+                                    lowStockItemCount.toString(),
+                                    Color(0xFFFCA5A5),
+                                    Modifier.weight(1f)
                                 )
                             }
-                            Icon(
-                                imageVector = Icons.Outlined.ReceiptLong,
-                                contentDescription = "Open Sales & Inventory",
-                                tint = MaterialTheme.colorScheme.onSecondaryContainer
-                            )
                         }
                     }
                 }
             }
-
             if (
                 !hideHomeDashboardCards &&
                 !ledgerPartyGroupOnlySections &&
@@ -2446,7 +2566,7 @@ item {
                                     )
                                     Text(
                                         "Buyers & Suppliers",
-                                        style = MaterialTheme.typography.titleLarge,
+                                        style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.Bold,
                                         color = Color.White
                                     )
@@ -4769,6 +4889,39 @@ title = { Text("Delete Party?") },
         )
     }
 
+    }
+}
+
+@Composable
+private fun SalesManagementMetric(
+    label: String,
+    value: String,
+    tint: Color,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(Color(0xFF243765))
+            .padding(horizontal = 8.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(
+            text = label,
+            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.labelSmall,
+            color = Color(0xFFD5DDF2),
+            maxLines = 1
+        )
+        Spacer(Modifier.width(4.dp))
+        Text(
+            text = value,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.Bold,
+            color = tint,
+            maxLines = 1
+        )
     }
 }
 

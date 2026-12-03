@@ -212,6 +212,24 @@ Deno.serve(async (req) => {
   try {
     const accessToken = await getGoogleAccessToken();
 
+    const { data: chatEvents, error: chatClaimError } =
+      await supabase.rpc("claim_chat_notifications", {
+        p_batch_size: 50,
+      });
+    if (chatClaimError) throw chatClaimError;
+
+    let chatSent = 0;
+    let chatFailed = 0;
+    for (const event of chatEvents ?? []) {
+      const ok = await deliverToUser(
+        accessToken,
+        event,
+        "chat_notification_outbox",
+      );
+      if (ok) chatSent++;
+      else chatFailed++;
+    }
+
     const { data: groupEvents, error: groupClaimError } =
       await supabase.rpc("claim_group_notifications", {
         p_batch_size: 50,
@@ -266,23 +284,7 @@ Deno.serve(async (req) => {
       else onlinePartyFailed++;
     }
 
-    const { data: chatEvents, error: chatClaimError } =
-      await supabase.rpc("claim_chat_notifications", {
-        p_batch_size: 50,
-      });
-    if (chatClaimError) throw chatClaimError;
 
-    let chatSent = 0;
-    let chatFailed = 0;
-    for (const event of chatEvents ?? []) {
-      const ok = await deliverToUser(
-        accessToken,
-        event,
-        "chat_notification_outbox",
-      );
-      if (ok) chatSent++;
-      else chatFailed++;
-    }
 
     return Response.json({
       success: true,

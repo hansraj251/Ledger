@@ -8,7 +8,6 @@ import android.os.Build
 import android.util.Log
 import com.ledger.app.MainActivity
 import com.ledger.app.chat.ChatRepository
-import kotlinx.coroutines.runBlocking
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
 import kotlinx.coroutines.CoroutineScope
@@ -107,24 +106,13 @@ class LedgerFirebaseMessagingService : FirebaseMessagingService() {
         val conversationId = data["conversation_id"]
         val messageId = data["message_id"]
 
-        if (notificationType == "chat_message" &&
-            !conversationId.isNullOrBlank() && !messageId.isNullOrBlank()
-        ) {
-            // A device has received the push even if its notification is suppressed
-            // because the same conversation is already open.
-            runCatching {
-                runBlocking {
-                    ChatRepository(applicationContext).markMessageDelivered(conversationId, messageId)
-                }
-            }.onFailure { error ->
-                Log.w(TAG, "Could not acknowledge chat message delivery", error)
-            }
-        }
-
         if (notificationType == "chat_message" && !conversationId.isNullOrBlank() &&
             ChatNotificationState.shouldSuppress(this, conversationId)
         ) {
             Log.d(TAG, "Suppressing Chat notification for active conversation=$conversationId")
+            if (!messageId.isNullOrBlank()) {
+                acknowledgeChatDeliveryAsync(conversationId, messageId)
+            }
             return
         }
 
@@ -150,6 +138,23 @@ class LedgerFirebaseMessagingService : FirebaseMessagingService() {
             conversationId = conversationId,
             messageId = messageId
         )
+
+        // Display first; the network acknowledgement must not delay the notification.
+        if (notificationType == "chat_message" &&
+            !conversationId.isNullOrBlank() && !messageId.isNullOrBlank()
+        ) {
+            acknowledgeChatDeliveryAsync(conversationId, messageId)
+        }
+    }
+
+    private fun acknowledgeChatDeliveryAsync(conversationId: String, messageId: String) {
+        serviceScope.launch {
+            runCatching {
+                ChatRepository(applicationContext).markMessageDelivered(conversationId, messageId)
+            }.onFailure { error ->
+                Log.w(TAG, "Could not acknowledge chat message delivery", error)
+            }
+        }
     }
 
     private fun showNotification(

@@ -220,6 +220,7 @@ fun HomeScreen(
     onStaffLongClick: (Long) -> Unit = { onStaffClick(it) },
     onDriveConnectionRequired: () -> Unit = {},
     onAttendanceClick: () -> Unit = {},
+    onStaffManagementClick: () -> Unit = {},
     onOnlineAccountSessionReady: (String?) -> Unit = {},
     onAttendanceDataChanged: () -> Unit = {},
     showOwnerAttendanceReport: Boolean = false,
@@ -2269,6 +2270,71 @@ item {
                                 AttendanceSummaryPill("Absent", attendanceTodayAbsent, Color(0xFFFCA5A5), Modifier.weight(1f))
                                 AttendanceSummaryPill("Not marked", attendanceNotMarked, Color(0xFFFDE68A), Modifier.weight(1f))
                             }
+                        }
+                    }
+                }
+            }
+
+            if (navigationSelectedTab == "business" && !hideHomeDashboardCards) {
+                item(key = "business-staff-management-entry") {
+                    val totalStaff = staffMembers.size
+                    val activeStaff = staffMembers.count { it.isActive }
+                    val inactiveStaff = totalStaff - activeStaff
+
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(onClick = onStaffManagementClick),
+                        shape = RoundedCornerShape(22.dp),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.primaryContainer
+                        ),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 3.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(18.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = MaterialTheme.colorScheme.primary
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.AccountCircle,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onPrimary,
+                                    modifier = Modifier.padding(13.dp).size(27.dp)
+                                )
+                            }
+                            Spacer(Modifier.width(14.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    "STAFF MANAGEMENT",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    "Staff",
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                                Spacer(Modifier.height(3.dp))
+                                Text(
+                                    "$totalStaff total  •  $activeStaff active  •  $inactiveStaff inactive",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                            }
+                            Icon(
+                                imageVector = Icons.Outlined.Person,
+                                contentDescription = "Open staff list",
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
                         }
                     }
                 }

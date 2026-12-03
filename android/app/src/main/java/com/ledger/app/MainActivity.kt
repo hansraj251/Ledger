@@ -112,6 +112,7 @@ import com.ledger.app.ui.LedgerTheme
 import com.ledger.app.ui.LedgerViewModel
 import com.ledger.app.ui.PartyLedgerScreen
 import com.ledger.app.ui.StaffDetailScreen
+import com.ledger.app.ui.StaffManagementScreen
 import com.ledger.app.ui.AttendanceScreen
 import com.ledger.app.ui.StaffAttendanceScreen
 import com.ledger.app.attendance.AttendanceRepository
@@ -558,6 +559,7 @@ override fun onNewIntent(intent: Intent) {
                 var selectedStaffId by remember { mutableStateOf<Long?>(null) }
                 var showAttendanceScreen by remember { mutableStateOf(false) }
                 var showStaffAttendanceScreen by remember { mutableStateOf(false) }
+                var showStaffManagementScreen by remember { mutableStateOf(false) }
                 var openStaffEditorOnOpen by remember { mutableStateOf(false) }
 
                 var showProfileScreen by remember {
@@ -853,6 +855,7 @@ fun setDailyExpenseScreenVisible(visible: Boolean) {
                         showOnlinePartyScreen ||
                         showAttendanceScreen ||
                         showStaffAttendanceScreen ||
+                        showStaffManagementScreen ||
                         showDailyExpenseScreen ||
                         showGroupSharingScreen ||
                         showCalculateScreen ||
@@ -866,7 +869,13 @@ fun setDailyExpenseScreenVisible(visible: Boolean) {
                         showBusinessScreen ||
                         (isUpdatesRoot && effectiveDefaultForBack != "home")
                 ) {
-                    if (showStaffAttendanceScreen) {
+                    if (showStaffManagementScreen && selectedStaffId != null) {
+                        selectedStaffId = null
+                        openStaffEditorOnOpen = false
+                    } else if (showStaffManagementScreen) {
+                        showStaffManagementScreen = false
+                        showBusinessScreen = true
+                    } else if (showStaffAttendanceScreen) {
                         showStaffAttendanceScreen = false
                     } else if (showAttendanceScreen) {
                         showAttendanceScreen = false
@@ -1711,6 +1720,17 @@ LaunchedEffect(showOnePartyReport, selectedReportParty?.id) {
                         isPremium = premiumBillingState.isPremium,
                         onUpgradeClick = { launchPremiumPurchase() }
                     )
+                } else if (showStaffManagementScreen && selectedStaffId == null) {
+                    StaffManagementScreen(
+                        onBack = {
+                            showStaffManagementScreen = false
+                            showBusinessScreen = true
+                        },
+                        onStaffClick = { staffId ->
+                            openStaffEditorOnOpen = false
+                            selectedStaffId = staffId
+                        }
+                    )
                 } else if (showLedgerScreen && selectedParty == null) {
                     HomeScreen(
                         onActivityClick = { showActivityScreen = true },
@@ -1731,6 +1751,7 @@ LaunchedEffect(showOnePartyReport, selectedReportParty?.id) {
                         onFeatureClick = openFeatureSection,
                         navigationSelectedTab = "ledger",
                         ledgerPartyGroupOnlySections = true,
+                        hideStaffSection = true,
                         onLedgerClick = { showLedgerScreen = false },
                         onBusinessClick = openBusinessSection,
                         onHomeClick = { showLedgerScreen = false },
@@ -1926,9 +1947,11 @@ LaunchedEffect(showOnePartyReport, selectedReportParty?.id) {
                         onWriteClick = { showWriteScreen = true },
                         onFeatureClick = openFeatureSection,
                         navigationSelectedTab = "business",
+                        onStaffManagementClick = { showStaffManagementScreen = true },
                         hideReceivablePayableCards = true,
                         hideStaffAttendanceCard = true,
                         hidePartyAndGroupSections = true,
+                        hideStaffSection = true,
                         onLedgerClick = openLedgerSection,
                         onBusinessClick = { showBusinessScreen = false },
                         onHomeClick = { showBusinessScreen = false },

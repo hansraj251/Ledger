@@ -157,7 +157,7 @@ class MainActivity : ComponentActivity() {
         mutableStateOf<String?>(null)
 
 
-    
+
     private val notificationTypeState = mutableStateOf<String?>(null)
     private val notificationStaffIdState = mutableStateOf<String?>(null)
     private val notificationWorkplaceIdState = mutableStateOf<String?>(null)
@@ -587,7 +587,7 @@ override fun onNewIntent(intent: Intent) {
                         "expenses" -> footerStartupPrefs.getBoolean("show_expense", true)
                         "write" -> footerStartupPrefs.getBoolean("show_write", true)
                         "calculate" -> footerStartupPrefs.getBoolean("show_calculate", true)
-                        "sales" -> footerStartupPrefs.getBoolean("show_sales", true)
+                        "sales" -> false
                         "play" -> footerStartupPrefs.getBoolean("show_play", true)
                         "ledger" -> footerStartupPrefs.getBoolean("show_ledger", true)
                         "business" -> footerStartupPrefs.getBoolean("show_business", true)
@@ -601,7 +601,7 @@ override fun onNewIntent(intent: Intent) {
                 var openHomeSidebarOnLaunch by remember { mutableStateOf(false) }
                 var showCalculateScreen by remember { mutableStateOf(startupFooterSection == "calculate") }
                 var showWriteScreen by remember { mutableStateOf(startupFooterSection == "write") }
-                var showSalesScreen by remember { mutableStateOf(startupFooterSection == "sales") }
+                var showSalesScreen by remember { mutableStateOf(false) }
                 var showPlayScreen by remember { mutableStateOf(startupFooterSection == "play") }
                 var showSupplyScreen by remember { mutableStateOf(false) }
                 var showChatScreen by remember { mutableStateOf(startupFooterSection == "chat") }
@@ -771,7 +771,7 @@ fun setDailyExpenseScreenVisible(visible: Boolean) {
                         "expenses" -> footerStartupPrefs.getBoolean("show_expense", true)
                         "write" -> footerStartupPrefs.getBoolean("show_write", true)
                         "calculate" -> footerStartupPrefs.getBoolean("show_calculate", true)
-                        "sales" -> footerStartupPrefs.getBoolean("show_sales", true)
+                        "sales" -> false
                         "play" -> footerStartupPrefs.getBoolean("show_play", true)
                         "ledger" -> footerStartupPrefs.getBoolean("show_ledger", true)
                         "business" -> footerStartupPrefs.getBoolean("show_business", true)
@@ -793,7 +793,7 @@ fun setDailyExpenseScreenVisible(visible: Boolean) {
                     showGroupSharingScreen = false
                     showCalculateScreen = target == "calculate"
                     showWriteScreen = target == "write"
-                    showSalesScreen = target == "sales"
+                    showSalesScreen = false
                     showPlayScreen = target == "play"
                     showSupplyScreen = false
                     showProfileScreen = false
@@ -837,7 +837,7 @@ fun setDailyExpenseScreenVisible(visible: Boolean) {
                     "expenses" -> footerStartupPrefs.getBoolean("show_expense", true)
                     "write" -> footerStartupPrefs.getBoolean("show_write", true)
                     "calculate" -> footerStartupPrefs.getBoolean("show_calculate", true)
-                    "sales" -> footerStartupPrefs.getBoolean("show_sales", true)
+                    "sales" -> false
                     "play" -> footerStartupPrefs.getBoolean("show_play", true)
                     "ledger" -> footerStartupPrefs.getBoolean("show_ledger", true)
                     "business" -> footerStartupPrefs.getBoolean("show_business", true)
@@ -1137,36 +1137,10 @@ LaunchedEffect(showOnePartyReport, selectedReportParty?.id) {
                 } else if (showSalesScreen) {
                     SalesDashboardScreen(
                         onBack = { showSalesScreen = false },
-                        onSectionBack = openDefaultFooterSection,
-                        isPremium = premiumBillingState.isPremium,
-                        onPartiesClick = {
-                            showSalesScreen = false
-                            setDailyExpenseScreenVisible(false)
-                        },
-                        onExpensesClick = {
-                            showSalesScreen = false
-                            setDailyExpenseScreenVisible(true)
-                        },
-                        onGroupSharingClick = {
-                            showSalesScreen = false
-                            showGroupSharingScreen = true
-                        },
-                        onCalculateClick = {
-                            showSalesScreen = false
-                            showCalculateScreen = true
-                        },
-                        onWriteClick = {
-                            showSalesScreen = false
-                            showWriteScreen = true
-                        },
+
                         onDataChanged = {
                             googleDriveSyncCoordinator.requestAutoSync()
                         },
-                        onPlayClick = openPlaySection,
-                        onChatClick = openChatSection,
-                        onFeatureClick = openFeatureSection,
-                        onLedgerClick = openLedgerSection,
-                        onBusinessClick = openBusinessSection,
                         createOrderForSupplierConnectionId = createOrderForSupplierConnectionId,
                         onSupplierOrderScreenOpened = {
                             createOrderForSupplierConnectionId = null

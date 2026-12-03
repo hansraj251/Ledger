@@ -310,7 +310,6 @@ fun LedgerBottomNavigation(
                     editor.putBoolean("show_expense", true)
                     editor.putBoolean("show_write", true)
                     editor.putBoolean("show_calculate", true)
-                    editor.putBoolean("show_sales", true)
                 } else {
                     // Fill missing legacy keys with the previous release defaults.
                     editor.putBoolean("show_expense", prefs.getBoolean("show_expense", true))
@@ -322,7 +321,7 @@ fun LedgerBottomNavigation(
                 editor.putBoolean("show_play", true)
                 editor.putBoolean("show_ledger", true)
                 editor.putBoolean("show_business", true)
-                editor.putString("footer_order", "home,ledger,business,expenses,chat,sales,calculate,write,play,feature")
+                editor.putString("footer_order", "home,ledger,business,expenses,chat,calculate,write,play,feature")
                 editor.putBoolean("footer_settings_initialized_v2", true)
                 editor.apply()
             }
@@ -334,11 +333,10 @@ fun LedgerBottomNavigation(
             }
         }
     }
-    val defaultFooterOrder = listOf("home", "ledger", "business", "expenses", "chat", "sales", "calculate", "write", "play", "feature")
+    val defaultFooterOrder = listOf("home", "ledger", "business", "expenses", "chat", "calculate", "write", "play", "feature")
     var showExpense by remember { mutableStateOf(preferences.getBoolean("show_expense", true)) }
     var showWrite by remember { mutableStateOf(preferences.getBoolean("show_write", true)) }
     var showCalculate by remember { mutableStateOf(preferences.getBoolean("show_calculate", true)) }
-    var showSales by remember { mutableStateOf(preferences.getBoolean("show_sales", true)) }
     var showPlay by remember { mutableStateOf(preferences.getBoolean("show_play", true)) }
     var showChat by remember { mutableStateOf(preferences.getBoolean("show_chat", true)) }
     var showLedger by remember { mutableStateOf(preferences.getBoolean("show_ledger", true)) }
@@ -347,7 +345,7 @@ fun LedgerBottomNavigation(
         mutableStateOf(
             preferences.getString("footer_order", defaultFooterOrder.joinToString(","))
                 .orEmpty().split(",")
-                .filter { it in setOf("home", "ledger", "business", "chat", "expenses", "write", "calculate", "sales", "play", "feature") }
+                .filter { it in setOf("home", "ledger", "business", "chat", "expenses", "write", "calculate", "play", "feature") }
                 .let { saved -> (saved + defaultFooterOrder).distinct() }
         )
     }
@@ -372,7 +370,6 @@ fun LedgerBottomNavigation(
             "expenses" -> showExpense
             "write" -> showWrite
             "calculate" -> showCalculate
-            "sales" -> showSales
             "play" -> showPlay
             "feature" -> true
             "ledger" -> showLedger
@@ -426,7 +423,6 @@ fun LedgerBottomNavigation(
                     "expenses" -> "expenses"
                     "write" -> "write"
                     "calculate" -> "calculate"
-                    "sales" -> "sales"
                     "play" -> "play"
                     "feature" -> "feature"
                     "ledger" -> "ledger"
@@ -473,7 +469,6 @@ fun LedgerBottomNavigation(
                         "expenses" -> selectedTab == "expenses"
                         "write" -> selectedTab == "write"
                         "calculate" -> selectedTab == "calculate"
-                        "sales" -> selectedTab == "sales"
                         "play" -> selectedTab == "play"
                         "ledger" -> selectedTab == "ledger"
                         "business" -> selectedTab == "business"
@@ -485,7 +480,6 @@ fun LedgerBottomNavigation(
                         "expenses" -> "Expense"
                         "write" -> "Write"
                         "calculate" -> "Calculate"
-                        "sales" -> "Sales"
                         "play" -> "Play"
                         "ledger" -> "Ledger"
                         "business" -> "Business"
@@ -497,7 +491,6 @@ fun LedgerBottomNavigation(
                         "expenses" -> Icons.Outlined.AccountBalanceWallet
                         "write" -> Icons.Outlined.EditNote
                         "calculate" -> Icons.Outlined.Calculate
-                        "sales" -> Icons.Outlined.PointOfSale
                         "play" -> Icons.Outlined.SportsEsports
                         "ledger" -> Icons.Outlined.MenuBook
                         "business" -> Icons.Outlined.BusinessCenter
@@ -509,7 +502,6 @@ fun LedgerBottomNavigation(
                         "expenses" -> onExpensesClick
                         "write" -> onWriteClick
                         "calculate" -> onCalculateClick
-                        "sales" -> onSalesClick
                         "play" -> onPlayClick
                         "ledger" -> onLedgerClick
                         "business" -> onBusinessClick
@@ -569,7 +561,6 @@ fun LedgerBottomNavigation(
                 "business" -> "Business"
                 "expenses" -> "Expense"
                 "chat" -> "Chat"
-                "sales" -> "Sales"
                 "calculate" -> "Calculate"
                 "write" -> "Write"
                 "play" -> "Play"
@@ -583,7 +574,6 @@ fun LedgerBottomNavigation(
                 "business" -> showBusiness
                 "expenses" -> showExpense
                 "chat" -> showChat
-                "sales" -> showSales
                 "calculate" -> showCalculate
                 "write" -> showWrite
                 else -> showPlay
@@ -702,7 +692,6 @@ fun LedgerBottomNavigation(
                                                         "expenses" -> { showExpense = enabled; preferences.edit().putBoolean("show_expense", enabled).apply() }
                                                         "write" -> { showWrite = enabled; preferences.edit().putBoolean("show_write", enabled).apply() }
                                                         "calculate" -> { showCalculate = enabled; preferences.edit().putBoolean("show_calculate", enabled).apply() }
-                                                        "sales" -> { showSales = enabled; preferences.edit().putBoolean("show_sales", enabled).apply() }
                                                         "play" -> { showPlay = enabled; preferences.edit().putBoolean("show_play", enabled).apply() }
                                                     }
                                                     if (!enabled && defaultOpeningSection == section) {
@@ -755,7 +744,6 @@ fun LedgerBottomNavigation(
                 "business" -> "Business"
                 "expenses" -> "Expense"
                 "chat" -> "Chat"
-                "sales" -> "Sales"
                 "calculate" -> "Calculate"
                 "write" -> "Write"
                 "play" -> "Play"
@@ -769,7 +757,6 @@ fun LedgerBottomNavigation(
                 "business" -> showBusiness
                 "expenses" -> showExpense
                 "chat" -> showChat
-                "sales" -> showSales
                 "calculate" -> showCalculate
                 "write" -> showWrite
                 else -> showPlay

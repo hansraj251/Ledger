@@ -59,19 +59,7 @@ import androidx.compose.ui.unit.dp
 @Composable
 fun SalesDashboardScreen(
     onBack: () -> Unit,
-    onSectionBack: () -> Unit = onBack,
-    isPremium: Boolean = false,
-    onPartiesClick: () -> Unit = onBack,
-    onExpensesClick: () -> Unit = {},
-    onGroupSharingClick: () -> Unit = {},
-    onCalculateClick: () -> Unit = {},
-    onWriteClick: () -> Unit = {},
     onDataChanged: () -> Unit = {},
-    onPlayClick: () -> Unit = {},
-    onChatClick: () -> Unit = {},
-    onFeatureClick: () -> Unit = {},
-    onLedgerClick: () -> Unit = {},
-    onBusinessClick: () -> Unit = {},
     createOrderForSupplierConnectionId: String? = null,
     onSupplierOrderScreenOpened: () -> Unit = {}
 ) {
@@ -144,7 +132,7 @@ fun SalesDashboardScreen(
     } else if (showOrdersScreen) {
         OrdersScreen(onBack = { showOrdersScreen = false })
     } else {
-        BackHandler(onBack = onSectionBack)
+        BackHandler(onBack = onBack)
         Scaffold(
             topBar = {
                 TopAppBar(
@@ -155,16 +143,6 @@ fun SalesDashboardScreen(
                     colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface)
                 )
             },
-            bottomBar = {
-                LedgerBottomNavigation(
-                    selectedTab = "sales", isPremium = isPremium,
-                    onPartiesClick = onPartiesClick, onExpensesClick = onExpensesClick,
-                    onGroupSharingClick = onGroupSharingClick, onCalculateClick = onCalculateClick,
-                    onWriteClick = onWriteClick, onSalesClick = {}, onPlayClick = onPlayClick, onChatClick = onChatClick,
-                onFeatureClick = onFeatureClick,
-                    onLedgerClick = onLedgerClick, onBusinessClick = onBusinessClick
-                )
-            }
         ) { innerPadding ->
             Column(
                 modifier = Modifier.fillMaxSize().padding(innerPadding).verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 16.dp),

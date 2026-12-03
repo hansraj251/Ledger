@@ -614,7 +614,7 @@ class ChatRepository(context: Context) {
     }
 
     /** Saves first to Room, then schedules an idempotent server delivery attempt. */
-    suspend fun send(conversationId: String, body: String, replyToMessageId: String? = null, replyToBody: String? = null) {
+    suspend fun send(conversationId: String, body: String, replyToMessageId: String? = null, replyToBody: String? = null): String {
         requireUser()
         val cleanBody = body.trim()
         require(cleanBody.length in 1..4000) { "Message must be 1-4000 characters" }
@@ -640,6 +640,7 @@ class ChatRepository(context: Context) {
         val existing = cachedMessages(conversationId).filterNot { it.id == messageId }
         saveMessagesCache(owner, conversationId, existing + message)
         schedulePendingMessageSync(owner)
+        return message.id
     }
 
     private fun schedulePendingMessageSync(owner: String) {

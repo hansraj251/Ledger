@@ -954,7 +954,12 @@ fun ChatScreen(
                                                     editMessageTarget = null
                                                 } else {
                                                     val replyingTo = replyTarget
-                                                    repository.send(chat.id, body, replyingTo?.id, replyingTo?.body)
+                                                    repository.send(chat.id, body, replyingTo?.id, replyingTo?.body).also {
+                                                        // Refresh the queue snapshot after the durable enqueue.
+                                                        // This prevents a stale empty snapshot from briefly
+                                                        // painting an offline/queued message as Sent (blue).
+                                                        unsentMessageIds = repository.unsentMessageIds(chat.id)
+                                                    }
                                                     messages = repository.cachedMessages(chat.id)
                                                 }
                                                 messageText = ""

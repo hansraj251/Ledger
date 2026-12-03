@@ -398,10 +398,10 @@ class OnlinePartyRepository(context: Context) {
             buildJsonObject { put("p_connection_id", connectionId) }
         ).decodeAs<String>()
 
-    /** Permanently removes a rejected invitation for either participant. */
-    suspend fun removeRejectedInvitation(connectionId: String): String =
+    /** Permanently removes a rejected or cancelled invitation for either participant. */
+    suspend fun removeInactiveInvitation(connectionId: String): String =
         client.postgrest.rpc(
-            "remove_rejected_online_party_invitation",
+            "remove_inactive_online_party_invitation",
             buildJsonObject { put("p_connection_id", connectionId) }
         ).decodeAs<String>()
 

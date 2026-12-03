@@ -2705,7 +2705,10 @@ item {
                                                         )
                                                     }
                                                 }
-                                            } else if (connection.status == "rejected") {
+                                            } else if (
+                                                connection.status == "rejected" ||
+                                                    connection.status == "cancelled"
+                                            ) {
                                                 IconButton(
                                                     enabled = !onlinePartyActionBusy,
                                                     onClick = {
@@ -2716,7 +2719,7 @@ item {
                                                                     val userId = onlinePartyUserId
                                                                         ?.takeIf { it.isNotBlank() }
                                                                         ?: onlinePartyRepository.currentUserId()
-                                                                    onlinePartyRepository.removeRejectedInvitation(connection.id)
+                                                                    onlinePartyRepository.removeInactiveInvitation(connection.id)
                                                                     onlinePartyRepository.removeConnectionFromCache(userId, connection.id)
                                                                 }
                                                                 onlinePartyConnections = onlinePartyConnections.filterNot {
@@ -2728,7 +2731,7 @@ item {
                                                                 onlinePartiesError = if (error.isConnectivityError()) {
                                                                     "Connection lost. Check your internet connection and try again."
                                                                 } else {
-                                                                    error.message ?: "Unable to delete rejected invitation."
+                                                                    error.message ?: "Unable to delete invitation."
                                                                 }
                                                             } finally {
                                                                 onlinePartyActionBusy = false
@@ -2745,7 +2748,7 @@ item {
                                                     } else {
                                                         Icon(
                                                             imageVector = Icons.Outlined.Delete,
-                                                            contentDescription = "Delete rejected invitation",
+                                                            contentDescription = "Delete invitation",
                                                             tint = MaterialTheme.colorScheme.error,
                                                             modifier = Modifier.size(20.dp)
                                                         )

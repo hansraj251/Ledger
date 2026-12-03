@@ -290,14 +290,38 @@ onSalesClick: () -> Unit = {},
     val context = androidx.compose.ui.platform.LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
 
+    val managementSummaryPrefs = remember(context) {
+        context.getSharedPreferences(
+            "ledger_home_management_summary",
+            android.content.Context.MODE_PRIVATE
+        )
+    }
+    val managementSummaryMonthKey = java.time.YearMonth.now().toString()
+
     val salesSummaryDatabase = remember(context) {
         LedgerDatabaseProvider.get(context)
     }
     var salesSummaryRefreshTrigger by remember { mutableStateOf(0) }
-    var thisMonthSalesTotal by remember { mutableStateOf(0.0) }
-    var thisMonthPurchaseTotal by remember { mutableStateOf(0.0) }
-    var stockItemCount by remember { mutableStateOf(0) }
-    var lowStockItemCount by remember { mutableStateOf(0) }
+    var thisMonthSalesTotal by remember(managementSummaryPrefs, managementSummaryMonthKey) {
+        mutableStateOf(
+            managementSummaryPrefs.getString(
+                "sales_total_$managementSummaryMonthKey", null
+            )?.toDoubleOrNull() ?: 0.0
+        )
+    }
+    var thisMonthPurchaseTotal by remember(managementSummaryPrefs, managementSummaryMonthKey) {
+        mutableStateOf(
+            managementSummaryPrefs.getString(
+                "purchase_total_$managementSummaryMonthKey", null
+            )?.toDoubleOrNull() ?: 0.0
+        )
+    }
+    var stockItemCount by remember(managementSummaryPrefs) {
+        mutableStateOf(managementSummaryPrefs.getInt("stock_item_count", 0))
+    }
+    var lowStockItemCount by remember(managementSummaryPrefs) {
+        mutableStateOf(managementSummaryPrefs.getInt("low_stock_item_count", 0))
+    }
     val salesSummaryCurrencyFormat = remember {
         java.text.NumberFormat.getCurrencyInstance(java.util.Locale("en", "IN")).apply {
             minimumFractionDigits = 0
@@ -470,6 +494,19 @@ onSalesClick: () -> Unit = {},
         thisMonthPurchaseTotal = summary.second
         stockItemCount = summary.third.first
         lowStockItemCount = summary.third.second
+
+        managementSummaryPrefs.edit()
+            .putString(
+                "sales_total_$managementSummaryMonthKey",
+                summary.first.toString()
+            )
+            .putString(
+                "purchase_total_$managementSummaryMonthKey",
+                summary.second.toString()
+            )
+            .putInt("stock_item_count", summary.third.first)
+            .putInt("low_stock_item_count", summary.third.second)
+            .apply()
     }
 
     var showCreateOnlineGroupDialog by rememberSaveable {
@@ -546,8 +583,20 @@ onSalesClick: () -> Unit = {},
     var onlineGroupPayableTotal by remember { mutableStateOf(0.0) }
     var totalStaffAdvanceOutstanding by remember { mutableStateOf(0.0) }
     var groupPayableTotal by remember { mutableStateOf(0.0) }
-    var totalRemainingStaffSalary by remember { mutableStateOf(0.0) }
-    var totalMonthlyStaffSalary by remember { mutableStateOf(0.0) }
+    var totalRemainingStaffSalary by remember(managementSummaryPrefs, managementSummaryMonthKey) {
+        mutableStateOf(
+            managementSummaryPrefs.getString(
+                "staff_remaining_salary_$managementSummaryMonthKey", null
+            )?.toDoubleOrNull() ?: 0.0
+        )
+    }
+    var totalMonthlyStaffSalary by remember(managementSummaryPrefs, managementSummaryMonthKey) {
+        mutableStateOf(
+            managementSummaryPrefs.getString(
+                "staff_monthly_salary_$managementSummaryMonthKey", null
+            )?.toDoubleOrNull() ?: 0.0
+        )
+    }
     var receivableEmiTotal by remember { mutableStateOf(0.0) }
     var payableEmiTotal by remember { mutableStateOf(0.0) }
     var partyReceivableEmiBalances by remember { mutableStateOf(emptyMap<Long, Double>()) }
@@ -1177,7 +1226,7 @@ onSalesClick: () -> Unit = {},
         }
     }
 
-    LaunchedEffect(staffMembers, salesSummaryRefreshTrigger) {
+    LaunchedEffect(staffMembers, salesSummaryRefreshTrigger, managementSummaryMonthKey) {
         val totals = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             val dao = LedgerDatabaseProvider.get(context).staffDao()
             val month = java.time.YearMonth.now()
@@ -1262,6 +1311,17 @@ onSalesClick: () -> Unit = {},
 
         totalMonthlyStaffSalary = totals.first
         totalRemainingStaffSalary = totals.second
+
+        managementSummaryPrefs.edit()
+            .putString(
+                "staff_monthly_salary_$managementSummaryMonthKey",
+                totals.first.toString()
+            )
+            .putString(
+                "staff_remaining_salary_$managementSummaryMonthKey",
+                totals.second.toString()
+            )
+            .apply()
     }
 
     LaunchedEffect(context) {

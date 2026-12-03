@@ -436,7 +436,7 @@ onSalesClick: () -> Unit = {},
                 if (uiState.parties.isNotEmpty()) add("Parties")
                 add("Groups")
             }
-            if (!hideStaffSection && !ledgerPartyGroupOnlySections && (
+            if (!hideStaffSection && !hidePartyAndGroupSections && (
                 staffMembers.isNotEmpty() ||
                 showOwnerAttendanceReport ||
                 hasAttendanceAccess ||
@@ -457,7 +457,9 @@ onSalesClick: () -> Unit = {},
         ) onlineGroups else emptyList()
 
         val visibleStaff = if (
-            !hideStaffSection && (activeHomeFilter == "All" || activeHomeFilter == "Staff")
+            !hideStaffSection &&
+            !hidePartyAndGroupSections &&
+            (activeHomeFilter == "All" || activeHomeFilter == "Staff")
         ) staffMembers else emptyList()
 
         val visibleParties = if (
@@ -542,10 +544,26 @@ onSalesClick: () -> Unit = {},
     }
 
 
-    LaunchedEffect(Unit) {
-        staffMembers = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+    LaunchedEffect(navigationSelectedTab) {
+        val loadedStaff = kotlinx.coroutines.withContext(
+            kotlinx.coroutines.Dispatchers.IO
+        ) {
             LedgerDatabaseProvider.get(context).staffDao().getAllStaff()
         }
+
+        android.util.Log.d(
+            "StaffVisibilityDebug",
+            "TAB=$navigationSelectedTab | " +
+                "hideStaffSection=$hideStaffSection | " +
+                "hidePartyAndGroupSections=$hidePartyAndGroupSections | " +
+                "ledgerPartyGroupOnlySections=$ledgerPartyGroupOnlySections | " +
+                "activeHomeFilter=$activeHomeFilter | " +
+                "availableHomeFilters=$availableHomeFilters | " +
+                "count=${loadedStaff.size} | " +
+                "staff=${loadedStaff.map { it.name }}"
+        )
+
+        staffMembers = loadedStaff
     }
 
     LaunchedEffect(Unit) {
@@ -3148,8 +3166,21 @@ item {
                 }
             }
 
-            if (!hideStaffSection && !ledgerPartyGroupOnlySections && staffMembers.isNotEmpty()) {
+            android.util.Log.d(
+                "StaffRenderDebug",
+                "TAB=$navigationSelectedTab | " +
+                    "staffCount=${staffMembers.size} | " +
+                    "visibleStaffCount=${visibleStaff.size} | " +
+                    "hideStaffSection=$hideStaffSection | " +
+                    "activeFilter=$activeHomeFilter"
+            )
+
+            if (!hideStaffSection && !hidePartyAndGroupSections && staffMembers.isNotEmpty()) {
                 items(items = visibleStaff, key = { "staff-${it.id}" }) { staff ->
+                    android.util.Log.d(
+                        "StaffItemDebug",
+                        "COMPOSED STAFF ITEM: id=${staff.id}, name=${staff.name}"
+                    )
                     Card(
                         modifier = Modifier
                             .fillMaxWidth()

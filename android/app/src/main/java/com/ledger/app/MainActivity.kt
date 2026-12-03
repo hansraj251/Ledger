@@ -2101,6 +2101,7 @@ LaunchedEffect(showOnePartyReport, selectedReportParty?.id) {
                     HomeScreen(
                         hideHomeDashboardCards = true,
                         hideStaffSection = true,
+                        showAttendanceInvitesInUpdates = true,
                         onActivityClick = { showActivityScreen = true },
                         onHelpClick = { showHelpScreen = true },
                         viewModel = viewModel,

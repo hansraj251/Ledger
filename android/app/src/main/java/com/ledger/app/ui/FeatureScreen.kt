@@ -110,19 +110,6 @@ private val featureCatalog = listOf(
         )
     ),
     FeatureInfo(
-        id = "staff",
-        icon = "🧑‍💼",
-        title = "Staff & Salary Management",
-        subtitle = "Maintain staff profiles, salary history and related payments.",
-        details = listOf(
-            FeatureDetail("Staff profiles", "Store staff name, mobile number, role, joining date and starting monthly salary."),
-            FeatureDetail("Salary revisions", "Record salary changes with an effective date and note, and review the salary revision history."),
-            FeatureDetail("Salary payments", "Record payments with amount, date, payment mode and optional note. Review payments by salary month and year."),
-            FeatureDetail("Advances, bonus and allowances", "Track staff advances and their adjustments separately. Record bonuses and allowances with dates and notes."),
-            FeatureDetail("Deductions and breakdown", "Record, edit or delete salary deductions, subject to the remaining-salary limit. Review the salary breakdown and remaining salary.")
-        )
-    ),
-    FeatureInfo(
         id = "expenses",
         icon = "🧾",
         title = "Daily Expenses",
@@ -136,16 +123,40 @@ private val featureCatalog = listOf(
         )
     ),
     FeatureInfo(
-        id = "chat",
-        icon = "💬",
-        title = "Chat & Messaging",
-        subtitle = "Communicate with people and manage group conversations.",
+        id = "reports",
+        icon = "📊",
+        title = "Reports & Activity",
+        subtitle = "Review records and summaries across the app.",
         details = listOf(
-            FeatureDetail("Conversations", "Use one-to-one conversations and group chats to communicate with connected people."),
-            FeatureDetail("Message requests", "Review incoming message or group invitations and accept or decline requests."),
-            FeatureDetail("Messages and attachments", "Send messages and view supported message attachments, including PDF items."),
-            FeatureDetail("Group management", "View group members, update group details, invite members and manage member roles or access where permitted."),
-            FeatureDetail("Profile", "Maintain the display name and profile information used across Chat and connected experiences.")
+            FeatureDetail("Party reports", "Open reports for all parties or select an individual party."),
+            FeatureDetail("Group reports", "Choose a group and review reports for all members or a selected member."),
+            FeatureDetail("Daily expense reports", "Review daily expense reports for All Time or a selected year."),
+            FeatureDetail("Activity", "Open the Activity screen to review recorded activity.")
+        )
+    ),
+    FeatureInfo(
+        id = "staff",
+        icon = "🧑‍💼",
+        title = "Staff & Salary Management",
+        subtitle = "Maintain staff profiles, salary history and related payments.",
+        details = listOf(
+            FeatureDetail("Staff profiles", "Store staff name, mobile number, role, joining date and starting monthly salary."),
+            FeatureDetail("Salary revisions", "Record salary changes with an effective date and note, and review the salary revision history."),
+            FeatureDetail("Salary payments", "Record payments with amount, date, payment mode and optional note. Review payments by salary month and year."),
+            FeatureDetail("Advances, bonus and allowances", "Track staff advances and their adjustments separately. Record bonuses and allowances with dates and notes."),
+            FeatureDetail("Deductions and breakdown", "Record, edit or delete salary deductions, subject to the remaining-salary limit. Review the salary breakdown and remaining salary.")
+        )
+    ),
+    FeatureInfo(
+        id = "attendance",
+        icon = "📅",
+        title = "Online Attendance",
+        subtitle = "Manage workplace attendance with location and approval settings.",
+        details = listOf(
+            FeatureDetail("Workplace location", "Configure a workplace GPS location and an attendance radius in metres."),
+            FeatureDetail("Verification modes", "Use an approval-required flow or GPS-based auto approval, according to the workplace settings."),
+            FeatureDetail("Attendance review", "Review attendance reports and refresh the report data."),
+            FeatureDetail("Invitations and access", "The attendance workflow includes workplace invitations and access management for participating staff.")
         )
     ),
     FeatureInfo(
@@ -174,14 +185,16 @@ private val featureCatalog = listOf(
         )
     ),
     FeatureInfo(
-        id = "calculator",
-        icon = "🧮",
-        title = "Calculators",
-        subtitle = "Find a calculator using the built-in calculator search.",
+        id = "chat",
+        icon = "💬",
+        title = "Chat & Messaging",
+        subtitle = "Communicate with people and manage group conversations.",
         details = listOf(
-            FeatureDetail("Search calculators", "Search the calculator catalogue by name and open the calculator you need."),
-            FeatureDetail("Input-based results", "Enter the required values in the selected calculator and review its calculated result."),
-            FeatureDetail("Calculator catalogue", "Browse the available calculators and their category and description before opening one.")
+            FeatureDetail("Conversations", "Use one-to-one conversations and group chats to communicate with connected people."),
+            FeatureDetail("Message requests", "Review incoming message or group invitations and accept or decline requests."),
+            FeatureDetail("Messages and attachments", "Send messages and view supported message attachments, including PDF items."),
+            FeatureDetail("Group management", "View group members, update group details, invite members and manage member roles or access where permitted."),
+            FeatureDetail("Profile", "Maintain the display name and profile information used across Chat and connected experiences.")
         )
     ),
     FeatureInfo(
@@ -197,27 +210,14 @@ private val featureCatalog = listOf(
         )
     ),
     FeatureInfo(
-        id = "attendance",
-        icon = "📅",
-        title = "Online Attendance",
-        subtitle = "Manage workplace attendance with location and approval settings.",
+        id = "calculator",
+        icon = "🧮",
+        title = "Calculators",
+        subtitle = "Find a calculator using the built-in calculator search.",
         details = listOf(
-            FeatureDetail("Workplace location", "Configure a workplace GPS location and an attendance radius in metres."),
-            FeatureDetail("Verification modes", "Use an approval-required flow or GPS-based auto approval, according to the workplace settings."),
-            FeatureDetail("Attendance review", "Review attendance reports and refresh the report data."),
-            FeatureDetail("Invitations and access", "The attendance workflow includes workplace invitations and access management for participating staff.")
-        )
-    ),
-    FeatureInfo(
-        id = "reports",
-        icon = "📊",
-        title = "Reports & Activity",
-        subtitle = "Review records and summaries across the app.",
-        details = listOf(
-            FeatureDetail("Party reports", "Open reports for all parties or select an individual party."),
-            FeatureDetail("Group reports", "Choose a group and review reports for all members or a selected member."),
-            FeatureDetail("Daily expense reports", "Review daily expense reports for All Time or a selected year."),
-            FeatureDetail("Activity", "Open the Activity screen to review recorded activity.")
+            FeatureDetail("Search calculators", "Search the calculator catalogue by name and open the calculator you need."),
+            FeatureDetail("Input-based results", "Enter the required values in the selected calculator and review its calculated result."),
+            FeatureDetail("Calculator catalogue", "Browse the available calculators and their category and description before opening one.")
         )
     ),
     FeatureInfo(
@@ -242,7 +242,7 @@ private val featureCatalog = listOf(
             FeatureDetail("Block Puzzle", "Play the classic block puzzle game."),
             FeatureDetail("Norse Dice Arena", "Enter online Viking dice matches, including private rooms and random matches.")
         )
-    )
+    ),
 )
 
 @Composable

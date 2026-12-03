@@ -2207,8 +2207,8 @@ item {
                         elevation = CardDefaults.cardElevation(defaultElevation = 5.dp)
                     ) {
                         Column(
-                            modifier = Modifier.fillMaxWidth().padding(18.dp),
-                            verticalArrangement = Arrangement.spacedBy(14.dp)
+                            modifier = Modifier.fillMaxWidth().padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -2266,9 +2266,9 @@ item {
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                AttendanceSummaryPill("Present", attendanceTodayPresent, Color(0xFF6EE7B7), Modifier.weight(1f))
-                                AttendanceSummaryPill("Absent", attendanceTodayAbsent, Color(0xFFFCA5A5), Modifier.weight(1f))
-                                AttendanceSummaryPill("Not marked", attendanceNotMarked, Color(0xFFFDE68A), Modifier.weight(1f))
+                                SupplyNetworkMetric("Present", attendanceTodayPresent, Color(0xFF6EE7B7), Modifier.weight(1f))
+                                SupplyNetworkMetric("Absent", attendanceTodayAbsent, Color(0xFFFCA5A5), Modifier.weight(1f))
+                                SupplyNetworkMetric("Not marked", attendanceNotMarked, Color(0xFFFDE68A), Modifier.weight(1f))
                             }
                         }
                     }
@@ -2278,8 +2278,6 @@ item {
             if (navigationSelectedTab == "business" && !hideHomeDashboardCards) {
                 item(key = "business-staff-management-entry") {
                     val totalStaff = staffMembers.size
-                    val activeStaff = staffMembers.count { it.isActive }
-                    val inactiveStaff = totalStaff - activeStaff
 
                     Card(
                         modifier = Modifier
@@ -2325,7 +2323,7 @@ item {
                                 )
                                 Spacer(Modifier.height(3.dp))
                                 Text(
-                                    "$totalStaff total  •  $activeStaff active  •  $inactiveStaff inactive",
+                                    "$totalStaff total staff",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onPrimaryContainer
                                 )
@@ -2420,8 +2418,8 @@ item {
                         elevation = CardDefaults.cardElevation(defaultElevation = 5.dp)
                     ) {
                         Column(
-                            modifier = Modifier.fillMaxWidth().padding(18.dp),
-                            verticalArrangement = Arrangement.spacedBy(13.dp)
+                            modifier = Modifier.fillMaxWidth().padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -2464,30 +2462,28 @@ item {
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                AttendanceSummaryPill(
+                                SupplyNetworkMetric(
                                     "Suppliers", supplierSupplierCount,
                                     Color(0xFF7DD3FC), Modifier.weight(1f)
                                 )
-                                AttendanceSummaryPill(
+                                SupplyNetworkMetric(
                                     "Buyers", supplierBuyerCount,
                                     Color(0xFF86EFAC), Modifier.weight(1f)
                                 )
                             }
-
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                AttendanceSummaryPill(
+                                SupplyNetworkMetric(
                                     "For Approval", supplierPendingApprovalCount,
                                     Color(0xFFFDE68A), Modifier.weight(1f)
                                 )
-                                AttendanceSummaryPill(
+                                SupplyNetworkMetric(
                                     "For Delivery", supplierPendingDeliveryCount,
                                     Color(0xFFA5B4FC), Modifier.weight(1f)
                                 )
                             }
-
                             if (pendingBuyerRequestCount > 0 || pendingOutgoingSupplierRequestCount > 0) {
                                 Surface(
                                     shape = RoundedCornerShape(12.dp),
@@ -4773,6 +4769,36 @@ title = { Text("Delete Party?") },
         )
     }
 
+    }
+}
+
+@Composable
+private fun SupplyNetworkMetric(
+    label: String,
+    count: Int,
+    tint: Color,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(Color(0xFF243765))
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = Color(0xFFD5DDF2),
+            maxLines = 1
+        )
+        Text(
+            text = count.toString(),
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Bold,
+            color = tint
+        )
     }
 }
 

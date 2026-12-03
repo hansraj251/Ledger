@@ -322,6 +322,45 @@ fun ChatScreen(
         }
     }
 
+    suspend fun toggleMessageReactionWithCache(
+        conversationId: String,
+        messageId: String,
+        emoji: String
+    ) {
+        val owner = repository.currentUserId() ?: error("Authentication required")
+        val previous = messageReactions
+        val optimistic = repository.updateMessageReactionCache(
+            conversationId = conversationId,
+            messageId = messageId,
+            userId = owner,
+            emoji = emoji,
+            current = previous
+        )
+        if (selected?.id == conversationId) messageReactions = optimistic
+
+        try {
+            repository.toggleMessageReaction(conversationId, messageId, emoji)
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            repository.saveMessageReactionsCache(conversationId, previous)
+            if (selected?.id == conversationId) messageReactions = previous
+            throw error
+        }
+
+        // If this follow-up fetch fails, retain the optimistic snapshot until
+        // polling or realtime obtains the authoritative server state.
+        try {
+            val latest = repository.messageReactions(conversationId)
+            repository.saveMessageReactionsCache(conversationId, latest)
+            if (selected?.id == conversationId) messageReactions = latest
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // Keep optimistic cache.
+        }
+    }
+
     fun loadMessages(item: ChatConversation, fromContacts: Boolean = false) {
         openedFromContacts = fromContacts
         contactsOpen = false
@@ -335,6 +374,7 @@ fun ChatScreen(
             error = null
             messages = repository.cachedMessages(item.id)
             messageReceipts = repository.cachedMessageReceipts(item.id)
+            messageReactions = repository.cachedMessageReactions(item.id)
             peerHasReadLatest = false
             if (item.type == "direct" && item.peerUserId.isNotBlank()) {
                 repository.cachedProfile(item.peerUserId)?.let { cached ->
@@ -350,11 +390,13 @@ fun ChatScreen(
                 }
                 if (item.type == "group" && item.requestStatus != "accepted") {
                     messages = emptyList()
+                    messageReactions = emptyList()
                 } else {
                     messages = repository.messages(item.id)
-                    messageReactions = emptyList()
                     if (item.requestStatus == "accepted") {
-                        messageReactions = repository.messageReactions(item.id)
+                        val latestReactions = repository.messageReactions(item.id)
+                        messageReactions = latestReactions
+                        repository.saveMessageReactionsCache(item.id, latestReactions)
                         runCatching { repository.markConversationRead(item.id) }
                         runCatching { repository.messageReceipts(item.id) }.onSuccess { latestReceipts ->
                             messageReceipts = latestReceipts
@@ -666,7 +708,10 @@ fun ChatScreen(
                     // Ignore results if the user has switched conversations.
                     if (selected?.id != chat.id) return
 
-                    messageReactions = latestReactions
+                    if (messageReactions != latestReactions) {
+                        messageReactions = latestReactions
+                        repository.saveMessageReactionsCache(chat.id, latestReactions)
+                    }
                     if (messages != latestMessages) {
                         val previousIds = messages.mapTo(mutableSetOf()) { it.id }
                         val hasNewIncoming = latestMessages.any {
@@ -736,6 +781,7 @@ fun ChatScreen(
                             if (selected?.id == chat.id) {
                                 runCatching { repository.messageReactions(chat.id) }
                                     .onSuccess { latest ->
+                                        repository.saveMessageReactionsCache(chat.id, latest)
                                         if (selected?.id == chat.id) messageReactions = latest
                                     }
                             }
@@ -1153,8 +1199,7 @@ fun ChatScreen(
                                                                 scope.launch {
                                                                     reactingMessageIds = reactingMessageIds + msg.id
                                                                     try {
-                                                                        repository.toggleMessageReaction(chat.id, msg.id, emoji)
-                                                                        messageReactions = repository.messageReactions(chat.id)
+                                                                        toggleMessageReactionWithCache(chat.id, msg.id, emoji)
                                                                         reactionTarget = null
                                                                         selectedMessageIds = emptySet()
                                                                     } catch (e: Exception) {
@@ -1375,8 +1420,7 @@ fun ChatScreen(
                                                                 scope.launch {
                                                                     reactingMessageIds = reactingMessageIds + msg.id
                                                                     try {
-                                                                        repository.toggleMessageReaction(chat.id, msg.id, emoji)
-                                                                        messageReactions = repository.messageReactions(chat.id)
+                                                                        toggleMessageReactionWithCache(chat.id, msg.id, emoji)
                                                                     } catch (e: Exception) {
                                                                         error = e.message ?: "Reaction could not be updated."
                                                                     } finally {

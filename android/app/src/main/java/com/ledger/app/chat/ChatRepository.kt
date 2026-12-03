@@ -170,6 +170,44 @@ class ChatRepository(context: Context) {
     private fun messagesCacheKey(userId: String, conversationId: String) = "messages_${userId}_$conversationId"
 
     private fun receiptsCacheKey(userId: String, conversationId: String) = "${userId}_receipts_$conversationId"
+    private fun reactionsCacheKey(userId: String, conversationId: String) = localKey(userId, "message_reactions", conversationId)
+
+    suspend fun cachedMessageReactions(conversationId: String): List<ChatMessageReaction> {
+        val owner = currentUserId() ?: return emptyList()
+        val raw = readLocal(reactionsCacheKey(owner, conversationId)) ?: return emptyList()
+        return runCatching {
+            cacheJson.decodeFromString<List<ChatMessageReaction>>(raw)
+        }.getOrDefault(emptyList())
+    }
+
+    suspend fun saveMessageReactionsCache(
+        conversationId: String,
+        reactions: List<ChatMessageReaction>
+    ) {
+        val owner = currentUserId() ?: return
+        writeLocal(reactionsCacheKey(owner, conversationId), cacheJson.encodeToString(reactions))
+    }
+
+    /** Applies the one-reaction-per-user rule locally and persists an optimistic snapshot. */
+    suspend fun updateMessageReactionCache(
+        conversationId: String,
+        messageId: String,
+        userId: String,
+        emoji: String,
+        current: List<ChatMessageReaction>
+    ): List<ChatMessageReaction> {
+        val existing = current.firstOrNull {
+            it.messageId == messageId && it.userId == userId
+        }
+        val updated = if (existing?.emoji == emoji) {
+            current.filterNot { it.messageId == messageId && it.userId == userId }
+        } else {
+            current.filterNot { it.messageId == messageId && it.userId == userId } +
+                ChatMessageReaction(messageId = messageId, userId = userId, emoji = emoji)
+        }
+        saveMessageReactionsCache(conversationId, updated)
+        return updated
+    }
 
     suspend fun cachedMessageReceipts(conversationId: String): Map<String, ChatMessageReceiptStatus> {
         val owner = currentUserId() ?: return emptyMap()
@@ -1157,6 +1195,7 @@ class ChatRepository(context: Context) {
         cachePrefs.edit().remove(messagesCacheKey(owner, conversationId)).apply()
         runCatching { localCacheDao.delete(localKey(owner, "messages", conversationId)) }
         runCatching { localCacheDao.delete(receiptsCacheKey(owner, conversationId)) }
+        runCatching { localCacheDao.delete(reactionsCacheKey(owner, conversationId)) }
 
         val currentInbox = cachedInbox()
         val updatedInbox = if (removeConversation) {

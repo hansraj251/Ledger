@@ -69,6 +69,19 @@ private val featureCatalog = listOf(
         )
     ),
     FeatureInfo(
+        id = "online-party",
+        icon = "🔗",
+        title = "Online Party",
+        subtitle = "Connect with another Ledger user and maintain a shared party ledger.",
+        details = listOf(
+            FeatureDetail("Connection invitation", "Invite another person by email and manage the connection request."),
+            FeatureDetail("Shared ledger", "Open the connected party ledger and review shared transaction information."),
+            FeatureDetail("Approval workflow", "Online transaction, settlement and interest changes use request and approval workflows so the other participant can review pending changes."),
+            FeatureDetail("Interest and settlement", "Review the Online Party interest account and submit supported interest or settlement requests."),
+            FeatureDetail("Notifications", "Open relevant Online Party requests from their notification deep links.")
+        )
+    ),
+    FeatureInfo(
         id = "groups",
         icon = "👥",
         title = "Groups & Shared Expenses",
@@ -79,6 +92,21 @@ private val featureCatalog = listOf(
             FeatureDetail("Default member shares", "Long-press a member to save a usual share. Selecting the Share split type can fill saved shares automatically."),
             FeatureDetail("Member balances", "Member details show total share, amount paid, balance and the expenses in which that member participates."),
             FeatureDetail("Settlement and reports", "Settle a member’s balance and download an individual member PDF report.")
+        )
+    ),
+    FeatureInfo(
+        id = "online-groups",
+        icon = "🌐",
+        title = "Online Groups",
+        subtitle = "Manage shared expenses, member contributions and group settlements online.",
+        details = listOf(
+            FeatureDetail("Group and member management", "Create online groups, manage group details and review participating members."),
+            FeatureDetail("Shared expenses", "Record group expenses with date, category, note and payment details."),
+            FeatureDetail("Flexible expense splitting", "Equal divides an expense equally, Custom lets you enter each member's amount, and Share allocates the expense using member shares."),
+            FeatureDetail("Payment details", "Record who paid and review member-wise Cash or Online payment contributions."),
+            FeatureDetail("Member balances", "Review member-wise expense shares, payments, outstanding balances and pairwise dues."),
+            FeatureDetail("Settlements", "Submit and review settlement requests against outstanding group balances."),
+            FeatureDetail("Approval workflow", "Review supported expense and settlement requests through the group approval workflow.")
         )
     ),
     FeatureInfo(
@@ -108,22 +136,9 @@ private val featureCatalog = listOf(
         )
     ),
     FeatureInfo(
-        id = "online-party",
-        icon = "🔗",
-        title = "Online Party",
-        subtitle = "Connect with another Ledger user and maintain a shared party ledger.",
-        details = listOf(
-            FeatureDetail("Connection invitation", "Invite another person by email and manage the connection request."),
-            FeatureDetail("Shared ledger", "Open the connected party ledger and review shared transaction information."),
-            FeatureDetail("Approval workflow", "Online transaction, settlement and interest changes use request and approval workflows so the other participant can review pending changes."),
-            FeatureDetail("Interest and settlement", "Review the Online Party interest account and submit supported interest or settlement requests."),
-            FeatureDetail("Notifications", "Open relevant Online Party requests from their notification deep links.")
-        )
-    ),
-    FeatureInfo(
         id = "chat",
         icon = "💬",
-        title = "Chat & Online Groups",
+        title = "Chat & Messaging",
         subtitle = "Communicate with people and manage group conversations.",
         details = listOf(
             FeatureDetail("Conversations", "Use one-to-one conversations and group chats to communicate with connected people."),

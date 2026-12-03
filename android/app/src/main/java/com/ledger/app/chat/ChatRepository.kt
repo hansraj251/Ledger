@@ -42,6 +42,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.flow
 import androidx.work.Constraints
 import androidx.work.ExistingWorkPolicy
@@ -102,6 +103,13 @@ data class ChatMessage(
     val replyToBody: String? = null,
     val isDeleted: Boolean = false,
     val isEdited: Boolean = false
+)
+
+@Serializable
+data class ChatMessageReaction(
+    val messageId: String,
+    val userId: String,
+    val emoji: String
 )
 
 @Serializable
@@ -1378,6 +1386,56 @@ class ChatRepository(context: Context) {
     }
 
     /** Emits on INSERTs visible under chat_messages SELECT RLS; channel is removed on cancellation. */
+    suspend fun messageReactions(conversationId: String): List<ChatMessageReaction> {
+        requireUser()
+        val rows = client.postgrest.rpc("chat_get_message_reactions", buildJsonObject {
+            put("p_conversation_id", conversationId)
+        }).decodeAs<JsonArray>()
+        return rows.map { element ->
+            val row = element.jsonObject
+            ChatMessageReaction(
+                messageId = row.str("message_id"),
+                userId = row.str("user_id"),
+                emoji = row.str("emoji")
+            )
+        }
+    }
+
+    suspend fun toggleMessageReaction(conversationId: String, messageId: String, emoji: String) {
+        requireUser()
+        client.postgrest.rpc("chat_toggle_message_reaction", buildJsonObject {
+            put("p_conversation_id", conversationId)
+            put("p_message_id", messageId)
+            put("p_emoji", emoji)
+        }).decodeAs<Boolean>()
+    }
+
+    fun observeConversationReactions(conversationId: String): Flow<Unit> = flow {
+        requireUser()
+        val channel = client.channel("chat-reactions-$conversationId")
+        val inserts = channel.postgresChangeFlow<PostgresAction.Insert>(schema = "public") {
+            table = "chat_message_reactions"
+        }
+        val updates = channel.postgresChangeFlow<PostgresAction.Update>(schema = "public") {
+            table = "chat_message_reactions"
+        }
+        val deletes = channel.postgresChangeFlow<PostgresAction.Delete>(schema = "public") {
+            table = "chat_message_reactions"
+        }
+        try {
+            channel.subscribe(blockUntilSubscribed = true)
+            kotlinx.coroutines.flow.merge(
+                inserts.map { Unit },
+                updates.map { Unit },
+                deletes.map { Unit }
+            ).collect {
+                emit(Unit)
+            }
+        } finally {
+            client.realtime.removeChannel(channel)
+        }
+    }
+
     fun observeConversationMessages(conversationId: String): Flow<Unit> = flow {
         requireUser()
         val channel = client.channel("chat-messages-$conversationId")

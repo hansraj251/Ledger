@@ -1121,6 +1121,63 @@ fun ChatScreen(
                             val swipeOffset = remember(msg.id) { Animatable(0f) }
                             val hapticFeedback = LocalHapticFeedback.current
                             Column(Modifier.fillMaxWidth(), horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
+                                if (reactionTarget?.id == msg.id) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
+                                        horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start
+                                    ) {
+                                        Surface(
+                                            shape = RoundedCornerShape(28.dp),
+                                            color = Color.White,
+                                            shadowElevation = 8.dp,
+                                            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFE4E7EC))
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 5.dp),
+                                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                listOf("👍", "❤️", "😂", "😮", "😢", "🙏").forEach { emoji ->
+                                                    val selectedEmoji = messageReactions.any {
+                                                        it.messageId == msg.id &&
+                                                            it.userId == repository.currentUserId() &&
+                                                            it.emoji == emoji
+                                                    }
+                                                    Surface(
+                                                        modifier = Modifier
+                                                            .size(40.dp)
+                                                            .clip(CircleShape)
+                                                            .clickable(
+                                                                enabled = chatOnline && msg.id !in reactingMessageIds
+                                                            ) {
+                                                                scope.launch {
+                                                                    reactingMessageIds = reactingMessageIds + msg.id
+                                                                    try {
+                                                                        repository.toggleMessageReaction(chat.id, msg.id, emoji)
+                                                                        messageReactions = repository.messageReactions(chat.id)
+                                                                        reactionTarget = null
+                                                                        selectedMessageIds = emptySet()
+                                                                    } catch (e: Exception) {
+                                                                        error = e.message ?: "Reaction could not be updated."
+                                                                    } finally {
+                                                                        reactingMessageIds = reactingMessageIds - msg.id
+                                                                    }
+                                                                }
+                                                            },
+                                                        shape = CircleShape,
+                                                        color = if (selectedEmoji) Color(0xFFEAF2FF) else Color.Transparent,
+                                                        border = if (selectedEmoji) androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF84ADFF)) else null
+                                                    ) {
+                                                        Box(contentAlignment = Alignment.Center) {
+                                                            Text(emoji, fontSize = 24.sp)
+                                                        }
+                                                    }
+                                                }
+
+                                            }
+                                        }
+                                    }
+                                }
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start,
@@ -1146,10 +1203,18 @@ fun ChatScreen(
                                                 onClick = {
                                                     if (selectedMessageIds.isNotEmpty()) {
                                                         selectedMessageIds = if (msg.id in selectedMessageIds) selectedMessageIds - msg.id else selectedMessageIds + msg.id
+                                                    } else if (reactionTarget != null) {
+                                                        reactionTarget = null
                                                     }
                                                 },
                                                 onLongClick = {
-                                                    selectedMessageIds = if (msg.id in selectedMessageIds) selectedMessageIds - msg.id else selectedMessageIds + msg.id
+                                                    if (selectedMessageIds.isNotEmpty()) {
+                                                        selectedMessageIds = if (msg.id in selectedMessageIds) selectedMessageIds - msg.id else selectedMessageIds + msg.id
+                                                        reactionTarget = null
+                                                    } else {
+                                                        selectedMessageIds = setOf(msg.id)
+                                                        reactionTarget = msg.takeIf { !it.isDeleted && chat.requestStatus == "accepted" }
+                                                    }
                                                 }
                                             )
                                             .pointerInput(msg.id, selectedMessageIds.isEmpty(), msg.isDeleted) {
@@ -1333,13 +1398,6 @@ fun ChatScreen(
                                                         )
                                                     }
                                                 }
-                                                TextButton(
-                                                    enabled = chatOnline && msg.id !in reactingMessageIds,
-                                                    onClick = { reactionTarget = msg },
-                                                    contentPadding = PaddingValues(horizontal = 5.dp, vertical = 0.dp)
-                                                ) {
-                                                    Text("+", style = MaterialTheme.typography.labelMedium)
-                                                }
                                             }
                                         }
                                     }
@@ -1350,48 +1408,6 @@ fun ChatScreen(
                     }
                 }
             }
-        }
-
-        if (reactionTarget != null) {
-            val target = reactionTarget!!
-            val reactionChoices = listOf("👍", "❤️", "😂", "😮", "😢", "🙏")
-            AlertDialog(
-                onDismissRequest = { reactionTarget = null },
-                title = { Text("React to message") },
-                text = {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceEvenly,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        reactionChoices.forEach { emoji ->
-                            TextButton(
-                                enabled = chatOnline && target.id !in reactingMessageIds,
-                                onClick = {
-                                    scope.launch {
-                                        reactingMessageIds = reactingMessageIds + target.id
-                                        try {
-                                            repository.toggleMessageReaction(chat.id, target.id, emoji)
-                                            messageReactions = repository.messageReactions(chat.id)
-                                            reactionTarget = null
-                                        } catch (e: Exception) {
-                                            error = e.message ?: "Reaction could not be updated."
-                                        } finally {
-                                            reactingMessageIds = reactingMessageIds - target.id
-                                        }
-                                    }
-                                },
-                                contentPadding = PaddingValues(horizontal = 3.dp, vertical = 2.dp)
-                            ) {
-                                Text(emoji, fontSize = 25.sp)
-                            }
-                        }
-                    }
-                },
-                confirmButton = {
-                    TextButton(onClick = { reactionTarget = null }) { Text("Close") }
-                }
-            )
         }
 
         if (messageDeleteDialogOpen) {

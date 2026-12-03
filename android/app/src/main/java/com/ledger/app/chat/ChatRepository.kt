@@ -36,6 +36,8 @@ import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
@@ -102,7 +104,9 @@ data class ChatMessage(
     val replyToMessageId: String? = null,
     val replyToBody: String? = null,
     val isDeleted: Boolean = false,
-    val isEdited: Boolean = false
+    val isEdited: Boolean = false,
+    val timerDurationSeconds: Int? = null,
+    val expiresAt: String? = null
 )
 
 @Serializable
@@ -235,7 +239,26 @@ class ChatRepository(context: Context) {
     }
 
     private suspend fun persistNormalizedMessages(owner: String, conversationId: String, items: List<ChatMessage>) {
-        normalizedDao.putMessages(items.map { ChatMessageEntity(it.id, owner, conversationId, it.senderId, it.body, it.createdAt) })
+        normalizedDao.putMessages(items.map { message ->
+            ChatMessageEntity(
+                id = message.id,
+                ownerUserId = owner,
+                conversationId = conversationId,
+                senderId = message.senderId,
+                body = message.body,
+                createdAt = message.createdAt,
+                timerDurationSeconds = message.timerDurationSeconds,
+                expiresAt = message.expiresAt ?: if (message.timerDurationSeconds == null) {
+                    runCatching {
+                        Instant.parse(message.createdAt)
+                            .atZone(java.time.ZoneOffset.UTC)
+                            .plusYears(2)
+                            .toInstant()
+                            .toString()
+                    }.getOrNull()
+                } else null
+            )
+        })
         val attachments = items.filter { !it.attachmentPath.isNullOrBlank() }.map { message ->
             ChatAttachmentEntity(
                 messageId = message.id, ownerUserId = owner, conversationId = conversationId,
@@ -320,36 +343,129 @@ class ChatRepository(context: Context) {
             runCatching { cacheJson.decodeFromString<List<ChatMessage>>(it) }.getOrNull()
         }
         if (richCached != null) {
+            val normalizedById = normalized.associateBy { it.id }
             val withLocalPaths = richCached.map { message ->
                 val attachment = attachments[message.id]
+                val normalizedMessage = normalizedById[message.id]
                 message.copy(
                     attachmentPath = message.attachmentPath ?: attachment?.remotePath?.takeIf { it.isNotBlank() },
                     attachmentName = message.attachmentName ?: attachment?.displayName,
                     attachmentSize = message.attachmentSize ?: attachment?.sizeBytes,
-                    localAttachmentPath = message.localAttachmentPath ?: attachment?.localFilePath
+                    localAttachmentPath = message.localAttachmentPath ?: attachment?.localFilePath,
+                    timerDurationSeconds = message.timerDurationSeconds ?: normalizedMessage?.timerDurationSeconds,
+                    expiresAt = message.expiresAt ?: normalizedMessage?.expiresAt
                 )
             }
             val queued = normalizedDao.pendingQueue(userId)
                 .filter { it.conversationId == conversationId && it.operation in setOf("SEND_MESSAGE", "SEND_PDF_ATTACHMENT") }
                 .mapNotNull { runCatching { cacheJson.decodeFromString<ChatMessage>(it.payload) }.getOrNull() }
-            return (withLocalPaths + queued).distinctBy { it.id }.sortedBy { it.createdAt }
+            return purgeExpiredLocalMessages(
+                userId, conversationId,
+                (withLocalPaths + queued).distinctBy { it.id }.sortedBy { it.createdAt }
+            )
         }
 
         val stored = normalized.map { row ->
             val attachment = attachments[row.id]
             ChatMessage(
-                row.id, row.senderId, row.body, row.createdAt,
-                attachment?.remotePath?.takeIf { it.isNotBlank() },
-                attachment?.displayName,
-                attachment?.sizeBytes,
-                attachment?.localFilePath
+                id = row.id,
+                senderId = row.senderId,
+                body = row.body,
+                createdAt = row.createdAt,
+                attachmentPath = attachment?.remotePath?.takeIf { it.isNotBlank() },
+                attachmentName = attachment?.displayName,
+                attachmentSize = attachment?.sizeBytes,
+                localAttachmentPath = attachment?.localFilePath,
+                timerDurationSeconds = row.timerDurationSeconds,
+                expiresAt = row.expiresAt
             )
         }
         val queued = normalizedDao.pendingQueue(userId)
             .filter { it.conversationId == conversationId && it.operation in setOf("SEND_MESSAGE", "SEND_PDF_ATTACHMENT") }
             .mapNotNull { runCatching { cacheJson.decodeFromString<ChatMessage>(it.payload) }.getOrNull() }
-        if (stored.isNotEmpty() || queued.isNotEmpty()) return (stored + queued).distinctBy { it.id }.sortedBy { it.createdAt }
+        if (stored.isNotEmpty() || queued.isNotEmpty()) {
+            return purgeExpiredLocalMessages(
+                userId, conversationId,
+                (stored + queued).distinctBy { it.id }.sortedBy { it.createdAt }
+            )
+        }
         return emptyList()
+    }
+
+    private fun isMessageExpired(message: ChatMessage, nowMillis: Long = System.currentTimeMillis()): Boolean {
+        val expiryMillis = message.expiresAt?.let {
+            runCatching { Instant.parse(it).toEpochMilli() }.getOrNull()
+        } ?: return false
+        return expiryMillis <= nowMillis
+    }
+
+    private suspend fun purgeExpiredLocalMessages(
+        owner: String,
+        conversationId: String,
+        items: List<ChatMessage>
+    ): List<ChatMessage> {
+        val nowMillis = System.currentTimeMillis()
+        val expiredNormalizedIds = normalizedDao.messages(owner, conversationId)
+            .filter { row ->
+                row.expiresAt?.let { expiry ->
+                    runCatching { Instant.parse(expiry).toEpochMilli() <= nowMillis }.getOrDefault(false)
+                } ?: false
+            }
+            .map { it.id }
+        val expiredIds = (
+            items.filter { isMessageExpired(it, nowMillis) }.map { it.id } +
+                expiredNormalizedIds
+            ).distinct()
+        if (expiredIds.isEmpty()) return items
+        deleteLocalMessageIds(owner, conversationId, expiredIds)
+        val remaining = items.filterNot { it.id in expiredIds }
+        val raw = cacheJson.encodeToString(remaining)
+        cachePrefs.edit().putString(messagesCacheKey(owner, conversationId), raw).apply()
+        writeLocal(localKey(owner, "messages", conversationId), raw)
+        return remaining
+    }
+
+    private suspend fun deleteLocalMessageIds(owner: String, conversationId: String, messageIds: List<String>) {
+        if (messageIds.isEmpty()) return
+        removeLocalAttachmentCopies(owner, conversationId, messageIds)
+        normalizedDao.deleteMessagesByIds(owner, conversationId, messageIds)
+        normalizedDao.deleteAttachmentsByIds(owner, conversationId, messageIds)
+        normalizedDao.deleteQueueByIds(owner, messageIds)
+
+        val reactionKey = reactionsCacheKey(owner, conversationId)
+        readLocal(reactionKey)?.let { raw ->
+            runCatching {
+                val kept = cacheJson.decodeFromString<List<ChatMessageReaction>>(raw)
+                    .filterNot { it.messageId in messageIds }
+                writeLocal(reactionKey, cacheJson.encodeToString(kept))
+            }
+        }
+        val receiptKey = receiptsCacheKey(owner, conversationId)
+        readLocal(receiptKey)?.let { raw ->
+            runCatching {
+                val kept = cacheJson.decodeFromString<Map<String, ChatMessageReceiptStatus>>(raw)
+                    .filterKeys { it !in messageIds }
+                writeLocal(receiptKey, cacheJson.encodeToString(kept))
+            }
+        }
+
+        val messageKey = localKey(owner, "messages", conversationId)
+        val cachedRaw = readLocal(messageKey)
+            ?: cachePrefs.getString(messagesCacheKey(owner, conversationId), null)
+        cachedRaw?.let { raw ->
+            runCatching {
+                val kept = cacheJson.decodeFromString<List<ChatMessage>>(raw)
+                    .filterNot { it.id in messageIds }
+                val encoded = cacheJson.encodeToString(kept)
+                cachePrefs.edit().putString(messagesCacheKey(owner, conversationId), encoded).apply()
+                writeLocal(messageKey, encoded)
+            }
+        }
+    }
+
+    suspend fun purgeExpiredLocalMessages(conversationId: String) {
+        if (currentUserId() == null) return
+        cachedMessages(conversationId)
     }
 
     suspend fun cachedContacts(): List<ChatLinkedContact> {
@@ -802,11 +918,22 @@ class ChatRepository(context: Context) {
                     replyToMessageId = j["reply_to_message_id"]?.jsonPrimitive?.contentOrNull,
                     replyToBody = j["reply_to_body"]?.jsonPrimitive?.contentOrNull,
                     isDeleted = j["is_deleted"]?.jsonPrimitive?.contentOrNull?.toBooleanStrictOrNull() ?: false,
-                    isEdited = j["is_edited"]?.jsonPrimitive?.contentOrNull?.toBooleanStrictOrNull() ?: false
+                    isEdited = j["is_edited"]?.jsonPrimitive?.contentOrNull?.toBooleanStrictOrNull() ?: false,
+                    timerDurationSeconds = j["timer_duration_seconds"]?.jsonPrimitive?.contentOrNull?.toIntOrNull(),
+                    expiresAt = j["expires_at"]?.jsonPrimitive?.contentOrNull
                 )
             }
         val owner = currentUserId()
         if (owner != null) {
+            ensureNormalizedBackfill(owner)
+            val serverIds = items.mapTo(mutableSetOf()) { it.id }
+            val pendingIds = normalizedDao.pendingQueue(owner)
+                .filter { it.conversationId == conversationId && it.operation in setOf("SEND_MESSAGE", "SEND_PDF_ATTACHMENT") }
+                .mapTo(mutableSetOf()) { it.id }
+            val staleIds = normalizedDao.messages(owner, conversationId)
+                .map { it.id }
+                .filter { it !in serverIds && it !in pendingIds }
+            if (staleIds.isNotEmpty()) deleteLocalMessageIds(owner, conversationId, staleIds)
             saveMessagesCache(owner, conversationId, items)
             // Re-read from Room so local attachment paths survive an online refresh.
             return cachedMessages(conversationId)
@@ -815,15 +942,25 @@ class ChatRepository(context: Context) {
     }
 
     /** Saves first to Room, then schedules an idempotent server delivery attempt. */
-    suspend fun send(conversationId: String, body: String, replyToMessageId: String? = null, replyToBody: String? = null): String {
+    suspend fun send(
+        conversationId: String,
+        body: String,
+        replyToMessageId: String? = null,
+        replyToBody: String? = null,
+        timerDurationSeconds: Int? = null
+    ): String {
         requireUser()
         val cleanBody = body.trim()
         require(cleanBody.length in 1..4000) { "Message must be 1-4000 characters" }
+        require(timerDurationSeconds == null || timerDurationSeconds in 60..86_400) {
+            "Message timer must be between 1 minute and 24 hours."
+        }
         val owner = currentUserId() ?: error("Authentication required")
         val messageId = UUID.randomUUID().toString()
         val message = ChatMessage(
             id = messageId, senderId = owner, body = cleanBody, createdAt = Instant.now().toString(),
-            replyToMessageId = replyToMessageId, replyToBody = replyToBody
+            replyToMessageId = replyToMessageId, replyToBody = replyToBody,
+            timerDurationSeconds = timerDurationSeconds
         )
         val queueItem = ChatSyncQueueEntity(
             id = messageId, ownerUserId = owner, conversationId = conversationId,
@@ -835,7 +972,11 @@ class ChatRepository(context: Context) {
         // Otherwise a process death between the two writes can leave an unsent
         // local message with no WorkManager queue entry.
         normalizedDao.savePendingTextMessage(
-            message = ChatMessageEntity(message.id, owner, conversationId, message.senderId, message.body, message.createdAt),
+            message = ChatMessageEntity(
+                id = message.id, ownerUserId = owner, conversationId = conversationId,
+                senderId = message.senderId, body = message.body, createdAt = message.createdAt,
+                timerDurationSeconds = timerDurationSeconds
+            ),
             queueItem = queueItem
         )
         val existing = cachedMessages(conversationId).filterNot { it.id == messageId }
@@ -869,6 +1010,13 @@ class ChatRepository(context: Context) {
                 continue
             }
             val message = decoded.getOrThrow()
+            if (isMessageExpired(message)) {
+                removeLocalAttachmentCopies(owner, item.conversationId, listOf(message.id))
+                normalizedDao.deleteMessagesByIds(owner, item.conversationId, listOf(message.id))
+                normalizedDao.deleteAttachmentsByIds(owner, item.conversationId, listOf(message.id))
+                normalizedDao.deleteQueueByIds(owner, listOf(message.id))
+                continue
+            }
             normalizedDao.updateQueueStatus(item.id, "SENDING", item.retryCount, null)
             try {
                 if (item.operation == "SEND_MESSAGE") {
@@ -878,8 +1026,11 @@ class ChatRepository(context: Context) {
                         put("p_client_message_id", message.id)
                         put(
                             "p_reply_to_message_id",
-                            message.replyToMessageId?.let { kotlinx.serialization.json.JsonPrimitive(it) }
-                                ?: kotlinx.serialization.json.JsonNull
+                            message.replyToMessageId?.let { JsonPrimitive(it) } ?: JsonNull
+                        )
+                        put(
+                            "p_timer_duration_seconds",
+                            message.timerDurationSeconds?.let { JsonPrimitive(it) } ?: JsonNull
                         )
                     }).decodeAs<JsonObject>()
                 } else {
@@ -902,12 +1053,21 @@ class ChatRepository(context: Context) {
                         put("p_attachment_name", message.attachmentName ?: localFile.name)
                         put("p_attachment_size", bytes.size)
                         put("p_client_message_id", message.id)
+                        put(
+                            "p_timer_duration_seconds",
+                            message.timerDurationSeconds?.let { JsonPrimitive(it) } ?: JsonNull
+                        )
                     }).decodeAs<JsonObject>()
                     normalizedDao.updateAttachmentRemotePath(message.id, objectPath)
                 }
                 normalizedDao.updateQueueStatus(item.id, "SENT", item.retryCount, null)
             } catch (error: Exception) {
-                normalizedDao.updateQueueStatus(item.id, "PENDING", item.retryCount + 1, error.message?.take(500))
+                val messageText = error.message.orEmpty()
+                if (messageText.contains("expired and cannot be resent", ignoreCase = true)) {
+                    deleteLocalMessageIds(owner, item.conversationId, listOf(message.id))
+                    continue
+                }
+                normalizedDao.updateQueueStatus(item.id, "PENDING", item.retryCount + 1, messageText.take(500))
                 return false
             }
         }
@@ -919,10 +1079,18 @@ class ChatRepository(context: Context) {
         return true
     }
 
-    suspend fun sendPdfAttachment(conversationId: String, body: String, file: java.io.File) {
+    suspend fun sendPdfAttachment(
+        conversationId: String,
+        body: String,
+        file: java.io.File,
+        timerDurationSeconds: Int? = null
+    ) {
         requireUser()
         val cleanBody = body.trim()
         require(cleanBody.length in 1..4000) { "Message must be 1-4000 characters" }
+        require(timerDurationSeconds == null || timerDurationSeconds in 60..86_400) {
+            "Message timer must be between 1 minute and 24 hours."
+        }
         require(file.isFile && file.length() in 1..(15L * 1024L * 1024L)) {
             "PDF must be between 1 byte and 15 MB."
         }
@@ -943,7 +1111,8 @@ class ChatRepository(context: Context) {
             createdAt = Instant.now().toString(),
             attachmentName = fileName,
             attachmentSize = size,
-            localAttachmentPath = localFile.absolutePath
+            localAttachmentPath = localFile.absolutePath,
+            timerDurationSeconds = timerDurationSeconds
         )
         val queueItem = ChatSyncQueueEntity(
             id = messageId,
@@ -958,7 +1127,11 @@ class ChatRepository(context: Context) {
         )
         try {
             normalizedDao.savePendingPdfMessage(
-                ChatMessageEntity(messageId, owner, conversationId, owner, cleanBody, message.createdAt),
+                ChatMessageEntity(
+                    id = messageId, ownerUserId = owner, conversationId = conversationId,
+                    senderId = owner, body = cleanBody, createdAt = message.createdAt,
+                    timerDurationSeconds = timerDurationSeconds
+                ),
                 ChatAttachmentEntity(
                     messageId = messageId,
                     ownerUserId = owner,
@@ -1096,6 +1269,32 @@ class ChatRepository(context: Context) {
                 send(targetConversationId, forwardedBody)
             }
         }
+    }
+
+    suspend fun disappearingDuration(conversationId: String): Pair<String, Boolean> {
+        requireUser()
+        val result = client.postgrest.rpc(
+            "chat_get_disappearing_duration",
+            buildJsonObject { put("p_conversation_id", conversationId) }
+        ).decodeAs<JsonObject>()
+        val duration = result["duration"]?.jsonPrimitive?.contentOrNull ?: "2_years"
+        val canChange = result["can_change"]?.jsonPrimitive?.contentOrNull
+            ?.toBooleanStrictOrNull() ?: false
+        return duration to canChange
+    }
+
+    suspend fun setDisappearingDuration(conversationId: String, duration: String) {
+        requireUser()
+        require(duration in setOf("24_hours", "7_days", "90_days", "2_years")) {
+            "Invalid disappearing-message duration."
+        }
+        client.postgrest.rpc(
+            "chat_set_disappearing_duration",
+            buildJsonObject {
+                put("p_conversation_id", conversationId)
+                put("p_duration", duration)
+            }
+        ).decodeAs<Boolean>()
     }
 
     suspend fun signedPdfUrl(attachmentPath: String): String {

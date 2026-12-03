@@ -43,7 +43,7 @@ import androidx.room.RoomDatabase
         ChatSyncQueueEntity::class,
         ChatSyncStateEntity::class
     ],
-    version = 46,
+    version = 47,
     exportSchema = false
 )
 abstract class LedgerDatabase : RoomDatabase() {

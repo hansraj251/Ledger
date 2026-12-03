@@ -35,6 +35,7 @@ import androidx.compose.material.icons.outlined.PersonAdd
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.AccessTime
+import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Close
@@ -94,6 +95,30 @@ import kotlinx.coroutines.sync.Mutex
 import coil.compose.AsyncImage
 
 private val ChatCardShape = RoundedCornerShape(20.dp)
+
+private fun chatExpiryMillis(value: String?): Long? = value?.let {
+    runCatching { java.time.Instant.parse(it).toEpochMilli() }.getOrNull()
+}
+
+private fun chatTimerRemainingLabel(expiresAt: String, nowMillis: Long): String {
+    val remaining = ((chatExpiryMillis(expiresAt) ?: nowMillis) - nowMillis).coerceAtLeast(0L) / 1000L
+    val hours = remaining / 3600
+    val minutes = (remaining % 3600) / 60
+    val seconds = remaining % 60
+    return if (hours > 0) "%02d:%02d:%02d".format(hours, minutes, seconds)
+    else "%02d:%02d".format(minutes, seconds)
+}
+
+private fun chatTimerDurationLabel(seconds: Int): String {
+    val minutes = seconds / 60
+    val hours = minutes / 60
+    val remainingMinutes = minutes % 60
+    return when {
+        hours > 0 && remainingMinutes > 0 -> "$hours hr $remainingMinutes min"
+        hours > 0 -> "$hours hr"
+        else -> "$minutes min"
+    }
+}
 
 private data class ChatForwardTarget(
     val key: String,
@@ -174,6 +199,13 @@ fun ChatScreen(
     var groupOpen by remember { mutableStateOf(false) }
     var groupName by remember { mutableStateOf("") }
     var messageText by remember { mutableStateOf("") }
+    var messageTimerSeconds by remember { mutableStateOf<Int?>(null) }
+    var timerPickerOpen by remember { mutableStateOf(false) }
+    var timerMinutesDraft by remember { mutableStateOf(1) }
+    LaunchedEffect(selected?.id) {
+        messageTimerSeconds = null
+        timerPickerOpen = false
+    }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var selectedMessageIds by remember { mutableStateOf<Set<String>>(emptySet()) }
@@ -580,10 +612,30 @@ fun ChatScreen(
         var monthPickerOpen by remember(chat.id) { mutableStateOf(false) }
         var messageSearchOpen by remember(chat.id) { mutableStateOf(false) }
         var messageSearchQuery by remember(chat.id) { mutableStateOf("") }
+        var countdownNowMillis by remember(chat.id) { mutableStateOf(System.currentTimeMillis()) }
+        var retentionDialogOpen by remember(chat.id) { mutableStateOf(false) }
+        var retentionLoading by remember(chat.id) { mutableStateOf(false) }
+        var retentionSaving by remember(chat.id) { mutableStateOf(false) }
+        var retentionDuration by remember(chat.id) { mutableStateOf("2_years") }
+        var canChangeRetention by remember(chat.id) { mutableStateOf(false) }
 
-        // Search and month filtering are combined over the messages already loaded.
-        val visibleMessages = remember(messages, selectedMessageMonth, messageSearchQuery) {
+        LaunchedEffect(chat.id) {
+            while (isActive) {
+                delay(1_000)
+                countdownNowMillis = System.currentTimeMillis()
+                if (messages.any { message ->
+                        chatExpiryMillis(message.expiresAt)?.let { it <= countdownNowMillis } == true
+                    }
+                ) {
+                    messages = repository.cachedMessages(chat.id)
+                }
+            }
+        }
+
+        // Search, month and server-supplied expiry filtering are combined.
+        val visibleMessages = remember(messages, selectedMessageMonth, messageSearchQuery, countdownNowMillis) {
             messages.filter { message ->
+                val notExpired = chatExpiryMillis(message.expiresAt)?.let { it > countdownNowMillis } ?: true
                 val matchesMonth = selectedMessageMonth?.let { month ->
                     runCatching {
                         val date = java.time.Instant.parse(message.createdAt)
@@ -595,8 +647,271 @@ fun ChatScreen(
                 val matchesSearch = query.isBlank() ||
                     message.body.contains(query, ignoreCase = true) ||
                     message.attachmentName.orEmpty().contains(query, ignoreCase = true)
-                matchesMonth && matchesSearch
+                notExpired && matchesMonth && matchesSearch
             }
+        }
+
+        if (timerPickerOpen) {
+            AlertDialog(
+                onDismissRequest = { timerPickerOpen = false },
+                shape = RoundedCornerShape(28.dp),
+                containerColor = Color.White,
+                tonalElevation = 0.dp,
+                titleContentColor = Color(0xFF101828),
+                textContentColor = Color(0xFF475467),
+                title = {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(13.dp),
+                            color = Color(0xFFEFF4FF)
+                        ) {
+                            Icon(
+                                Icons.Outlined.AccessTime,
+                                contentDescription = null,
+                                tint = Color(0xFF175CD3),
+                                modifier = Modifier.padding(10.dp).size(21.dp)
+                            )
+                        }
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text("Set message timer", fontWeight = FontWeight.Bold)
+                            Text(
+                                "Choose when this message disappears",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color(0xFF667085)
+                            )
+                        }
+                    }
+                },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        Text(
+                            "The message is permanently deleted when this timer ends, or earlier if the conversation retention expires first.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = Color(0xFF475467)
+                        )
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(18.dp),
+                            color = Color(0xFFF5F8FF),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFD6E4FF))
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 15.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                Text(
+                                    "MESSAGE LIFETIME",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color(0xFF667085),
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    chatTimerDurationLabel(timerMinutesDraft * 60),
+                                    style = MaterialTheme.typography.headlineSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color(0xFF175CD3)
+                                )
+                            }
+                        }
+                        Slider(
+                            value = timerMinutesDraft.toFloat(),
+                            onValueChange = { timerMinutesDraft = it.roundToInt().coerceIn(1, 1_440) },
+                            valueRange = 1f..1_440f,
+                            colors = SliderDefaults.colors(
+                                thumbColor = Color(0xFF175CD3),
+                                activeTrackColor = Color(0xFF175CD3),
+                                inactiveTrackColor = Color(0xFFD0D5DD)
+                            )
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text("1 minute", style = MaterialTheme.typography.labelSmall, color = Color(0xFF667085))
+                            Text("24 hours", style = MaterialTheme.typography.labelSmall, color = Color(0xFF667085))
+                        }
+                    }
+                },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            messageTimerSeconds = timerMinutesDraft * 60
+                            timerPickerOpen = false
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF175CD3))
+                    ) {
+                        Text("Apply timer", fontWeight = FontWeight.SemiBold)
+                    }
+                },
+                dismissButton = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (messageTimerSeconds != null) {
+                            TextButton(
+                                onClick = {
+                                    messageTimerSeconds = null
+                                    timerPickerOpen = false
+                                },
+                                colors = ButtonDefaults.textButtonColors(contentColor = Color(0xFFB42318))
+                            ) { Text("Remove") }
+                        }
+                        TextButton(
+                            onClick = { timerPickerOpen = false },
+                            colors = ButtonDefaults.textButtonColors(contentColor = Color(0xFF475467))
+                        ) { Text("Cancel") }
+                    }
+                }
+            )
+        }
+
+        if (retentionDialogOpen) {
+            val options = listOf(
+                "24_hours" to "24 Hours",
+                "7_days" to "7 Days",
+                "90_days" to "90 Days",
+                "2_years" to "2 Years"
+            )
+            AlertDialog(
+                onDismissRequest = { if (!retentionSaving) retentionDialogOpen = false },
+                shape = RoundedCornerShape(28.dp),
+                containerColor = Color.White,
+                tonalElevation = 0.dp,
+                titleContentColor = Color(0xFF101828),
+                textContentColor = Color(0xFF475467),
+                title = {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(13.dp),
+                            color = Color(0xFFEFF4FF)
+                        ) {
+                            Icon(
+                                Icons.Outlined.Delete,
+                                contentDescription = null,
+                                tint = Color(0xFF175CD3),
+                                modifier = Modifier.padding(10.dp).size(21.dp)
+                            )
+                        }
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text("Disappearing messages", fontWeight = FontWeight.Bold)
+                            Text(
+                                "Conversation retention",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color(0xFF667085)
+                            )
+                        }
+                    }
+                },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                        Text(
+                            "Messages in this conversation are permanently deleted after:",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = Color(0xFF475467)
+                        )
+                        options.forEach { (value, label) ->
+                            val selectedOption = retentionDuration == value
+                            Surface(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .then(
+                                        if (canChangeRetention) Modifier.clickable {
+                                            retentionDuration = value
+                                        } else Modifier
+                                    ),
+                                shape = RoundedCornerShape(14.dp),
+                                color = if (selectedOption) Color(0xFFEFF4FF) else Color.White,
+                                border = androidx.compose.foundation.BorderStroke(
+                                    if (selectedOption) 1.5.dp else 1.dp,
+                                    if (selectedOption) Color(0xFF84ADFF) else Color(0xFFE4E7EC)
+                                )
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    RadioButton(
+                                        selected = selectedOption,
+                                        onClick = { retentionDuration = value },
+                                        enabled = canChangeRetention,
+                                        colors = RadioButtonDefaults.colors(
+                                            selectedColor = Color(0xFF175CD3),
+                                            unselectedColor = Color(0xFF98A2B3)
+                                        )
+                                    )
+                                    Text(
+                                        label,
+                                        modifier = Modifier.weight(1f),
+                                        color = Color(0xFF182230),
+                                        fontWeight = if (selectedOption) FontWeight.SemiBold else FontWeight.Medium
+                                    )
+                                    if (selectedOption) {
+                                        Icon(
+                                            Icons.Outlined.Check,
+                                            contentDescription = "Selected",
+                                            tint = Color(0xFF175CD3),
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        if (!canChangeRetention) {
+                            Text(
+                                "Only the group owner can change this setting.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color(0xFF667085)
+                            )
+                        }
+                        if (retentionLoading) {
+                            LinearProgressIndicator(
+                                modifier = Modifier.fillMaxWidth(),
+                                color = Color(0xFF175CD3),
+                                trackColor = Color(0xFFE4E7EC)
+                            )
+                        }
+                    }
+                },
+                confirmButton = {
+                    Button(
+                        enabled = canChangeRetention && !retentionSaving && !retentionLoading,
+                        onClick = {
+                            scope.launch {
+                                retentionSaving = true
+                                try {
+                                    repository.setDisappearingDuration(chat.id, retentionDuration)
+                                    messages = repository.messages(chat.id)
+                                    conversations = repository.inbox()
+                                    retentionDialogOpen = false
+                                } catch (e: Exception) {
+                                    error = e.message ?: "Disappearing-message setting could not be saved."
+                                } finally {
+                                    retentionSaving = false
+                                }
+                            }
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF175CD3))
+                    ) {
+                        Text(if (retentionSaving) "Saving…" else "Save changes", fontWeight = FontWeight.SemiBold)
+                    }
+                },
+                dismissButton = {
+                    TextButton(
+                        onClick = { retentionDialogOpen = false },
+                        enabled = !retentionSaving,
+                        colors = ButtonDefaults.textButtonColors(contentColor = Color(0xFF475467))
+                    ) {
+                        Text("Close")
+                    }
+                }
+            )
         }
 
         if (monthPickerOpen) {
@@ -920,6 +1235,22 @@ fun ChatScreen(
                         },
                         onMonthClick = { monthPickerOpen = true },
                         monthFilterActive = selectedMessageMonth != null,
+                        showRetentionSettings = chat.requestStatus == "accepted",
+                        onRetentionClick = {
+                            scope.launch {
+                                retentionLoading = true
+                                try {
+                                    val settings = repository.disappearingDuration(chat.id)
+                                    retentionDuration = settings.first
+                                    canChangeRetention = settings.second
+                                    retentionDialogOpen = true
+                                } catch (e: Exception) {
+                                    error = e.message ?: "Disappearing-message settings could not be loaded."
+                                } finally {
+                                    retentionLoading = false
+                                }
+                            }
+                        },
                         onIdentityClick = {
                             if (chat.type == "direct") {
                                 profileName = chat.title
@@ -1038,6 +1369,31 @@ fun ChatScreen(
                                         focusedContainerColor = Color.White
                                     )
                                 )
+                                IconButton(
+                                    onClick = {
+                                        timerMinutesDraft = ((messageTimerSeconds ?: 60) / 60).coerceIn(1, 1_440)
+                                        timerPickerOpen = true
+                                    },
+                                    enabled = editMessageTarget == null,
+                                    modifier = Modifier.size(44.dp)
+                                ) {
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                                        Icon(
+                                            Icons.Outlined.AccessTime,
+                                            contentDescription = if (messageTimerSeconds == null) "Set message timer" else "Message timer: ${chatTimerDurationLabel(messageTimerSeconds!!)}",
+                                            tint = if (messageTimerSeconds != null) Color(0xFF175CD3) else Color(0xFF667085),
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                        if (messageTimerSeconds != null) {
+                                            Text(
+                                                chatTimerDurationLabel(messageTimerSeconds!!),
+                                                fontSize = 8.sp,
+                                                color = Color(0xFF175CD3),
+                                                maxLines = 1
+                                            )
+                                        }
+                                    }
+                                }
                                 FilledIconButton(
                                     onClick = {
                                         val body = messageText.trim()
@@ -1051,7 +1407,10 @@ fun ChatScreen(
                                                     editMessageTarget = null
                                                 } else {
                                                     val replyingTo = replyTarget
-                                                    repository.send(chat.id, body, replyingTo?.id, replyingTo?.body).also {
+                                                    repository.send(
+                                                        chat.id, body, replyingTo?.id, replyingTo?.body,
+                                                        timerDurationSeconds = messageTimerSeconds
+                                                    ).also {
                                                         // Refresh the queue snapshot after the durable enqueue.
                                                         // This prevents a stale empty snapshot from briefly
                                                         // painting an offline/queued message as Sent (blue).
@@ -1060,6 +1419,7 @@ fun ChatScreen(
                                                     messages = repository.cachedMessages(chat.id)
                                                 }
                                                 messageText = ""
+                                                if (editing == null) messageTimerSeconds = null
                                                 replyTarget = null
                                                 runCatching { repository.setTyping(chat.id, false) }
 
@@ -1404,6 +1764,27 @@ fun ChatScreen(
                                         }
                                         Spacer(Modifier.height(4.dp))
                                         Text(chatMessageClock(msg.createdAt), style = MaterialTheme.typography.labelSmall, color = if (mine) MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f) else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.align(Alignment.End))
+                                        if (msg.timerDurationSeconds != null && !msg.isDeleted) {
+                                            val expiry = msg.expiresAt
+                                            Row(
+                                                modifier = Modifier.align(Alignment.End),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                            ) {
+                                                Icon(
+                                                    Icons.Outlined.AccessTime,
+                                                    contentDescription = "Message expiry timer",
+                                                    modifier = Modifier.size(11.dp),
+                                                    tint = if (mine) MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f) else Color(0xFF667085)
+                                                )
+                                                Text(
+                                                    if (expiry != null) chatTimerRemainingLabel(expiry, countdownNowMillis)
+                                                    else "Starts when sent",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = if (mine) MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f) else MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                        }
                                         val reactionsForMessage = messageReactions.filter { it.messageId == msg.id }
                                         if (!msg.isDeleted && chat.requestStatus == "accepted") {
                                             Row(
@@ -3296,6 +3677,8 @@ private fun ChatConversationHeader(
     onCloseSearch: () -> Unit = {},
     onMonthClick: () -> Unit = {},
     monthFilterActive: Boolean = false,
+    showRetentionSettings: Boolean = true,
+    onRetentionClick: () -> Unit = {},
     onIdentityClick: () -> Unit
 ) {
     Surface(
@@ -3384,11 +3767,23 @@ private fun ChatConversationHeader(
                 modifier = Modifier.size(42.dp)
             ) {
                 Icon(
-                    Icons.Outlined.AccessTime,
+                    Icons.Outlined.CalendarMonth,
                     contentDescription = "Filter messages by month",
                     tint = if (monthFilterActive) Color(0xFF175CD3)
                     else Color(0xFF344054)
                 )
+            }
+            if (showRetentionSettings) {
+                IconButton(
+                    onClick = onRetentionClick,
+                    modifier = Modifier.size(42.dp)
+                ) {
+                    Icon(
+                        Icons.Outlined.MoreVert,
+                        contentDescription = "Disappearing-message settings",
+                        tint = Color(0xFF344054)
+                    )
+                }
             }
         }
     }

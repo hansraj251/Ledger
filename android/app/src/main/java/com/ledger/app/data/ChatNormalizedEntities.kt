@@ -42,7 +42,9 @@ data class ChatMessageEntity(
     val conversationId: String,
     val senderId: String,
     val body: String,
-    val createdAt: String
+    val createdAt: String,
+    val timerDurationSeconds: Int? = null,
+    val expiresAt: String? = null
 )
 
 @Entity(tableName = "chat_attachments", indices = [Index("ownerUserId"), Index("conversationId")])
@@ -173,6 +175,9 @@ interface ChatNormalizedDao {
 
     @Query("DELETE FROM chat_attachments WHERE ownerUserId = :ownerUserId AND conversationId = :conversationId AND messageId IN (:messageIds)")
     suspend fun deleteAttachmentsByIds(ownerUserId: String, conversationId: String, messageIds: List<String>)
+
+    @Query("DELETE FROM chat_sync_queue WHERE ownerUserId = :ownerUserId AND id IN (:messageIds)")
+    suspend fun deleteQueueByIds(ownerUserId: String, messageIds: List<String>)
 
     @Query("SELECT * FROM chat_local_cache")
     suspend fun legacyCacheRows(): List<ChatLocalCacheEntity>

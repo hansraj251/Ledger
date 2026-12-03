@@ -2812,31 +2812,6 @@ private fun ChatHeader(
                 shape = RoundedCornerShape(16.dp),
                 leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = "Search") },
                 placeholder = { Text("Search", fontSize = 14.sp) },
-                trailingIcon = {
-                    val status = when {
-                        isOnlineChecking -> "Checking"
-                        isLedgerOnline -> "Online"
-                        showRetry -> "Retry"
-                        else -> "Not connected"
-                    }
-                    val tint = when {
-                        isOnlineChecking -> MaterialTheme.colorScheme.onSurfaceVariant
-                        isLedgerOnline -> Color(0xFF2E7D32)
-                        showRetry -> MaterialTheme.colorScheme.error
-                        else -> MaterialTheme.colorScheme.onSurfaceVariant
-                    }
-                    Row(
-                        modifier = Modifier.padding(start = 2.dp, end = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        Text(status, fontSize = 10.sp, color = tint, maxLines = 1)
-                        IconButton(onClick = onCheckOnlineClick, modifier = Modifier.size(32.dp), enabled = !isOnlineChecking) {
-                            if (isOnlineChecking) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-                            else Icon(Icons.Outlined.CloudDone, contentDescription = "Check Ledger Online connection", tint = tint, modifier = Modifier.size(19.dp))
-                        }
-                    }
-                },
                 colors = OutlinedTextFieldDefaults.colors(
                     unfocusedContainerColor = Color.White,
                     focusedContainerColor = Color.White

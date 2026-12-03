@@ -34,6 +34,7 @@ import androidx.compose.material.icons.automirrored.outlined.Reply
 import androidx.compose.material.icons.outlined.PersonAdd
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.AccessTime
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Close
@@ -537,6 +538,35 @@ fun ChatScreen(
     if (selected != null) {
         val chat = selected!!
 
+        var selectedMessageMonth by remember(chat.id) {
+            mutableStateOf<java.time.YearMonth?>(null)
+        }
+        var monthPickerOpen by remember(chat.id) { mutableStateOf(false) }
+
+        val visibleMessages = remember(messages, selectedMessageMonth) {
+            selectedMessageMonth?.let { month ->
+                messages.filter { message ->
+                    runCatching {
+                        val date = java.time.Instant.parse(message.createdAt)
+                            .atZone(java.time.ZoneId.systemDefault())
+                        java.time.YearMonth.from(date) == month
+                    }.getOrDefault(false)
+                }
+            } ?: messages
+        }
+
+        if (monthPickerOpen) {
+            ChatMonthPickerDialog(
+                selectedMonth = selectedMessageMonth,
+                onDismiss = { monthPickerOpen = false },
+                onApply = { month ->
+                    selectedMessageMonth = month
+                    selectedMessageIds = emptySet()
+                    monthPickerOpen = false
+                }
+            )
+        }
+
         DisposableEffect(chat.id) {
             onDispose {
                 scope.launch { runCatching { repository.setTyping(chat.id, false) } }
@@ -572,8 +602,8 @@ fun ChatScreen(
         }
 
         // After the initial conversation load completes, show the latest message.
-        LaunchedEffect(chat.id, busy) {
-            if (!busy && messages.isNotEmpty()) {
+        LaunchedEffect(chat.id, busy, selectedMessageMonth) {
+            if (!busy && visibleMessages.isNotEmpty()) {
                 messageListState.scrollToItem(0)
             }
         }
@@ -793,6 +823,8 @@ fun ChatScreen(
                         subtitle = headerSubtitle,
                         isOnline = headerIsOnline,
                         onBack = { closeConversation() },
+                        onMonthClick = { monthPickerOpen = true },
+                        monthFilterActive = selectedMessageMonth != null,
                         onIdentityClick = {
                             if (chat.type == "direct") {
                                 profileName = chat.title
@@ -973,12 +1005,21 @@ fun ChatScreen(
                 }
                 error?.takeUnless { it.contains("messaging is unavailable for this conversation", ignoreCase = true) }
                     ?.let { ChatInlineMessage(it, isError = true) }
-                if (messages.isEmpty() && !busy && chat.requestStatus == "accepted") {
+                if (visibleMessages.isEmpty() && !busy && chat.requestStatus == "accepted") {
                     Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             ChatAvatar(chat.title, isGroup = chat.type == "group", size = 68, avatarUrl = profilesByUserId[chat.peerUserId]?.avatarUrl.orEmpty())
-                            Text("Start the conversation", style = MaterialTheme.typography.titleMedium)
-                            Text("Send a message to get things moving.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                            Text(
+                                if (selectedMessageMonth != null) "No messages in this month"
+                                else "Start the conversation",
+                                style = MaterialTheme.typography.titleMedium
+                            )
+                            Text(
+                                if (selectedMessageMonth != null) "Choose another month or select All months."
+                                else "Send a message to get things moving.",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                style = MaterialTheme.typography.bodySmall
+                            )
                         }
                     }
                 } else {
@@ -989,7 +1030,7 @@ fun ChatScreen(
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                         reverseLayout = true
                     ) {
-                        items(messages.asReversed(), key = { it.id }) { msg ->
+                        items(visibleMessages.asReversed(), key = { it.id }) { msg ->
                             val mine = msg.senderId == repository.currentUserId()
                             val receipt = if (mine && !msg.isDeleted) messageReceipts[msg.id] else null
                             val receiptBorder = when {
@@ -2860,6 +2901,100 @@ private fun ChatMessageSelectionHeader(
 }
 
 @Composable
+private fun ChatMonthPickerDialog(
+    selectedMonth: java.time.YearMonth?,
+    onDismiss: () -> Unit,
+    onApply: (java.time.YearMonth?) -> Unit
+) {
+    var displayedYear by remember(selectedMonth) {
+        mutableIntStateOf(selectedMonth?.year ?: java.time.YearMonth.now().year)
+    }
+    var draftMonth by remember(selectedMonth) {
+        mutableStateOf(selectedMonth ?: java.time.YearMonth.now())
+    }
+
+    val monthRows = java.time.Month.values().toList().chunked(4)
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(24.dp),
+        containerColor = Color.White,
+        tonalElevation = 8.dp,
+        textContentColor = Color(0xFF344054),
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextButton(onClick = { displayedYear-- }) {
+                        Text("‹ Previous")
+                    }
+                    Text(
+                        displayedYear.toString(),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    TextButton(onClick = { displayedYear++ }) {
+                        Text("Next ›")
+                    }
+                }
+
+                monthRows.forEach { rowMonths ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        rowMonths.forEach { month ->
+                            val candidate = java.time.YearMonth.of(displayedYear, month)
+                            val isSelected = draftMonth == candidate
+
+                            Surface(
+                                modifier = Modifier.weight(1f).height(42.dp)
+                                    .clip(RoundedCornerShape(9.dp))
+                                    .clickable { draftMonth = candidate },
+                                color = if (isSelected) Color(0xFFEAF2FF)
+                                    else Color(0xFFF2F4F7),
+                                shape = RoundedCornerShape(9.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text(
+                                        month.getDisplayName(
+                                            java.time.format.TextStyle.SHORT,
+                                            java.util.Locale.getDefault()
+                                        ),
+                                        color = if (isSelected) Color(0xFF175CD3)
+                                            else Color(0xFF344054),
+                                        fontWeight = if (isSelected) FontWeight.Bold
+                                            else FontWeight.Normal
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = { onApply(null) }) {
+                    Text("All months")
+                }
+                TextButton(onClick = { onApply(draftMonth) }) {
+                    Text("Apply")
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel")
+            }
+        }
+    )
+}
+
+@Composable
 private fun ChatConversationHeader(
     title: String,
     isGroup: Boolean,
@@ -2869,6 +3004,8 @@ private fun ChatConversationHeader(
     subtitle: String,
     isOnline: Boolean = false,
     onBack: () -> Unit,
+    onMonthClick: () -> Unit = {},
+    monthFilterActive: Boolean = false,
     onIdentityClick: () -> Unit
 ) {
     Surface(
@@ -2917,6 +3054,17 @@ private fun ChatConversationHeader(
                         )
                     }
                 }
+            }
+            IconButton(
+                onClick = onMonthClick,
+                modifier = Modifier.size(42.dp)
+            ) {
+                Icon(
+                    Icons.Outlined.AccessTime,
+                    contentDescription = "Filter messages by month",
+                    tint = if (monthFilterActive) Color(0xFF175CD3)
+                    else Color(0xFF344054)
+                )
             }
         }
     }

@@ -97,7 +97,12 @@ begin
     delete from public.chat_saved_contacts
     where owner_id = v_me and contact_id = p_user_id;
 
-    return found;
+    insert into public.chat_removed_contacts(owner_id, contact_id, removed_at)
+    values (v_me, p_user_id, now())
+    on conflict (owner_id, contact_id) do update
+      set removed_at = excluded.removed_at;
+
+    return true;
 end;
 $$;
 
@@ -251,6 +256,18 @@ as $$
         where saved.owner_id = me.user_id
           and saved.contact_id <> me.user_id
     ),
+    -- A removed person is hidden only from this account's Contacts view.
+    -- Attendance, Supplier, Online Party, Expense Group and Chat rows remain intact.
+    visible_contacts as (
+        select r.*
+        from raw_contacts r
+        where not exists (
+            select 1
+            from public.chat_removed_contacts removed
+            where removed.owner_id = auth.uid()
+              and removed.contact_id = r.user_id
+        )
+    ),
     chosen as (
         select distinct on (r.user_id)
             r.user_id,
@@ -259,7 +276,7 @@ as $$
                 nullif(btrim(n.display_name), ''),
                 r.display_name
             )::text as display_name
-        from raw_contacts r
+        from visible_contacts r
         left join public.chat_contact_names n
           on n.owner_id = auth.uid()
          and n.contact_id = r.user_id
@@ -269,7 +286,7 @@ as $$
         select
             r.user_id,
             string_agg(distinct r.source, ', ' order by r.source) as sources
-        from raw_contacts r
+        from visible_contacts r
         group by r.user_id
     )
     select coalesce(

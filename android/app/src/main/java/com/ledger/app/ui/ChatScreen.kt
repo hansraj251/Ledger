@@ -196,6 +196,8 @@ fun ChatScreen(
     var transferTarget by remember { mutableStateOf<ChatPerson?>(null) }
     var profileOpen by remember { mutableStateOf(false) }
     var profileName by remember { mutableStateOf("") }
+    var profileIsSavedContact by remember { mutableStateOf(false) }
+    var profileContactSaving by remember { mutableStateOf(false) }
     var peerProfile by remember { mutableStateOf<ChatUserProfile?>(null) }
     var peerProfileLoading by remember { mutableStateOf(false) }
     var profilesByUserId by remember { mutableStateOf<Map<String, ChatUserProfile>>(emptyMap()) }
@@ -827,13 +829,19 @@ fun ChatScreen(
                         onIdentityClick = {
                             if (chat.type == "direct") {
                                 profileName = chat.title
+                                profileIsSavedContact = contacts.any { it.userId == chat.peerUserId }
                                 peerProfile = null
                                 profileOpen = true
                                 peerProfileLoading = true
                                 scope.launch {
                                     try {
                                         repository.cachedProfile(chat.peerUserId)?.let { peerProfile = it }
-                                        if (chatOnline) repository.userProfiles(listOf(chat.peerUserId))[chat.peerUserId]?.let { peerProfile = it }
+                                        if (chatOnline) {
+                                            repository.userProfiles(listOf(chat.peerUserId))[chat.peerUserId]?.let { peerProfile = it }
+                                            val latestContacts = repository.linkedContacts()
+                                            contacts = latestContacts
+                                            profileIsSavedContact = latestContacts.any { it.userId == chat.peerUserId }
+                                        }
                                     } catch (e: Exception) {
                                         error = e.message ?: "Contact profile could not be loaded."
                                     } finally {
@@ -1739,7 +1747,7 @@ fun ChatScreen(
                             OutlinedTextField(
                                 value = profileName,
                                 onValueChange = { profileName = it },
-                                label = { Text("Saved contact name") },
+                                label = { Text("Contact name") },
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth(),
                                 shape = RoundedCornerShape(14.dp)
@@ -1771,7 +1779,6 @@ fun ChatScreen(
                         }
                     }
 
-                    Text("Chat actions", color = Color(0xFF182230), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Button(
                             onClick = {
@@ -1790,27 +1797,48 @@ fun ChatScreen(
                             enabled = !profileSaving && profileName.isNotBlank() && profileName.length <= 60,
                             modifier = Modifier.weight(1f),
                             shape = RoundedCornerShape(14.dp)
-                        ) { Text(if (profileSaving) "Saving…" else "Save name") }
+                        ) { Text(if (profileSaving) "Updating…" else "Update Name") }
+
                         OutlinedButton(
                             onClick = {
                                 scope.launch {
-                                    profileSaving = true
+                                    profileContactSaving = true
                                     try {
-                                        if (chat.peerUserId.isBlank()) throw IllegalStateException("Contact details are unavailable. Refresh the inbox.")
-                                        else if (chat.isBlockedByMe) repository.unblockUser(chat.peerUserId)
-                                        else repository.blockConversation(chat.id)
-                                        val updated = repository.inbox()
-                                        conversations = updated
-                                        selected = updated.firstOrNull { it.id == chat.id } ?: chat.copy(isBlockedByMe = !chat.isBlockedByMe)
-                                    } catch (e: Exception) { error = e.message ?: "Block status could not be updated." }
-                                    finally { profileSaving = false }
+                                        if (chat.peerUserId.isBlank()) {
+                                            throw IllegalStateException("Contact details are unavailable. Refresh the inbox.")
+                                        }
+                                        if (profileIsSavedContact) {
+                                            repository.removeSavedContact(chat.peerUserId)
+                                        } else {
+                                            repository.saveContact(chat.peerUserId, profileName)
+                                        }
+                                        val latestContacts = repository.linkedContacts()
+                                        contacts = latestContacts
+                                        profileIsSavedContact = latestContacts.any { it.userId == chat.peerUserId }
+                                        contactsError = null
+                                    } catch (e: Exception) {
+                                        error = e.message ?: "Contact action could not be completed."
+                                    } finally {
+                                        profileContactSaving = false
+                                    }
                                 }
                             },
-                            enabled = !profileSaving,
+                            enabled = !profileSaving && !profileContactSaving
+                                && profileName.isNotBlank() && profileName.length <= 60,
                             modifier = Modifier.weight(1f),
                             shape = RoundedCornerShape(14.dp),
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = if (chat.isBlockedByMe) Color(0xFF16803D) else Color(0xFFB42318))
-                        ) { Text(if (chat.isBlockedByMe) "Unblock" else "Block") }
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                contentColor = if (profileIsSavedContact) Color(0xFFB42318) else Color(0xFF175CD3)
+                            )
+                        ) {
+                            Text(
+                                when {
+                                    profileContactSaving -> if (profileIsSavedContact) "Deleting…" else "Saving…"
+                                    profileIsSavedContact -> "Delete Contact"
+                                    else -> "Save Contact"
+                                }
+                            )
+                        }
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         OutlinedButton(
@@ -1834,6 +1862,28 @@ fun ChatScreen(
                             Spacer(Modifier.width(6.dp))
                             Text("Delete chat")
                         }
+                    }
+                    Row(Modifier.fillMaxWidth()) {
+                        OutlinedButton(
+                            onClick = {
+                                scope.launch {
+                                    profileSaving = true
+                                    try {
+                                        if (chat.peerUserId.isBlank()) throw IllegalStateException("Contact details are unavailable. Refresh the inbox.")
+                                        else if (chat.isBlockedByMe) repository.unblockUser(chat.peerUserId)
+                                        else repository.blockConversation(chat.id)
+                                        val updated = repository.inbox()
+                                        conversations = updated
+                                        selected = updated.firstOrNull { it.id == chat.id } ?: chat.copy(isBlockedByMe = !chat.isBlockedByMe)
+                                    } catch (e: Exception) { error = e.message ?: "Block status could not be updated." }
+                                    finally { profileSaving = false }
+                                }
+                            },
+                            enabled = !profileSaving,
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = if (chat.isBlockedByMe) Color(0xFF16803D) else Color(0xFFB42318))
+                        ) { Text(if (chat.isBlockedByMe) "Unblock" else "Block") }
                     }
                     error?.let { ChatInlineMessage(it, isError = true) }
                     Spacer(Modifier.height(18.dp))
@@ -2125,17 +2175,18 @@ fun ChatScreen(
                             selected = item
                             if (item.type == "direct") {
                                 profileName = item.title
+                                profileIsSavedContact = contacts.any { it.userId == item.peerUserId }
                                 peerProfile = null
                                 profileOpen = true
                                 peerProfileLoading = true
                                 scope.launch {
                                     try {
-                                        repository.cachedProfile(item.peerUserId)
-                                            ?.let { peerProfile = it }
-
+                                        repository.cachedProfile(item.peerUserId)?.let { peerProfile = it }
                                         if (chatOnline) {
-                                            repository.userProfiles(listOf(item.peerUserId))[item.peerUserId]
-                                                ?.let { peerProfile = it }
+                                            repository.userProfiles(listOf(item.peerUserId))[item.peerUserId]?.let { peerProfile = it }
+                                            val latestContacts = repository.linkedContacts()
+                                            contacts = latestContacts
+                                            profileIsSavedContact = latestContacts.any { it.userId == item.peerUserId }
                                         }
                                     } catch (e: Exception) {
                                         error = e.message ?: "Contact profile could not be loaded."

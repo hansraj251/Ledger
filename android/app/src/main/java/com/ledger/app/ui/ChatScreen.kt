@@ -1731,7 +1731,14 @@ fun ChatScreen(
                                             Spacer(Modifier.height(6.dp))
                                         }
                                         if (msg.body.isNotBlank()) {
-                                            Text(if (msg.isDeleted) "This message was deleted" else msg.body, color = if (mine) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyLarge, fontStyle = if (msg.isDeleted) androidx.compose.ui.text.font.FontStyle.Italic else androidx.compose.ui.text.font.FontStyle.Normal)
+                                            Text(
+                                                text = if (msg.isDeleted) "This message was deleted" else msg.body,
+                                                color = if (mine) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                                                fontSize = 16.sp,
+                                                lineHeight = 22.sp,
+                                                fontWeight = FontWeight.Medium,
+                                                fontStyle = if (msg.isDeleted) androidx.compose.ui.text.font.FontStyle.Italic else androidx.compose.ui.text.font.FontStyle.Normal
+                                            )
                                             if (msg.isEdited && !msg.isDeleted) Text("Edited", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                         }
                                         if (hasAttachment) {

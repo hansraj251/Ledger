@@ -1142,7 +1142,7 @@ onSalesClick: () -> Unit = {},
         } catch (error: Exception) {
             // Keep the cached inbox visible; a temporary refresh failure must not
             // turn a previously populated Updates screen into an empty one.
-            updatesInboxError = error.message ?: "Unable to refresh pending updates."
+            updatesInboxError = "Couldn't refresh updates. Check your internet connection and try again."
         } finally {
             updatesInboxLoading = false
         }
@@ -3155,8 +3155,25 @@ item {
                                 CircularProgressIndicator()
                             }
                         }
-                        updatesInboxError?.let { error ->
-                            Text(error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                        if (updatesInboxError != null) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = updatesInboxError.orEmpty(),
+                                    modifier = Modifier.weight(1f),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                                TextButton(
+                                    onClick = { onlinePartyRefreshTrigger++ },
+                                    enabled = !updatesInboxLoading
+                                ) {
+                                    Text("Retry")
+                                }
+                            }
                         }
                         @androidx.compose.runtime.Composable
                         fun AttendanceUpdateCard(request: HomeApprovalInboxItem) {
@@ -3272,9 +3289,6 @@ item {
                         if (outgoing.isNotEmpty()) {
                             Text("Sent Requests – Pending (${outgoing.size})", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.SemiBold)
                             outgoing.forEach { RenderUpdatesCard(it) }
-                        }
-                        if (onlineSessionResolved && !updatesInboxLoading && allUpdates.isEmpty() && updatesInboxError == null) {
-                            Text("You're all caught up. No pending requests.", modifier = Modifier.fillMaxWidth().padding(vertical = 30.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
                         }
                     }
                 }

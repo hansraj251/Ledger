@@ -93,6 +93,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
 
 private val ChatCardShape = RoundedCornerShape(20.dp)
 
@@ -149,6 +150,7 @@ fun ChatScreen(
     isLedgerOnline: Boolean = false,
     isOnlineChecking: Boolean = false,
     initialConversationId: String? = null,
+    initialMessageDraft: String? = null,
     onInitialConversationHandled: () -> Unit = {}
 ) {
     val context = LocalContext.current
@@ -266,8 +268,13 @@ fun ChatScreen(
             groupAvatarUploading = true
             error = null
             try {
-                repository.uploadGroupAvatar(conversationId, uri)
-                groupDetails = repository.groupDetails(conversationId)
+                val uploadedAvatarUrl = repository.uploadGroupAvatar(conversationId, uri)
+                groupDetails = groupDetails?.copy(avatarUrl = uploadedAvatarUrl)
+                conversations = conversations.map { item ->
+                    if (item.id == conversationId) item.copy(avatarUrl = uploadedAvatarUrl) else item
+                }
+                selected = selected?.takeIf { it.id == conversationId }?.copy(avatarUrl = uploadedAvatarUrl)
+                    ?: selected
                 val latestInbox = repository.inbox()
                 conversations = latestInbox
                 selected = latestInbox.firstOrNull { it.id == conversationId }
@@ -416,7 +423,7 @@ fun ChatScreen(
         }
     }
 
-    fun loadMessages(item: ChatConversation, fromContacts: Boolean = false) {
+    fun loadMessages(item: ChatConversation, fromContacts: Boolean = false, initialDraft: String? = null) {
         val loadGeneration = conversationLoadGeneration + 1
         conversationLoadGeneration = loadGeneration
         conversationLoading = true
@@ -439,6 +446,7 @@ fun ChatScreen(
                 }
             }
             if (!chatOnline) {
+                messageText = initialDraft.orEmpty()
                 if (conversationLoadGeneration == loadGeneration) conversationLoading = false
                 return@launch
             }
@@ -472,7 +480,10 @@ fun ChatScreen(
             } catch (_: Exception) {
                 // Keep cached messages visible when a background server refresh fails.
             } finally {
-                if (conversationLoadGeneration == loadGeneration) conversationLoading = false
+                if (conversationLoadGeneration == loadGeneration) {
+                    if (initialDraft != null) messageText = initialDraft
+                    conversationLoading = false
+                }
             }
         }
     }
@@ -572,7 +583,7 @@ fun ChatScreen(
                 target = latestInbox.firstOrNull { it.id == conversationId }
                 if (target == null) error = "The requested chat is not available in your inbox."
             }
-            target?.let { loadMessages(it) }
+            target?.let { loadMessages(it, initialDraft = initialMessageDraft) }
         } catch (_: Exception) {
             // A network failure must not hide the locally cached inbox.
         } finally {
@@ -1489,10 +1500,26 @@ fun ChatScreen(
                                     colors = IconButtonDefaults.filledIconButtonColors(
                                         containerColor = Color(0xFF175CD3),
                                         contentColor = Color.White,
-                                        disabledContainerColor = Color(0xFFE4E7EC),
-                                        disabledContentColor = Color(0xFF98A2B3)
+                                        disabledContainerColor = Color(0xFF175CD3),
+                                        disabledContentColor = Color.White
                                     )
-                                ) { Icon(if (editMessageTarget != null) Icons.Outlined.Check else Icons.AutoMirrored.Filled.Send, contentDescription = if (editMessageTarget != null) "Save edited message" else "Send message", modifier = Modifier.size(21.dp)) }
+                                ) {
+                                    if (busy) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(21.dp),
+                                            color = Color.White,
+                                            strokeWidth = 2.dp
+                                        )
+                                    } else {
+                                        Icon(
+                                            if (editMessageTarget != null) Icons.Outlined.Check
+                                            else Icons.AutoMirrored.Filled.Send,
+                                            contentDescription = if (editMessageTarget != null)
+                                                "Save edited message" else "Send message",
+                                            modifier = Modifier.size(21.dp)
+                                        )
+                                    }
+                                }
                                 }
                             }
                         }
@@ -2099,7 +2126,12 @@ fun ChatScreen(
                                                 error = null
                                                 try {
                                                     repository.removeGroupAvatar(details.conversationId)
-                                                    groupDetails = repository.groupDetails(details.conversationId)
+                                                    groupDetails = groupDetails?.copy(avatarUrl = "")
+                                                    conversations = conversations.map { item ->
+                                                        if (item.id == details.conversationId) item.copy(avatarUrl = "") else item
+                                                    }
+                                                    selected = selected?.takeIf { it.id == details.conversationId }?.copy(avatarUrl = "")
+                                                        ?: selected
                                                     val latestInbox = repository.inbox()
                                                     conversations = latestInbox
                                                     selected = latestInbox.firstOrNull { it.id == details.conversationId }
@@ -4047,6 +4079,15 @@ private fun ChatProfileAvatar(url: String, name: String, size: Int) {
 @Composable
 private fun ChatAvatar(name: String, isGroup: Boolean = false, size: Int = 44, avatarUrl: String = "") {
     val initials = name.trim().split(Regex("\\s+")).filter { it.isNotBlank() }.take(2).mapNotNull { it.firstOrNull()?.uppercaseChar() }.joinToString("").ifBlank { "A" }
+    val context = LocalContext.current
+    val avatarRequest = remember(context, avatarUrl) {
+        if (avatarUrl.isBlank()) null else ImageRequest.Builder(context)
+            .data(avatarUrl)
+            .memoryCacheKey("chat-group-avatar:$avatarUrl")
+            .diskCacheKey("chat-group-avatar:$avatarUrl")
+            .crossfade(true)
+            .build()
+    }
     Surface(
         modifier = Modifier.size(size.dp),
         shape = CircleShape,
@@ -4054,7 +4095,7 @@ private fun ChatAvatar(name: String, isGroup: Boolean = false, size: Int = 44, a
     ) {
         if (avatarUrl.isNotBlank()) {
             AsyncImage(
-                model = avatarUrl,
+                model = avatarRequest,
                 contentDescription = "$name profile photo",
                 modifier = Modifier.fillMaxSize().clip(CircleShape),
                 contentScale = ContentScale.Crop

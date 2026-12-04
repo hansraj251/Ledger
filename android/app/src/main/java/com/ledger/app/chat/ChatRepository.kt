@@ -321,10 +321,22 @@ class ChatRepository(context: Context) {
         val userId = currentUserId() ?: return emptyList()
         ensureNormalizedBackfill(userId)
         val normalized = normalizedDao.conversations(userId)
-        if (normalized.isNotEmpty()) return normalized.map { ChatConversation(
-            it.id, it.type, it.title, it.category, it.requestStatus, it.lastMessage, it.updatedAt,
-            it.peerUserId, it.isBlockedByMe, it.isBlockedByPeer
-        ) }
+        if (normalized.isNotEmpty()) {
+            // Preserve group avatar URLs from the rich local inbox snapshot.
+            val cachedRaw = readLocal(localKey(userId, "inbox"))
+                ?: cachePrefs.getString(inboxCacheKey(userId), null)
+            val cachedAvatarUrls = cachedRaw?.let { raw ->
+                runCatching {
+                    cacheJson.decodeFromString<List<ChatConversation>>(raw)
+                        .associate { it.id to it.avatarUrl }
+                }.getOrDefault(emptyMap())
+            }.orEmpty()
+            return normalized.map { row -> ChatConversation(
+                row.id, row.type, row.title, row.category, row.requestStatus, row.lastMessage, row.updatedAt,
+                row.peerUserId, row.isBlockedByMe, row.isBlockedByPeer,
+                cachedAvatarUrls[row.id].orEmpty()
+            ) }
+        }
         val key = localKey(userId, "inbox")
         val roomRaw = readLocal(key)
         val legacyRaw = cachePrefs.getString(inboxCacheKey(userId), null)
@@ -789,6 +801,7 @@ class ChatRepository(context: Context) {
             put("p_conversation_id", conversationId)
             put("p_avatar_url", url)
         }).decodeAs<Boolean>()
+        cacheGroupAvatar(conversationId, url)
         return url
     }
 
@@ -798,6 +811,26 @@ class ChatRepository(context: Context) {
             put("p_conversation_id", conversationId)
             put("p_avatar_url", JsonNull)
         }).decodeAs<Boolean>()
+        cacheGroupAvatar(conversationId, "")
+    }
+
+    // Creates a pending direct-chat request without restoring the recipient as a contact.
+    suspend fun requestSupportChat(email: String): String {
+        requireUser()
+        val normalizedEmail = email.trim().lowercase()
+        require(normalizedEmail.isNotBlank()) { "Support email is not configured." }
+
+        val supportUser = searchUsers(normalizedEmail).firstOrNull {
+            it.email.equals(normalizedEmail, ignoreCase = true)
+        } ?: error("Ledger Support account was not found. Please try email support.")
+
+        val result = client.postgrest.rpc(
+            "chat_open_direct",
+            buildJsonObject { put("p_user_id", supportUser.userId) }
+        ).decodeAs<JsonObject>()
+
+        return result.str("conversation_id").takeIf { it.isNotBlank() }
+            ?: error("Support request could not be created. Please try again.")
     }
 
     suspend fun searchUsers(email: String): List<ChatPerson> {
@@ -1598,6 +1631,23 @@ class ChatRepository(context: Context) {
             localKey(owner, "group_details", details.conversationId),
             cacheJson.encodeToString(details)
         )
+    }
+
+    /** Updates group-photo metadata locally for immediate offline rendering. */
+    suspend fun cacheGroupAvatar(conversationId: String, avatarUrl: String) {
+        val owner = currentUserId() ?: return
+        cachedGroupDetails(conversationId)?.let { details ->
+            saveGroupDetailsCache(details.copy(avatarUrl = avatarUrl))
+        }
+        val raw = readLocal(localKey(owner, "inbox"))
+            ?: cachePrefs.getString(inboxCacheKey(owner), null)
+            ?: return
+        val cachedInbox = runCatching {
+            cacheJson.decodeFromString<List<ChatConversation>>(raw)
+        }.getOrDefault(emptyList())
+        saveInboxCache(owner, cachedInbox.map { item ->
+            if (item.id == conversationId) item.copy(avatarUrl = avatarUrl) else item
+        })
     }
 
     suspend fun groupDetails(conversationId: String): ChatGroupDetails {

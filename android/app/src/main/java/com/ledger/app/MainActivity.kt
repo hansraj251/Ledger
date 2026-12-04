@@ -97,6 +97,7 @@ import com.ledger.app.ui.FeatureScreen
 import com.ledger.app.ui.CalculateScreen
 import com.ledger.app.ui.WriteScreen
 import com.ledger.app.ui.HelpScreen
+import com.ledger.app.ui.SupportDraftChatScreen
 import com.ledger.app.ui.ActivityScreen
 import com.ledger.app.ui.DailyExpenseScreen
 import com.ledger.app.ui.SalesDashboardScreen
@@ -632,6 +633,8 @@ override fun onNewIntent(intent: Intent) {
                 var showLedgerScreen by remember { mutableStateOf(startupFooterSection == "ledger") }
                 var showBusinessScreen by remember { mutableStateOf(startupFooterSection == "business") }
                 var pendingChatConversationId by remember { mutableStateOf<String?>(null) }
+                var pendingChatMessageDraft by remember { mutableStateOf<String?>(null) }
+                var showSupportDraftChat by remember { mutableStateOf(false) }
                 var createOrderForSupplierConnectionId by remember { mutableStateOf<String?>(null) }
                 var onlineAccountUserId by remember(startupFooterSection) {
                     mutableStateOf(if (startupFooterSection == "play") CloudAuthManager(this@MainActivity).currentUser()?.userId.orEmpty() else null)
@@ -1299,8 +1302,30 @@ LaunchedEffect(showOnePartyReport, selectedReportParty?.id) {
                         database = ledgerSqliteDatabase,
                         onBack = { showActivityScreen = false }
                     )
+                } else if (showSupportDraftChat) {
+                    SupportDraftChatScreen(
+                        onBack = { showSupportDraftChat = false },
+                        onOpenExistingConversation = { conversationId, draft ->
+                            pendingChatConversationId = conversationId
+                            pendingChatMessageDraft = draft
+                            showSupportDraftChat = false
+                            showChatScreen = true
+                        },
+                        onConversationCreated = { conversationId ->
+                            pendingChatConversationId = conversationId
+                            pendingChatMessageDraft = null
+                            showSupportDraftChat = false
+                            showChatScreen = true
+                        }
+                    )
                 } else if (showHelpScreen) {
-                    HelpScreen(onBack = { showHelpScreen = false })
+                    HelpScreen(
+                        onBack = { showHelpScreen = false },
+                        onContactSupport = {
+                            showHelpScreen = false
+                            showSupportDraftChat = true
+                        }
+                    )
                 } else if (showStaffAttendanceScreen) {
                     StaffAttendanceScreen(
                         onBack = { showStaffAttendanceScreen = false }
@@ -1369,7 +1394,11 @@ LaunchedEffect(showOnePartyReport, selectedReportParty?.id) {
                         isLedgerOnline = !onlineAccountUserId.isNullOrBlank(),
                         isOnlineChecking = attendanceAuthBusy,
                         initialConversationId = pendingChatConversationId,
-                        onInitialConversationHandled = { pendingChatConversationId = null }
+                        initialMessageDraft = pendingChatMessageDraft,
+                        onInitialConversationHandled = {
+                            pendingChatConversationId = null
+                            pendingChatMessageDraft = null
+                        }
                     )
                 } else if (showProfileScreen) {
                     ProfileScreen(

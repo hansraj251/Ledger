@@ -388,6 +388,34 @@ onSalesClick: () -> Unit = {},
             }.orEmpty()
         )
     }
+    var onlinePartyInterestReceivable by remember(
+        onlinePartyRepository, cachedOnlinePartyUserId, onlinePartyConnections
+    ) {
+        mutableStateOf(
+            onlinePartyConnections
+                .filter { it.status == "accepted" }
+                .sumOf { connection ->
+                    cachedOnlinePartyUserId?.let { userId ->
+                        onlinePartyRepository.cachedLedger(userId, connection.id)
+                            ?.interestPosition?.remainingReceivable
+                    } ?: 0.0
+                }
+        )
+    }
+    var onlinePartyInterestPayable by remember(
+        onlinePartyRepository, cachedOnlinePartyUserId, onlinePartyConnections
+    ) {
+        mutableStateOf(
+            onlinePartyConnections
+                .filter { it.status == "accepted" }
+                .sumOf { connection ->
+                    cachedOnlinePartyUserId?.let { userId ->
+                        onlinePartyRepository.cachedLedger(userId, connection.id)
+                            ?.interestPosition?.remainingPayable
+                    } ?: 0.0
+                }
+        )
+    }
     var onlinePartyNames by remember(onlinePartyRepository, cachedOnlinePartyUserId, onlinePartyConnections) {
         mutableStateOf(
             cachedOnlinePartyUserId?.let { userId ->
@@ -786,12 +814,16 @@ onSalesClick: () -> Unit = {},
                     .cachedBalanceSummariesFromDisk(userId, connections)
                     .toMutableMap()
                 val approvalItems = mutableListOf<HomeApprovalInboxItem>()
+                var interestReceivable = 0.0
+                var interestPayable = 0.0
                 connections.filter { it.status == "accepted" }.forEach { connection ->
                         val data = runCatching {
                             onlinePartyRepository.loadLedger(connection.id)
                         }.getOrNull() ?: onlinePartyRepository.cachedLedger(userId, connection.id)
                         if (data != null) {
                             onlinePartyRepository.cacheLedger(userId, connection.id, data)
+                            interestReceivable += data.interestPosition.remainingReceivable
+                            interestPayable += data.interestPosition.remainingPayable
                             val otherUserId = if (connection.inviterUserId == userId) connection.inviteeUserId else connection.inviterUserId
                             val partyTitle = otherUserId?.let { names[it] }
                                 ?: if (connection.inviterUserId == userId) connection.inviteeEmail else "Connected party"
@@ -857,7 +889,7 @@ onSalesClick: () -> Unit = {},
                 Triple(
                     Pair(Triple(email, connections, names), avatars),
                     balances,
-                    approvalItems
+                    Triple(interestReceivable, interestPayable, approvalItems)
                 )
             }
             val partyDetails = result.first.first
@@ -871,8 +903,10 @@ onSalesClick: () -> Unit = {},
             onlinePartyAvatars = onlinePartyAvatars + refreshedAvatars
 
             onlinePartyBalances = result.second
-            onlinePartyApprovalInbox = result.third
-            saveCachedHomeApprovalInbox(approvalInboxPrefs, userId, "online_party", result.third)
+            onlinePartyInterestReceivable = result.third.first
+            onlinePartyInterestPayable = result.third.second
+            onlinePartyApprovalInbox = result.third.third
+            saveCachedHomeApprovalInbox(approvalInboxPrefs, userId, "online_party", result.third.third)
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
@@ -1366,25 +1400,23 @@ onSalesClick: () -> Unit = {},
         }
     }
 
-    LaunchedEffect(isReceivableExpanded, staffMembers) {
-        if (isReceivableExpanded) {
-            totalStaffAdvanceOutstanding =
-                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    val dao = LedgerDatabaseProvider.get(context).staffDao()
+    LaunchedEffect(staffMembers) {
+        totalStaffAdvanceOutstanding =
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                val dao = LedgerDatabaseProvider.get(context).staffDao()
 
-                    dao.getAllStaff().sumOf { staff ->
-                        val advances = dao.getStaffAdvanceTransactions(staff.id)
-                        val given = advances
-                            .filter { it.transactionType == "GIVE" }
-                            .sumOf { it.amount }
-                        val adjusted = advances
-                            .filter { it.transactionType == "ADJUST" }
-                            .sumOf { it.amount }
+                dao.getAllStaff().sumOf { staff ->
+                    val advances = dao.getStaffAdvanceTransactions(staff.id)
+                    val given = advances
+                        .filter { it.transactionType == "GIVE" }
+                        .sumOf { it.amount }
+                    val adjusted = advances
+                        .filter { it.transactionType == "ADJUST" }
+                        .sumOf { it.amount }
 
-                        (given - adjusted).coerceAtLeast(0.0)
-                    }
+                    (given - adjusted).coerceAtLeast(0.0)
                 }
-        }
+            }
     }
 
     LaunchedEffect(staffMembers, salesSummaryRefreshTrigger, managementSummaryMonthKey) {
@@ -2520,19 +2552,38 @@ onSalesClick = onSalesClick,
 
 item {
                 if (!hideHomeDashboardCards && !hideReceivablePayableCards) {
-                val receivableTotal = receivable
-                    + receivableInterestTotal
-                    + receivableEmiTotal
-                    + groupReceivableTotal
-                    + onlineGroupReceivableTotal
-                    + totalStaffAdvanceOutstanding
+                val onlinePartyReceivable = onlinePartyBalances.values
+                    .filter { it.first == "You will get" }
+                    .sumOf { it.second }
+                val onlinePartyPayable = onlinePartyBalances.values
+                    .filter { it.first == "You will give" }
+                    .sumOf { it.second }
 
-                val payableTotal = payable
-                    + payableInterestTotal
-                    + payableEmiTotal
-                    + groupPayableTotal
-                    + onlineGroupPayableTotal
-                    + totalRemainingStaffSalary
+                val receivableDetails = listOf(
+                    "Party" to receivable,
+                    "Party Int." to receivableInterestTotal,
+                    "Party EMIs" to receivableEmiTotal,
+                    "Online Party" to onlinePartyReceivable,
+                    "Online Party Int." to onlinePartyInterestReceivable,
+                    "Offline Group" to groupReceivableTotal,
+                    "Online Group" to onlineGroupReceivableTotal,
+                    "Advanced Salary" to totalStaffAdvanceOutstanding
+                ).filter { kotlin.math.abs(it.second) >= 0.01 }
+
+                val payableDetails = listOf(
+                    "Party" to payable,
+                    "Party Int." to payableInterestTotal,
+                    "Party EMIs" to payableEmiTotal,
+                    "Online Party" to onlinePartyPayable,
+                    "Online Party Int." to onlinePartyInterestPayable,
+                    "Offline Group" to groupPayableTotal,
+                    "Online Group" to onlineGroupPayableTotal,
+                    "Salaries" to totalRemainingStaffSalary
+                ).filter { kotlin.math.abs(it.second) >= 0.01 }
+
+                // Grand totals are derived from the exact category rows shown below.
+                val receivableTotal = receivableDetails.sumOf { it.second }
+                val payableTotal = payableDetails.sumOf { it.second }
 
                 val showReceivable = receivableTotal >= 0.01
                 val showPayable = payableTotal >= 0.01
@@ -2552,13 +2603,7 @@ item {
                                 onClick = {
                                     isReceivableExpanded = !isReceivableExpanded
                                 },
-                                details = listOf(
-                                    "Party Int." to receivableInterestTotal,
-                                    "Party EMIs" to receivableEmiTotal,
-                                    "Offline Group" to groupReceivableTotal,
-                                    "Online Group" to onlineGroupReceivableTotal,
-                                    "Advanced Salary" to totalStaffAdvanceOutstanding
-                                ).filter { kotlin.math.abs(it.second) >= 0.01 }
+                                details = receivableDetails
                             )
                         }
 
@@ -2572,13 +2617,7 @@ item {
                                 onClick = {
                                     isPayableExpanded = !isPayableExpanded
                                 },
-                                details = listOf(
-                                    "Party Int." to payableInterestTotal,
-                                    "Party EMIs" to payableEmiTotal,
-                                    "Offline Group" to groupPayableTotal,
-                                    "Online Group" to onlineGroupPayableTotal,
-                                    "Salaries" to totalRemainingStaffSalary
-                                ).filter { kotlin.math.abs(it.second) >= 0.01 }
+                                details = payableDetails
                             )
                         }
                     }

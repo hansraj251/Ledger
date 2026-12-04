@@ -44,7 +44,8 @@ data class AttendanceWorkplaceOwnerDetails(
     @SerialName("workplace_id") val workplaceId: String,
     @SerialName("owner_user_id") val ownerUserId: String,
     @SerialName("owner_name") val ownerName: String,
-    @SerialName("owner_email") val ownerEmail: String
+    @SerialName("owner_email") val ownerEmail: String,
+    @SerialName("attendance_radius_m") val attendanceRadiusM: Int? = null
 )
 
 @Serializable

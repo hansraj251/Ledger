@@ -68,10 +68,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.core.locationbutton.compose.LocationButton
+import androidx.core.locationbutton.compose.LocationButtonTextType
 import com.ledger.app.attendance.AttendanceRecord
 import com.ledger.app.attendance.AttendanceMarkRequest
 import com.ledger.app.attendance.AttendanceRepository
 import com.ledger.app.attendance.AttendanceStaffRecord
+import com.ledger.app.attendance.AttendanceLocationFix
 import com.ledger.app.attendance.readAttendanceLocation
 import kotlinx.coroutines.launch
 import kotlinx.serialization.decodeFromString
@@ -211,12 +214,10 @@ fun AttendanceScreen(onBack: () -> Unit) {
         }
     }
 
-    suspend fun saveOwnerGpsLocation() {
+    suspend fun saveOwnerGpsLocation(fix: AttendanceLocationFix) {
         busy = true
         error = null
         try {
-            val fix = readAttendanceLocation(context)
-                ?: error("Unable to get workplace location. Enable Location and try again.")
             check(!fix.isMock) { "Mock location cannot be saved as the workplace location." }
             check(fix.accuracyMeters <= 50.0) {
                 "GPS accuracy is ${fix.accuracyMeters.toInt()} m. Move to an open area and try again."
@@ -252,34 +253,6 @@ fun AttendanceScreen(onBack: () -> Unit) {
             longitude,
             gpsRadiusMeters.toInt().coerceIn(50, 300)
         )
-    }
-
-    val ownerGpsPermissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestMultiplePermissions()
-    ) { _ ->
-        val hasLocationPermission =
-            ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
-                ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
-        if (hasLocationPermission) {
-            scope.launch { saveOwnerGpsLocation() }
-        } else {
-            error = "Location permission is required to set the workplace location."
-        }
-    }
-
-    fun requestOwnerGpsLocation() {
-        val required = arrayOf(
-            Manifest.permission.ACCESS_FINE_LOCATION,
-            Manifest.permission.ACCESS_COARSE_LOCATION
-        )
-        val missing = required.filter {
-            ContextCompat.checkSelfPermission(context, it) != PackageManager.PERMISSION_GRANTED
-        }
-        if (missing.isEmpty()) {
-            scope.launch { saveOwnerGpsLocation() }
-        } else {
-            ownerGpsPermissionLauncher.launch(missing.toTypedArray())
-        }
     }
 
     suspend fun applyOwnerVerificationMode(mode: String) {
@@ -451,11 +424,26 @@ fun AttendanceScreen(onBack: () -> Unit) {
                             color = Color(0xFF667085),
                             style = MaterialTheme.typography.bodySmall
                         )
-                        OutlinedButton(
-                            onClick = { requestOwnerGpsLocation() },
-                            enabled = !busy,
-                            modifier = Modifier.fillMaxWidth()
-                        ) { Text("Save Workplace Location") }
+                        LocationButton(
+                            textType = LocationButtonTextType.UsePreciseLocation,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(56.dp),
+                            onPermissionResult = { granted ->
+                                if (granted) {
+                                    scope.launch {
+                                        val fix = runCatching { readAttendanceLocation(context) }.getOrNull()
+                                        if (fix == null) {
+                                            error = "Unable to get workplace location. Enable Location and try again."
+                                        } else {
+                                            saveOwnerGpsLocation(fix)
+                                        }
+                                    }
+                                } else {
+                                    error = "Location access was not granted. Use the location button to set the workplace location."
+                                }
+                            }
+                        )
                         Text("Attendance radius: ${gpsRadiusMeters.toInt()} metres", fontWeight = FontWeight.SemiBold)
                         Slider(
                             value = gpsRadiusMeters,
@@ -1239,7 +1227,6 @@ fun StaffAttendanceScreen(onBack: () -> Unit) {
     var myRecords by remember { mutableStateOf<List<AttendanceRecord>>(emptyList()) }
     var myRequests by remember { mutableStateOf<List<AttendanceMarkRequest>>(emptyList()) }
     var myVerificationModes by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
-    var pendingStaffAttendanceId by remember { mutableStateOf<String?>(null) }
     var selectedMonth by remember { mutableStateOf(YearMonth.now()) }
     var selectedDate by remember {
         mutableStateOf(LocalDate.now(ZoneId.of("Asia/Kolkata")))
@@ -1382,37 +1369,8 @@ fun StaffAttendanceScreen(onBack: () -> Unit) {
         }
     }
 
-    val staffLocationPermissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestMultiplePermissions()
-    ) { result ->
-        val staffId = pendingStaffAttendanceId
-        pendingStaffAttendanceId = null
-        if (staffId != null) {
-            // Even when permission is denied, submit the attempt so the owner
-            // receives an explicit approval request with the correct reason.
-            scope.launch { markAttendanceForStaff(staffId) }
-        }
-    }
-
     fun startStaffAttendance(staffId: String) {
-        if (myVerificationModes[staffId] == "gps_auto") {
-            val required = arrayOf(
-                Manifest.permission.ACCESS_FINE_LOCATION,
-                Manifest.permission.ACCESS_COARSE_LOCATION
-            )
-            val missing = required.filter {
-                ContextCompat.checkSelfPermission(context, it) != PackageManager.PERMISSION_GRANTED
-            }
-            pendingStaffAttendanceId = staffId
-            if (missing.isEmpty()) {
-                pendingStaffAttendanceId = null
-                scope.launch { markAttendanceForStaff(staffId) }
-            } else {
-                staffLocationPermissionLauncher.launch(missing.toTypedArray())
-            }
-        } else {
-            scope.launch { markAttendanceForStaff(staffId) }
-        }
+        scope.launch { markAttendanceForStaff(staffId) }
     }
 
     LaunchedEffect(Unit) { loadStaffAttendance() }
@@ -1607,20 +1565,46 @@ fun StaffAttendanceScreen(onBack: () -> Unit) {
                                 ) { Text("Awaiting Owner Approval") }
                             }
                             selectedDate == today -> {
-                                Button(
-                                    onClick = { startStaffAttendance(staff.id) },
-                                    enabled = !busy && !todayMarked,
-                                    modifier = Modifier.fillMaxWidth(),
-                                    shape = RoundedCornerShape(12.dp)
-                                ) {
-                                    Text(
-                                        when {
-                                            todayMarked -> "Already Marked"
-                                            myVerificationModes[staff.id] == "gps_auto" -> "Mark Attendance"
-                                            selectedRequestRejected -> "Mark Attendance"
-                                            else -> "Mark Attendance"
+                                if (myVerificationModes[staff.id] == "gps_auto") {
+                                    Column(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Text(
+                                            text = "Mark Attendance by GPS",
+                                            style = MaterialTheme.typography.titleSmall
+                                        )
+
+                                        Text(
+                                            text = myWorkplaceOwners[staff.workplaceId]
+                                                ?.attendanceRadiusM
+                                                ?.let { "Allowed range: ${it} m" }
+                                                ?: "Allowed range: Not available",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = Color(0xFF667085)
+                                        )
+                                    }
+
+                                    LocationButton(
+                                        textType = LocationButtonTextType.UsePreciseLocation,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(56.dp),
+                                        onPermissionResult = { granted ->
+                                            // Submit even when access is denied so the owner receives
+                                            // an explicit approval request with the denial reason.
+                                            scope.launch { markAttendanceForStaff(staff.id) }
                                         }
                                     )
+                                } else {
+                                    Button(
+                                        onClick = { startStaffAttendance(staff.id) },
+                                        enabled = !busy && !todayMarked,
+                                        modifier = Modifier.fillMaxWidth(),
+                                        shape = RoundedCornerShape(12.dp)
+                                    ) {
+                                        Text("Mark Attendance")
+                                    }
                                 }
                                 if (selectedRequestRejected) {
                                     Text(

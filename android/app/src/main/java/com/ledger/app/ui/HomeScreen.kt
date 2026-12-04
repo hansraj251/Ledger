@@ -982,7 +982,16 @@ onSalesClick: () -> Unit = {},
     // Every refresh reads the current user's RLS-scoped rows directly from Supabase.
     LaunchedEffect(showAttendanceInvitesInUpdates, onlineSessionResolved, cloudUser?.userId, onlinePartyRefreshTrigger, onlineGroupsLoadTrigger) {
         if (!showAttendanceInvitesInUpdates) return@LaunchedEffect
-        if (!onlineSessionResolved || cloudUser?.userId.isNullOrBlank()) {
+        // Do not clear the inbox while the app-wide session is still restoring.
+        // The persisted cache belongs to the user and must remain visible meanwhile.
+        if (!onlineSessionResolved) {
+            updatesInboxLoading = false
+            return@LaunchedEffect
+        }
+
+        val sessionUserId = cloudUser?.userId
+            ?: cloudAuthManager.currentUser()?.userId
+        if (sessionUserId.isNullOrBlank()) {
             onlinePartyApprovalInbox = emptyList()
             onlineGroupApprovalInbox = emptyList()
             attendanceApprovalInbox = emptyList()
@@ -990,6 +999,17 @@ onSalesClick: () -> Unit = {},
             updatesInboxError = null
             return@LaunchedEffect
         }
+
+        // Hydrate all inbox caches after session restoration, before contacting Supabase.
+        onlinePartyApprovalInbox = loadCachedHomeApprovalInbox(
+            approvalInboxPrefs, sessionUserId, "online_party"
+        )
+        onlineGroupApprovalInbox = loadCachedHomeApprovalInbox(
+            approvalInboxPrefs, sessionUserId, "online_groups"
+        )
+        attendanceApprovalInbox = loadCachedHomeApprovalInbox(
+            approvalInboxPrefs, sessionUserId, "attendance"
+        )
 
         updatesInboxLoading = true
         updatesInboxError = null
@@ -1114,9 +1134,9 @@ onSalesClick: () -> Unit = {},
             onlinePartyApprovalInbox = result.first
             onlineGroupApprovalInbox = result.second
             attendanceApprovalInbox = result.third
-            saveCachedHomeApprovalInbox(approvalInboxPrefs, cloudUser?.userId, "online_party", result.first)
-            saveCachedHomeApprovalInbox(approvalInboxPrefs, cloudUser?.userId, "online_groups", result.second)
-            saveCachedHomeApprovalInbox(approvalInboxPrefs, cloudUser?.userId, "attendance", result.third)
+            saveCachedHomeApprovalInbox(approvalInboxPrefs, sessionUserId, "online_party", result.first)
+            saveCachedHomeApprovalInbox(approvalInboxPrefs, sessionUserId, "online_groups", result.second)
+            saveCachedHomeApprovalInbox(approvalInboxPrefs, sessionUserId, "attendance", result.third)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
@@ -3130,7 +3150,7 @@ item {
                 }
                 item(key = "updates-live-inbox") {
                     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        if (updatesInboxLoading && allUpdates.isEmpty()) {
+                        if ((!onlineSessionResolved || updatesInboxLoading) && allUpdates.isEmpty()) {
                             Box(Modifier.fillMaxWidth().padding(vertical = 28.dp), contentAlignment = Alignment.Center) {
                                 CircularProgressIndicator()
                             }
@@ -3306,7 +3326,7 @@ item {
                             Text("Sent Requests – Pending (${outgoing.size})", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.SemiBold)
                             outgoing.forEach { RenderUpdatesCard(it) }
                         }
-                        if (!updatesInboxLoading && allUpdates.isEmpty() && updatesInboxError == null) {
+                        if (onlineSessionResolved && !updatesInboxLoading && allUpdates.isEmpty() && updatesInboxError == null) {
                             Text("You're all caught up. No pending requests.", modifier = Modifier.fillMaxWidth().padding(vertical = 30.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
                         }
                     }

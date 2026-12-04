@@ -14,8 +14,8 @@ android {
         applicationId = "in.alignos.ledger"
         minSdk = 26
         targetSdk = 37
-        versionCode = 42
-        versionName = "0.8.6"
+        versionCode = 43
+        versionName = "0.8.7"
     }
 
     signingConfigs {
@@ -53,6 +53,7 @@ android {
 }
 
 dependencies {
+    implementation("androidx.core.locationbutton:locationbutton-compose:1.0.0-alpha01")
     implementation("io.coil-kt:coil-compose:2.7.0")
     implementation("androidx.exifinterface:exifinterface:1.4.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.10.2")

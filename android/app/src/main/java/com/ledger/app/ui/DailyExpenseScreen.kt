@@ -351,7 +351,7 @@ fun LedgerBottomNavigation(
         )
     }
     var defaultOpeningSection by remember {
-        mutableStateOf(preferences.getString("default_opening_section", "home") ?: "home")
+        mutableStateOf(preferences.getString("default_opening_section", "ledger") ?: "ledger")
     }
     var showDefaultSectionMenu by remember { mutableStateOf(false) }
     var showFooterSettings by remember { mutableStateOf(false) }

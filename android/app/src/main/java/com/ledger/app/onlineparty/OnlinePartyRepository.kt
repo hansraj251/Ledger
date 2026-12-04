@@ -305,6 +305,18 @@ class OnlinePartyRepository(context: Context) {
         return merged
     }
 
+    /** Returns the connected party's email from its authenticated public profile cache. */
+    suspend fun cachedPartyEmail(
+        userId: String,
+        connection: OnlinePartyConnection
+    ): String? {
+        val otherUserId = otherPartyUserIds(userId, listOf(connection)).firstOrNull()
+            ?: return null
+        return chatRepository.cachedProfile(otherUserId)?.email
+            ?.trim()
+            ?.takeIf { it.isNotBlank() }
+    }
+
     suspend fun refreshPartyProfiles(
         userId: String,
         connections: List<OnlinePartyConnection>

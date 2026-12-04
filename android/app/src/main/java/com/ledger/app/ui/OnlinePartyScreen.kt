@@ -136,6 +136,7 @@ fun OnlinePartyScreen(
     var currentUserId by remember { mutableStateOf<String?>(null) }
     var selected by remember { mutableStateOf<OnlinePartyConnection?>(null) }
     var partyDisplayName by remember { mutableStateOf<String?>(null) }
+    var partyDisplayEmail by remember { mutableStateOf<String?>(null) }
     var ledger by remember { mutableStateOf<OnlinePartyLedgerData?>(null) }
     var loading by remember { mutableStateOf(true) }
     var busy by remember { mutableStateOf(false) }
@@ -388,6 +389,7 @@ fun OnlinePartyScreen(
                         cachedConnection.inviterUserId
                     }
                     partyDisplayName = cachedOtherUserId?.let { cachedNames[it] }
+                    partyDisplayEmail = repository.cachedPartyEmail(resolvedUserId, cachedConnection)
                 }
                 if (cachedConnection != null && cachedLedger != null) {
                     selected = cachedConnection
@@ -428,6 +430,7 @@ fun OnlinePartyScreen(
                         refreshedConnection.inviterUserId
                     }
                     partyDisplayName = refreshedOtherUserId?.let { refreshedNames[it] } ?: partyDisplayName
+                    partyDisplayEmail = repository.cachedPartyEmail(resolvedUserId, refreshedConnection)
                     ledger = refreshedLedger
                     selected = refreshedConnection
                 }
@@ -616,6 +619,17 @@ fun OnlinePartyScreen(
                                     ?: partyTitle(activeConnection, userId),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        if (!showInterestAccount &&
+                            activeConnection != null &&
+                            !partyDisplayEmail.isNullOrBlank()
+                        ) {
+                            Text(
+                                partyDisplayEmail.orEmpty(),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1
                             )
                         }
                     }

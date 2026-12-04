@@ -41,12 +41,14 @@ class LedgerViewModelTest {
         override fun addParty(
             name: String,
             mobile: String,
-            isStudent: Boolean
+            isStudent: Boolean,
+            email: String
         ): PartyEntity {
             val party = PartyEntity(
                 id = (parties.size + 1).toLong(),
                 name = name,
                 mobile = mobile,
+                email = email,
                 isStudent = isStudent
             )
             parties.add(party)

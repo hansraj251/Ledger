@@ -24,7 +24,10 @@ object CloudGroupBalanceCalculator {
 
         // Include archived/removed member rows for historical records.
         // New expense selection remains restricted to joined members elsewhere.
-        val memberIds = members.map { it.id }.toSet()
+        val memberIds = members
+            .filterNot { it.status.equals("pending", ignoreCase = true) }
+            .map { it.id }
+            .toSet()
 
         val shares = memberIds.associateWith { 0L }.toMutableMap()
         val paid = memberIds.associateWith { 0L }.toMutableMap()

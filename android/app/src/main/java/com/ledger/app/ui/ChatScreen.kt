@@ -3690,6 +3690,8 @@ private fun ChatConversationHeader(
     onRetentionClick: () -> Unit = {},
     onIdentityClick: () -> Unit
 ) {
+    var moreMenuExpanded by remember { mutableStateOf(false) }
+
     Surface(
         modifier = Modifier.fillMaxWidth().statusBarsPadding(),
         color = Color.White,
@@ -3771,27 +3773,79 @@ private fun ChatConversationHeader(
                     else Color(0xFF344054)
                 )
             }
-            IconButton(
-                onClick = onMonthClick,
-                modifier = Modifier.size(42.dp)
-            ) {
-                Icon(
-                    Icons.Outlined.CalendarMonth,
-                    contentDescription = "Filter messages by month",
-                    tint = if (monthFilterActive) Color(0xFF175CD3)
-                    else Color(0xFF344054)
-                )
-            }
             if (showRetentionSettings) {
-                IconButton(
-                    onClick = onRetentionClick,
-                    modifier = Modifier.size(42.dp)
-                ) {
-                    Icon(
-                        Icons.Outlined.MoreVert,
-                        contentDescription = "Disappearing-message settings",
-                        tint = Color(0xFF344054)
-                    )
+                Box {
+                    IconButton(
+                        onClick = { moreMenuExpanded = true },
+                        modifier = Modifier.size(42.dp)
+                    ) {
+                        Icon(
+                            Icons.Outlined.MoreVert,
+                            contentDescription = "More chat options",
+                            tint = Color(0xFF344054)
+                        )
+                    }
+
+                    DropdownMenu(
+                        expanded = moreMenuExpanded,
+                        onDismissRequest = { moreMenuExpanded = false },
+                        modifier = Modifier.background(
+                            Color.White,
+                            RoundedCornerShape(16.dp)
+                        )
+                    ) {
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    "Disappearing Message",
+                                    color = Color(0xFF182230),
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    Icons.Outlined.Delete,
+                                    contentDescription = null,
+                                    tint = Color(0xFF475467)
+                                )
+                            },
+                            onClick = {
+                                moreMenuExpanded = false
+                                onRetentionClick()
+                            },
+                            contentPadding = PaddingValues(
+                                horizontal = 16.dp,
+                                vertical = 10.dp
+                            )
+                        )
+
+                        HorizontalDivider(color = Color(0xFFF2F4F7))
+
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    "Monthly Chat Filter",
+                                    color = Color(0xFF182230),
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    Icons.Outlined.CalendarMonth,
+                                    contentDescription = null,
+                                    tint = Color(0xFF475467)
+                                )
+                            },
+                            onClick = {
+                                moreMenuExpanded = false
+                                onMonthClick()
+                            },
+                            contentPadding = PaddingValues(
+                                horizontal = 16.dp,
+                                vertical = 10.dp
+                            )
+                        )
+                    }
                 }
             }
         }

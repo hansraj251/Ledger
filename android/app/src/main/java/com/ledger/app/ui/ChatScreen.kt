@@ -223,6 +223,7 @@ fun ChatScreen(
     var groupManageOpen by remember { mutableStateOf(false) }
     var groupAddMembersOpen by remember { mutableStateOf(false) }
     var groupDetails by remember { mutableStateOf<ChatGroupDetails?>(null) }
+    var groupAvatarUploading by remember { mutableStateOf(false) }
     var groupEditName by remember { mutableStateOf("") }
     var manageSearchEmail by remember { mutableStateOf("") }
     var manageSearchResults by remember { mutableStateOf<List<ChatPerson>>(emptyList()) }
@@ -257,6 +258,24 @@ fun ChatScreen(
                 myProfileAvatar = repository.uploadMyAvatar(uri)
             } catch (e: Exception) { error = e.message ?: "Profile photo could not be uploaded." }
             finally { myAvatarUploading = false }
+        }
+    }
+    val groupAvatarPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        val conversationId = groupDetails?.conversationId
+        if (uri != null && conversationId != null) scope.launch {
+            groupAvatarUploading = true
+            error = null
+            try {
+                repository.uploadGroupAvatar(conversationId, uri)
+                groupDetails = repository.groupDetails(conversationId)
+                val latestInbox = repository.inbox()
+                conversations = latestInbox
+                selected = latestInbox.firstOrNull { it.id == conversationId }
+            } catch (e: Exception) {
+                error = e.message ?: "Group photo could not be uploaded."
+            } finally {
+                groupAvatarUploading = false
+            }
         }
     }
     // Internet availability and Ledger Online authentication are separate states.
@@ -1225,7 +1244,7 @@ fun ChatScreen(
                         isGroup = chat.type == "group",
                         canOpenIdentity = chat.type == "direct" || chat.requestStatus == "accepted",
                         isPendingInvitation = chat.type == "group" && chat.requestStatus == "pending",
-                        avatarUrl = if (chat.type == "direct") profilesByUserId[chat.peerUserId]?.avatarUrl.orEmpty() else "",
+                        avatarUrl = if (chat.type == "direct") profilesByUserId[chat.peerUserId]?.avatarUrl.orEmpty() else chat.avatarUrl,
                         subtitle = headerSubtitle,
                         isOnline = headerIsOnline,
                         onBack = { closeConversation() },
@@ -1514,7 +1533,12 @@ fun ChatScreen(
                 if (visibleMessages.isEmpty() && !conversationLoading && chat.requestStatus == "accepted") {
                     Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            ChatAvatar(chat.title, isGroup = chat.type == "group", size = 68, avatarUrl = profilesByUserId[chat.peerUserId]?.avatarUrl.orEmpty())
+                            ChatAvatar(
+                                chat.title,
+                                isGroup = chat.type == "group",
+                                size = 68,
+                                avatarUrl = if (chat.type == "group") chat.avatarUrl else profilesByUserId[chat.peerUserId]?.avatarUrl.orEmpty()
+                            )
                             Text(
                                 when {
                                     messageSearchQuery.isNotBlank() -> "No matching messages"
@@ -2050,7 +2074,7 @@ fun ChatScreen(
                             IconButton(onClick = { groupManageOpen = false }) {
                                 Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back", tint = Color(0xFF344054))
                             }
-                            ChatAvatar(details.title, isGroup = true, size = 46)
+                            ChatAvatar(details.title, isGroup = true, size = 46, avatarUrl = details.avatarUrl)
                             Column(Modifier.weight(1f).padding(start = 12.dp)) {
                                 Text("Group settings", fontWeight = FontWeight.Bold, color = Color(0xFF182230), style = MaterialTheme.typography.titleLarge)
                                 Text(details.title, color = Color(0xFF667085), style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -2058,7 +2082,42 @@ fun ChatScreen(
                         }
                         HorizontalDivider(color = Color(0xFFEAECF0))
                         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        if (details.isOwner) {
+                            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                ChatAvatar(details.title, isGroup = true, size = 112, avatarUrl = details.avatarUrl)
+                                if (details.isOwner) {
+                                    Button(onClick = { groupAvatarPicker.launch("image/*") }, enabled = !groupAvatarUploading && !busy) {
+                                        Text(when {
+                                            groupAvatarUploading -> "Uploading…"
+                                            details.avatarUrl.isBlank() -> "Add group photo"
+                                            else -> "Change group photo"
+                                        })
+                                    }
+                                    if (details.avatarUrl.isNotBlank()) {
+                                        TextButton(onClick = {
+                                            scope.launch {
+                                                groupAvatarUploading = true
+                                                error = null
+                                                try {
+                                                    repository.removeGroupAvatar(details.conversationId)
+                                                    groupDetails = repository.groupDetails(details.conversationId)
+                                                    val latestInbox = repository.inbox()
+                                                    conversations = latestInbox
+                                                    selected = latestInbox.firstOrNull { it.id == details.conversationId }
+                                                } catch (e: Exception) {
+                                                    error = e.message ?: "Group photo could not be removed."
+                                                } finally {
+                                                    groupAvatarUploading = false
+                                                }
+                                            }
+                                        }, enabled = !groupAvatarUploading) {
+                                            Text("Remove photo", color = Color(0xFFB42318))
+                                        }
+                                    }
+                                } else {
+                                    Text("Group photo", color = Color(0xFF667085), style = MaterialTheme.typography.labelMedium)
+                                }
+                            }
+                            if (details.isOwner) {
                             OutlinedTextField(
                                 value = groupEditName,
                                 onValueChange = { groupEditName = it },
@@ -3835,10 +3894,8 @@ private fun ChatConversationHeader(
                     DropdownMenu(
                         expanded = moreMenuExpanded,
                         onDismissRequest = { moreMenuExpanded = false },
-                        modifier = Modifier.background(
-                            Color.White,
-                            RoundedCornerShape(16.dp)
-                        )
+                        shape = RoundedCornerShape(0.dp),
+                        modifier = Modifier.background(Color.White, RoundedCornerShape(0.dp))
                     ) {
                         DropdownMenuItem(
                             text = {
@@ -3922,7 +3979,12 @@ private fun ChatConversationCard(
         elevation = CardDefaults.cardElevation(defaultElevation = if (isSelected) 2.dp else 1.dp)
     ) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 13.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
-            ChatAvatar(item.title, isGroup = item.type == "group", size = 52, avatarUrl = avatarUrl)
+            ChatAvatar(
+                item.title,
+                isGroup = item.type == "group",
+                size = 52,
+                avatarUrl = if (item.type == "group") item.avatarUrl else avatarUrl
+            )
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {

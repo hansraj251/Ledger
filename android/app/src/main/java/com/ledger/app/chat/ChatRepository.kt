@@ -67,7 +67,8 @@ data class ChatConversation(
     val updatedAt: String,
     val peerUserId: String = "",
     val isBlockedByMe: Boolean = false,
-    val isBlockedByPeer: Boolean = false
+    val isBlockedByPeer: Boolean = false,
+    val avatarUrl: String = ""
 )
 
 data class ChatPerson(val userId: String, val email: String, val displayName: String, val avatarUrl: String = "")
@@ -142,7 +143,8 @@ data class ChatGroupDetails(
     val title: String,
     val ownerId: String,
     val currentUserId: String,
-    val members: List<ChatGroupMember>
+    val members: List<ChatGroupMember>,
+    val avatarUrl: String = ""
 ) {
     val isOwner: Boolean get() = ownerId == currentUserId
 }
@@ -578,7 +580,7 @@ class ChatRepository(context: Context) {
             val j = e.jsonObject
             ChatConversation(j.str("id"), j.str("type"), j.str("title"), j.str("category"),
                 j.str("request_status"), j.str("last_message"), j.str("updated_at"),
-                j.str("peer_user_id"), j.bool("is_blocked_by_me"), j.bool("is_blocked_by_peer"))
+                j.str("peer_user_id"), j.bool("is_blocked_by_me"), j.bool("is_blocked_by_peer"), j.str("avatar_url"))
         }
         currentUserId()?.let { saveInboxCache(it, items) }
         return items
@@ -771,6 +773,31 @@ class ChatRepository(context: Context) {
         }
 
         return client.storage.from("chat-avatars").publicUrl(path)
+    }
+
+    suspend fun uploadGroupAvatar(conversationId: String, uri: Uri): String {
+        requireUser()
+        val ownerId = currentUserId() ?: error("Ledger Online account is not connected.")
+        val bytes = prepareAvatarImage(uri)
+        val path = "$ownerId/groups/$conversationId/group-${System.currentTimeMillis()}.jpg"
+        client.storage.from("chat-avatars").upload(path, bytes) {
+            upsert = false
+            contentType = io.ktor.http.ContentType.parse("image/jpeg")
+        }
+        val url = client.storage.from("chat-avatars").publicUrl(path)
+        client.postgrest.rpc("chat_update_group_avatar", buildJsonObject {
+            put("p_conversation_id", conversationId)
+            put("p_avatar_url", url)
+        }).decodeAs<Boolean>()
+        return url
+    }
+
+    suspend fun removeGroupAvatar(conversationId: String) {
+        requireUser()
+        client.postgrest.rpc("chat_update_group_avatar", buildJsonObject {
+            put("p_conversation_id", conversationId)
+            put("p_avatar_url", JsonNull)
+        }).decodeAs<Boolean>()
     }
 
     suspend fun searchUsers(email: String): List<ChatPerson> {
@@ -1595,7 +1622,8 @@ class ChatRepository(context: Context) {
             title = j.str("title"),
             ownerId = j.str("owner_id"),
             currentUserId = j.str("current_user_id"),
-            members = membersWithAvatars
+            members = membersWithAvatars,
+            avatarUrl = j.str("avatar_url")
         )
         saveGroupDetailsCache(details)
         return details

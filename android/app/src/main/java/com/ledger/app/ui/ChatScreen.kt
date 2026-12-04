@@ -1373,36 +1373,51 @@ fun ChatScreen(
                                     placeholder = { Text(if (editMessageTarget != null) "Edit message…" else "Write a message…") },
                                     singleLine = true,
                                     shape = RoundedCornerShape(22.dp),
+                                    trailingIcon = {
+                                        Box(
+                                            modifier = Modifier
+                                                .padding(end = 5.dp)
+                                                .clip(RoundedCornerShape(12.dp))
+                                                .clickable(enabled = editMessageTarget == null) {
+                                                    timerMinutesDraft = ((messageTimerSeconds ?: 60) / 60)
+                                                        .coerceIn(1, 1_440)
+                                                    timerPickerOpen = true
+                                                }
+                                                .padding(horizontal = 7.dp, vertical = 5.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                            ) {
+                                                Icon(
+                                                    Icons.Outlined.AccessTime,
+                                                    contentDescription = if (messageTimerSeconds == null) {
+                                                        "Set message timer"
+                                                    } else {
+                                                        "Message timer: ${chatTimerDurationLabel(messageTimerSeconds!!)}"
+                                                    },
+                                                    tint = if (messageTimerSeconds != null) Color(0xFF175CD3)
+                                                    else Color(0xFF667085),
+                                                    modifier = Modifier.size(19.dp)
+                                                )
+                                                if (messageTimerSeconds != null) {
+                                                    Text(
+                                                        chatTimerDurationLabel(messageTimerSeconds!!),
+                                                        fontSize = 10.sp,
+                                                        color = Color(0xFF175CD3),
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        maxLines = 1
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    },
                                     colors = OutlinedTextFieldDefaults.colors(
                                         unfocusedContainerColor = Color(0xFFF7F8FA),
                                         focusedContainerColor = Color.White
                                     )
                                 )
-                                IconButton(
-                                    onClick = {
-                                        timerMinutesDraft = ((messageTimerSeconds ?: 60) / 60).coerceIn(1, 1_440)
-                                        timerPickerOpen = true
-                                    },
-                                    enabled = editMessageTarget == null,
-                                    modifier = Modifier.size(44.dp)
-                                ) {
-                                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                                        Icon(
-                                            Icons.Outlined.AccessTime,
-                                            contentDescription = if (messageTimerSeconds == null) "Set message timer" else "Message timer: ${chatTimerDurationLabel(messageTimerSeconds!!)}",
-                                            tint = if (messageTimerSeconds != null) Color(0xFF175CD3) else Color(0xFF667085),
-                                            modifier = Modifier.size(20.dp)
-                                        )
-                                        if (messageTimerSeconds != null) {
-                                            Text(
-                                                chatTimerDurationLabel(messageTimerSeconds!!),
-                                                fontSize = 8.sp,
-                                                color = Color(0xFF175CD3),
-                                                maxLines = 1
-                                            )
-                                        }
-                                    }
-                                }
                                 FilledIconButton(
                                     onClick = {
                                         val body = messageText.trim()

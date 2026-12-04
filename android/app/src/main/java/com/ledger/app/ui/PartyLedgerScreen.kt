@@ -2851,6 +2851,22 @@ private fun InterestAccountScreen(
     val formattedMaxAmount = String.format(
         java.util.Locale.US, "%.2f", maxRecordableAmount
     )
+
+    // Auto-fill the maximum for the currently selected direction.
+    // This also runs when the user switches direction, using the new direction's limit.
+    androidx.compose.runtime.LaunchedEffect(selectedType, validationNetInterest) {
+        val directionLimit = if (selectedType == "GAVE") {
+            maxOf(0.0, -validationNetInterest)
+        } else {
+            maxOf(0.0, validationNetInterest)
+        }
+        val roundedLimit =
+            kotlin.math.floor(directionLimit * 100.0 + 0.000001) / 100.0
+
+        amountText = if (roundedLimit > 0.0) {
+            String.format(java.util.Locale.US, "%.2f", roundedLimit)
+        } else ""
+    }
     val enteredAmount = amountText.trim().toDoubleOrNull()
     val exceedsPending = enteredAmount != null &&
         enteredAmount > maxRecordableAmount + 1e-9
@@ -3030,6 +3046,9 @@ title = { Text("Delete interest record?") },
                                 selected = selectedType == "GAVE",
                                 onClick = {
                                     selectedType = "GAVE"
+                                    amountText = if (maxRecordableAmount > 0.0) {
+                                        String.format(java.util.Locale.US, "%.2f", maxRecordableAmount)
+                                    } else ""
                                     validationError = ""
                                 },
                                 label = { Text("Int. You Gave") },
@@ -3039,6 +3058,9 @@ title = { Text("Delete interest record?") },
                                 selected = selectedType == "GOT",
                                 onClick = {
                                     selectedType = "GOT"
+                                    amountText = if (maxRecordableAmount > 0.0) {
+                                        String.format(java.util.Locale.US, "%.2f", maxRecordableAmount)
+                                    } else ""
                                     validationError = ""
                                 },
                                 label = { Text("Int. You Got") },

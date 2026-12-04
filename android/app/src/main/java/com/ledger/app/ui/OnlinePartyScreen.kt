@@ -1489,9 +1489,21 @@ private fun OnlinePartyInterestAccountPage(
     var note by remember { mutableStateOf("") }
     val position = data.interestPosition
     val maximum = if (direction == "GOT") position.remainingReceivable else position.remainingPayable
+
+    // Match the two-decimal amount displayed to the user.
+    val maximumForEntry = kotlin.math.round(maximum * 100.0) / 100.0
+
+    // Auto-fill on page opening and whenever the selected direction/balance changes.
+    androidx.compose.runtime.LaunchedEffect(direction, maximum) {
+        amount = if (maximumForEntry > 0.0) {
+            String.format(java.util.Locale.US, "%.2f", maximumForEntry)
+        } else ""
+    }
+
     val amountValue = amount.toDoubleOrNull()
     val canSubmit = !busy && amountValue != null && amountValue > 0.0 &&
-        amountValue <= maximum + 0.0000001 && runCatching { LocalDate.parse(date) }.isSuccess
+        amountValue <= maximumForEntry + 0.0000001 &&
+        runCatching { LocalDate.parse(date) }.isSuccess
 
     LazyColumn(
         modifier = modifier,
@@ -1569,7 +1581,12 @@ private fun OnlinePartyInterestAccountPage(
                     Text("Add Interest Record", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(
-                            onClick = { direction = "GAVE" },
+                            onClick = {
+                                direction = "GAVE"
+                                amount = if (position.remainingPayable > 0.0) {
+                                    String.format(java.util.Locale.US, "%.2f", position.remainingPayable)
+                                } else ""
+                            },
                             modifier = Modifier.weight(1f),
                             colors = if (direction == "GAVE") androidx.compose.material3.ButtonDefaults.buttonColors(
                                 containerColor = MaterialTheme.colorScheme.errorContainer,
@@ -1580,7 +1597,12 @@ private fun OnlinePartyInterestAccountPage(
                             )
                         ) { Text("Int. You Gave") }
                         Button(
-                            onClick = { direction = "GOT" },
+                            onClick = {
+                                direction = "GOT"
+                                amount = if (position.remainingReceivable > 0.0) {
+                                    String.format(java.util.Locale.US, "%.2f", position.remainingReceivable)
+                                } else ""
+                            },
                             modifier = Modifier.weight(1f),
                             colors = if (direction == "GOT") androidx.compose.material3.ButtonDefaults.buttonColors(
                                 containerColor = MaterialTheme.colorScheme.tertiaryContainer,

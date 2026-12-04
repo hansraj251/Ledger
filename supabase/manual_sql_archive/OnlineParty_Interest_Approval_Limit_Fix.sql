@@ -244,6 +244,8 @@ BEGIN
             v_max_interest := v_interest_position.remaining_payable;
         END IF;
 
+        v_max_interest := round(coalesce(v_max_interest, 0), 2);
+
         IF v_amount > v_max_interest THEN
             RAISE EXCEPTION
                 'Interest amount exceeds the remaining available balance. Maximum allowed: %',
@@ -323,6 +325,8 @@ BEGIN
         ELSE
             v_max_interest := v_interest_position.remaining_payable;
         END IF;
+
+        v_max_interest := round(coalesce(v_max_interest, 0), 2);
 
         IF v_new_interest_amount > v_max_interest THEN
             RAISE EXCEPTION

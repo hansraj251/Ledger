@@ -871,9 +871,37 @@ fun OnlinePartyScreen(
                                         withContext(Dispatchers.IO) {
                                             repository.respondRequest(requestId, approve, responseNote)
                                         }
-                                        refreshLedger(activeConnection)
+                                        // Keep the request locked until the refreshed data arrives.
+                                        ledger = withContext(Dispatchers.IO) {
+                                            repository.loadLedger(activeConnection.id)
+                                        }
                                     } catch (e: Exception) {
-                                        val interestLimitMessage = interestApprovalLimitMessage(e)
+                                        val alreadyResolved = generateSequence<Throwable>(e) { it.cause }
+                                            .any {
+                                                it.message.orEmpty().contains(
+                                                    "This request is no longer pending",
+                                                    ignoreCase = true
+                                                )
+                                            }
+
+                                        if (alreadyResolved) {
+                                            // Another action already processed this request.
+                                            // Refresh silently instead of showing a duplicate-action error.
+                                            clearOnlinePartyError()
+                                            try {
+                                                ledger = withContext(Dispatchers.IO) {
+                                                    repository.loadLedger(activeConnection.id)
+                                                }
+                                            } catch (refreshError: Exception) {
+                                                handleOnlinePartyError(
+                                                    refreshError,
+                                                    "Unable to refresh this party ledger."
+                                                ) {
+                                                    refreshLedger(activeConnection)
+                                                }
+                                            }
+                                        } else {
+                                            val interestLimitMessage = interestApprovalLimitMessage(e)
                                         if (interestLimitMessage != null) {
                                             clearOnlinePartyError()
                                             snackbarHostState.showSnackbar(
@@ -893,6 +921,7 @@ fun OnlinePartyScreen(
                                                 errorIsFriendly = isFriendlyOnlinePartyValidationError(e)
                                                 retryAction = null
                                             }
+                                        }
                                         }
                                     } finally {
                                         busy = false

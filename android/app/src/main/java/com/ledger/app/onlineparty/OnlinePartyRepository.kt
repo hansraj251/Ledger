@@ -6,6 +6,7 @@ import io.github.jan.supabase.postgrest.from
 import io.github.jan.supabase.postgrest.postgrest
 import io.github.jan.supabase.postgrest.rpc
 import com.ledger.app.cloudgroup.CloudSupabaseClient
+import com.ledger.app.cloudgroup.CloudOnlineSession
 import com.ledger.app.chat.ChatRepository
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.decodeFromString
@@ -353,12 +354,11 @@ class OnlinePartyRepository(context: Context) {
     }
 
     /**
-     * Restore the persisted Supabase session before Online Party reads.
-     * This prevents a foreground/resume request from falling back to the anon role
-     * while the auth plugin is still restoring its stored session.
+     * Wait for the app-wide Supabase session restoration. The shared Auth plugin
+     * owns persistence and automatic refresh; repositories never reload storage.
      */
     suspend fun restoreAuthenticatedSession(): String {
-        client.auth.loadFromStorage()
+        CloudOnlineSession.awaitInitialized()
         return client.auth.currentUserOrNull()?.id
             ?: error("Your Online Account session could not be restored. Please reconnect and try again.")
     }

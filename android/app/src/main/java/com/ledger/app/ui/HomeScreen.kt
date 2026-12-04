@@ -417,15 +417,21 @@ onSalesClick: () -> Unit = {},
     var onlinePartiesError by remember { mutableStateOf<String?>(null) }
     var onlinePartyActionBusy by remember { mutableStateOf(false) }
     var onlinePartyRefreshTrigger by remember { mutableStateOf(0) }
-    var onlinePartyApprovalInbox by remember(approvalInboxPrefs, cachedOnlinePartyUserId) {
-        mutableStateOf(loadCachedHomeApprovalInbox(approvalInboxPrefs, cachedOnlinePartyUserId, "online_party"))
+    // Resolve the cache key from the restored session as soon as it becomes available.
+    // Updates mode must not suppress the local snapshot: render it first, then refresh.
+    val approvalInboxCacheUserId = cloudUser?.userId ?: cachedOnlinePartyUserId
+    var onlinePartyApprovalInbox by remember(approvalInboxPrefs, approvalInboxCacheUserId) {
+        mutableStateOf(loadCachedHomeApprovalInbox(approvalInboxPrefs, approvalInboxCacheUserId, "online_party"))
     }
-    var onlineGroupApprovalInbox by remember(approvalInboxPrefs, cachedOnlinePartyUserId) {
-        mutableStateOf(loadCachedHomeApprovalInbox(approvalInboxPrefs, cachedOnlinePartyUserId, "online_groups"))
+    var onlineGroupApprovalInbox by remember(approvalInboxPrefs, approvalInboxCacheUserId) {
+        mutableStateOf(loadCachedHomeApprovalInbox(approvalInboxPrefs, approvalInboxCacheUserId, "online_groups"))
     }
-    var attendanceApprovalInbox by remember(approvalInboxPrefs, cachedOnlinePartyUserId) {
-        mutableStateOf(loadCachedHomeApprovalInbox(approvalInboxPrefs, cachedOnlinePartyUserId, "attendance"))
+    var attendanceApprovalInbox by remember(approvalInboxPrefs, approvalInboxCacheUserId) {
+        mutableStateOf(loadCachedHomeApprovalInbox(approvalInboxPrefs, approvalInboxCacheUserId, "attendance"))
     }
+    var updatesInboxLoading by remember { mutableStateOf(false) }
+    var updatesInboxError by remember { mutableStateOf<String?>(null) }
+    var updatesActionBusyActions by remember { mutableStateOf<Map<String, Boolean>>(emptyMap()) }
     var onlineGroups by remember {
         mutableStateOf(cachedOnlineGroups.orEmpty())
     }
@@ -739,6 +745,7 @@ onSalesClick: () -> Unit = {},
     }
 
     LaunchedEffect(onlineSessionResolved, cloudUser?.userId, onlinePartyRefreshTrigger) {
+        if (showAttendanceInvitesInUpdates) return@LaunchedEffect
         if (!onlineSessionResolved) return@LaunchedEffect
 
         // Do not attempt Online Party session restoration when no Ledger Online
@@ -883,6 +890,7 @@ onSalesClick: () -> Unit = {},
     // Owner attendance mark requests use the same Ledger Online session as Online Groups.
     // Only accounts that own an attendance workplace are allowed into this inbox.
     LaunchedEffect(cloudUser?.userId, onlineSessionResolved, onlinePartyRefreshTrigger) {
+        if (showAttendanceInvitesInUpdates) return@LaunchedEffect
         if (!onlineSessionResolved) return@LaunchedEffect
 
         val userId = cloudUser?.userId
@@ -921,6 +929,7 @@ onSalesClick: () -> Unit = {},
     }
 
     LaunchedEffect(onlineSessionResolved, onlineGroups, cloudUser?.userId, onlineGroupsLoadTrigger) {
+        if (showAttendanceInvitesInUpdates) return@LaunchedEffect
         if (!onlineSessionResolved) return@LaunchedEffect
         val userId = cloudUser?.userId ?: return@LaunchedEffect
         try {
@@ -966,6 +975,156 @@ onSalesClick: () -> Unit = {},
             throw cancelled
         } catch (_: Exception) {
             // Retain the last successful inbox snapshot during temporary network failures.
+        }
+    }
+
+    // Updates is deliberately independent from Home's cached inboxes and preloaded groups.
+    // Every refresh reads the current user's RLS-scoped rows directly from Supabase.
+    LaunchedEffect(showAttendanceInvitesInUpdates, onlineSessionResolved, cloudUser?.userId, onlinePartyRefreshTrigger, onlineGroupsLoadTrigger) {
+        if (!showAttendanceInvitesInUpdates) return@LaunchedEffect
+        if (!onlineSessionResolved || cloudUser?.userId.isNullOrBlank()) {
+            onlinePartyApprovalInbox = emptyList()
+            onlineGroupApprovalInbox = emptyList()
+            attendanceApprovalInbox = emptyList()
+            updatesInboxLoading = false
+            updatesInboxError = null
+            return@LaunchedEffect
+        }
+
+        updatesInboxLoading = true
+        updatesInboxError = null
+        try {
+            val result = withContext(Dispatchers.IO) {
+                val userId = onlinePartyRepository.currentUserId()
+
+                val partyItems = buildList {
+                    val connections = onlinePartyRepository.loadConnections()
+                    val cachedPartyNames = onlinePartyRepository.cachedPartyNames(userId, connections)
+                    connections.filter { it.status == "accepted" }.forEach { connection ->
+                        val ledger = onlinePartyRepository.loadLedger(connection.id)
+                        val otherUserId = if (connection.inviterUserId == userId) connection.inviteeUserId else connection.inviterUserId
+                        val otherParty = otherUserId?.let { cachedPartyNames[it] }
+                            ?.takeIf { it.isNotBlank() }
+                            ?: if (connection.inviterUserId == userId) connection.inviteeEmail else "Connected party"
+                        ledger.requests.filter { it.status == "pending" }.forEach { request ->
+                            val outgoing = request.requesterId == userId
+                            val hasMyPendingApproval = ledger.approvals.any { approval ->
+                                approval.requestId == request.id &&
+                                    approval.approverId == userId &&
+                                    approval.approvalStatus == "pending"
+                            }
+                            if (outgoing || hasMyPendingApproval) {
+                                val amount = request.proposedData["amount"]?.toString()?.trim('"')
+                                val note = request.proposedData["note"]?.toString()?.trim('"')
+                                val summary = buildList {
+                                    add(request.requestType.replace('_', ' ').replaceFirstChar { it.uppercase() })
+                                    amount?.toDoubleOrNull()?.let {
+                                        add(CurrencySettings.symbol + java.text.NumberFormat.getNumberInstance(java.util.Locale("en", "IN")).format(it))
+                                    }
+                                    note?.takeIf { it.isNotBlank() && it != "null" }?.let { add(it) }
+                                }.joinToString(" • ")
+                                add(HomeApprovalInboxItem(
+                                    id = "updates-party-${request.id}",
+                                    source = "Online Party",
+                                    title = otherParty,
+                                    detail = if (outgoing) "Sent request • $summary" else "Your approval required • $summary",
+                                    connectionId = connection.id,
+                                    requestId = request.id,
+                                    outgoing = outgoing
+                                ))
+                            }
+                        }
+                    }
+                }
+
+                val groupItems = buildList {
+                    val groups = cloudGroupRepository.loadGroups()
+                    groups.forEach { group ->
+                        val members = cloudGroupRepository.loadMembers(group.id)
+                        val myMember = members.firstOrNull { it.userId == userId && it.status == "joined" }
+                            ?: return@forEach
+                        val expenseData = cloudGroupRepository.loadGroupExpenses(group.id)
+                        expenseData.pendingRequests.filter { it.status == "pending" }.forEach { request ->
+                            val outgoing = request.createdBy == userId
+                            val hasMyPendingApproval = expenseData.approvals.any { approval ->
+                                approval.requestId == request.id &&
+                                    approval.revision == request.revision &&
+                                    approval.memberId == myMember.id &&
+                                    approval.approvalStatus == "pending"
+                            }
+                            if (outgoing || hasMyPendingApproval) {
+                                val amount = CurrencySettings.symbol + java.text.NumberFormat.getNumberInstance(java.util.Locale("en", "IN")).format(request.amount)
+                                val actionText = if (outgoing) "Sent request • Awaiting group approval" else "Your approval required"
+                                add(HomeApprovalInboxItem(
+                                    id = "updates-group-${request.id}",
+                                    source = "Online Group",
+                                    title = group.name,
+                                    detail = "$actionText • ${request.title} • $amount",
+                                    groupId = group.id,
+                                    requestId = request.id,
+                                    outgoing = outgoing
+                                ))
+                            }
+                        }
+                    }
+                }
+
+                val attendanceRepository = AttendanceRepository()
+                val myStaffById = try {
+                    attendanceRepository.fetchMyStaff().associateBy { it.id }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    emptyMap()
+                }
+                val myRequests = attendanceRepository.fetchMyAttendanceRequests()
+                    .filter { it.status == "pending" && it.requestedByUserId == userId }
+                val ownerRequests = if (attendanceRepository.hasOwnerAttendanceAccess()) {
+                    attendanceRepository.fetchOwnerAttendanceRequests()
+                } else emptyList()
+                val staffById = if (ownerRequests.isNotEmpty()) {
+                    attendanceRepository.fetchOwnerStaff().associateBy { it.id }
+                } else emptyMap()
+                val attendanceItems = buildList {
+                    myRequests.forEach { request ->
+                        val staffName = myStaffById[request.staffId]?.displayName ?: "My attendance"
+                        add(HomeApprovalInboxItem(
+                            id = "updates-attendance-sent-${request.id}",
+                            source = "Attendance",
+                            title = staffName,
+                            detail = "Sent attendance request • ${request.attendanceDate}",
+                            requestId = request.id,
+                            outgoing = true
+                        ))
+                    }
+                    ownerRequests.filterNot { it.requestedByUserId == userId }.forEach { request ->
+                        val staffName = staffById[request.staffId]?.displayName?.takeIf { it.isNotBlank() } ?: "Staff attendance"
+                        add(HomeApprovalInboxItem(
+                            id = "updates-attendance-owner-${request.id}",
+                            source = "Attendance",
+                            title = staffName,
+                            detail = "Approval required • ${request.attendanceDate}",
+                            requestId = request.id,
+                            outgoing = false
+                        ))
+                    }
+                }
+                Triple(partyItems, groupItems, attendanceItems)
+            }
+            onlinePartyApprovalInbox = result.first
+            onlineGroupApprovalInbox = result.second
+            attendanceApprovalInbox = result.third
+            saveCachedHomeApprovalInbox(approvalInboxPrefs, cloudUser?.userId, "online_party", result.first)
+            saveCachedHomeApprovalInbox(approvalInboxPrefs, cloudUser?.userId, "online_groups", result.second)
+            saveCachedHomeApprovalInbox(approvalInboxPrefs, cloudUser?.userId, "attendance", result.third)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            // Keep the cached inbox visible; a temporary refresh failure must not
+            // turn a previously populated Updates screen into an empty one.
+            updatesInboxError = error.message ?: "Unable to refresh pending updates."
+        } finally {
+            updatesInboxLoading = false
         }
     }
 
@@ -2959,6 +3118,491 @@ item {
                 }
             }
 
+            if (showAttendanceInvitesInUpdates) {
+                val allUpdates = onlinePartyApprovalInbox + onlineGroupApprovalInbox + attendanceApprovalInbox
+                // Keep Attendance requests first; move Online Party and Online Group
+                // requests to the bottom of each Updates list.
+                val incoming = allUpdates.filterNot { it.outgoing }.sortedBy {
+                    if (it.source == "Online Party" || it.source == "Online Group") 1 else 0
+                }
+                val outgoing = allUpdates.filter { it.outgoing }.sortedBy {
+                    if (it.source == "Online Party" || it.source == "Online Group") 1 else 0
+                }
+                item(key = "updates-live-inbox") {
+                    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        if (updatesInboxLoading && allUpdates.isEmpty()) {
+                            Box(Modifier.fillMaxWidth().padding(vertical = 28.dp), contentAlignment = Alignment.Center) {
+                                CircularProgressIndicator()
+                            }
+                        }
+                        updatesInboxError?.let { error ->
+                            Text(error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                        }
+                        @androidx.compose.runtime.Composable
+                        fun UpdatesActionButtons(request: HomeApprovalInboxItem) {
+                            if (!request.outgoing) {
+                                val isActionBusy = request.id in updatesActionBusyActions
+
+                                fun completeLocalUpdate() {
+                                    onlinePartyApprovalInbox = onlinePartyApprovalInbox.filterNot { it.id == request.id }
+                                    onlineGroupApprovalInbox = onlineGroupApprovalInbox.filterNot { it.id == request.id }
+                                    attendanceApprovalInbox = attendanceApprovalInbox.filterNot { it.id == request.id }
+
+                                    val userId = cloudUser?.userId
+                                    saveCachedHomeApprovalInbox(approvalInboxPrefs, userId, "online_party", onlinePartyApprovalInbox)
+                                    saveCachedHomeApprovalInbox(approvalInboxPrefs, userId, "online_groups", onlineGroupApprovalInbox)
+                                    saveCachedHomeApprovalInbox(approvalInboxPrefs, userId, "attendance", attendanceApprovalInbox)
+                                }
+
+                                fun submitDecision(approve: Boolean) {
+                                    // Lock synchronously before launching the coroutine so rapid
+                                    // repeated taps cannot enqueue duplicate server mutations.
+                                    if (request.id in updatesActionBusyActions) return
+                                    updatesActionBusyActions = updatesActionBusyActions + (request.id to approve)
+                                    updatesInboxError = null
+
+                                    scope.launch {
+                                        try {
+                                            withContext(Dispatchers.IO) {
+                                                when (request.source) {
+                                                    "Online Party" -> onlinePartyRepository.respondRequest(request.requestId, approve)
+                                                    "Online Group" -> cloudGroupRepository.respondToGroupExpenseApproval(
+                                                        request.groupId!!,
+                                                        request.requestId,
+                                                        approve
+                                                    )
+                                                    "Attendance" -> {
+                                                        val repository = AttendanceRepository()
+                                                        if (approve) {
+                                                            repository.approveOwnerAttendanceRequest(request.requestId)
+                                                        } else {
+                                                            repository.rejectOwnerAttendanceRequest(request.requestId)
+                                                        }
+                                                    }
+                                                }
+                                            }
+
+                                            // The server has confirmed the decision. Remove the item
+                                            // immediately instead of waiting for a second inbox fetch.
+                                            completeLocalUpdate()
+                                            onlinePartyRefreshTrigger++
+                                            onlineGroupsLoadTrigger++
+                                        } catch (error: CancellationException) {
+                                            throw error
+                                        } catch (error: Exception) {
+                                            updatesInboxError = error.message ?: if (approve) {
+                                                "Unable to approve request."
+                                            } else {
+                                                "Unable to reject request."
+                                            }
+                                        } finally {
+                                            updatesActionBusyActions = updatesActionBusyActions - request.id
+                                        }
+                                    }
+                                }
+
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    TextButton(
+                                        enabled = !isActionBusy,
+                                        onClick = { submitDecision(true) }
+                                    ) {
+                                        Text(if (updatesActionBusyActions[request.id] == true) "Please wait…" else "Approve")
+                                    }
+                                    TextButton(
+                                        enabled = !isActionBusy,
+                                        onClick = { submitDecision(false) }
+                                    ) {
+                                        Text(if (updatesActionBusyActions[request.id] == false) "Please wait…" else "Reject")
+                                    }
+                                }
+                            }
+                        }
+
+                        @androidx.compose.runtime.Composable
+                        fun OnlinePartyUpdateCard(request: HomeApprovalInboxItem) {
+                            Card(
+                                modifier = Modifier.fillMaxWidth().clickable { request.connectionId?.let(onOnlinePartyConnectionClick) },
+                                shape = RoundedCornerShape(18.dp),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                            ) {
+                                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(Icons.Outlined.Person, contentDescription = null, tint = Color(0xFF2563EB), modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(7.dp))
+                                        Text("Online Party request", style = MaterialTheme.typography.labelMedium, color = Color(0xFF2563EB), fontWeight = FontWeight.SemiBold)
+                                        Spacer(Modifier.weight(1f))
+                                        Text(if (request.outgoing) "Pending" else "Needs approval", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    Text(request.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                                    Text(request.detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    UpdatesActionButtons(request)
+                                }
+                            }
+                        }
+
+                        @androidx.compose.runtime.Composable
+                        fun OnlineGroupUpdateCard(request: HomeApprovalInboxItem) {
+                            Card(
+                                modifier = Modifier.fillMaxWidth().clickable { request.groupId?.let { onOnlineGroupApprovalClick(it, request.requestId) } },
+                                shape = RoundedCornerShape(18.dp),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                            ) {
+                                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(Icons.Outlined.Group, contentDescription = null, tint = Color(0xFF7C3AED), modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(7.dp))
+                                        Text("Online Group expense", style = MaterialTheme.typography.labelMedium, color = Color(0xFF7C3AED), fontWeight = FontWeight.SemiBold)
+                                        Spacer(Modifier.weight(1f))
+                                        Text(if (request.outgoing) "Pending" else "Needs approval", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    Text(request.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                                    Text(request.detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    UpdatesActionButtons(request)
+                                }
+                            }
+                        }
+
+                        @androidx.compose.runtime.Composable
+                        fun AttendanceUpdateCard(request: HomeApprovalInboxItem) {
+                            Card(
+                                modifier = Modifier.fillMaxWidth().clickable { onAttendanceClick() },
+                                shape = RoundedCornerShape(18.dp),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                            ) {
+                                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(Icons.Outlined.ReceiptLong, contentDescription = null, tint = Color(0xFF0F766E), modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(7.dp))
+                                        Text("Attendance request", style = MaterialTheme.typography.labelMedium, color = Color(0xFF0F766E), fontWeight = FontWeight.SemiBold)
+                                        Spacer(Modifier.weight(1f))
+                                        Text(if (request.outgoing) "Pending" else "Needs approval", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    Text(request.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                                    Text(request.detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    UpdatesActionButtons(request)
+                                }
+                            }
+                        }
+
+                        @androidx.compose.runtime.Composable
+                        fun RenderUpdatesCard(request: HomeApprovalInboxItem) {
+                            when (request.source) {
+                                "Online Party" -> OnlinePartyUpdateCard(request)
+                                "Online Group" -> OnlineGroupUpdateCard(request)
+                                else -> AttendanceUpdateCard(request)
+                            }
+                        }
+                        if (incoming.isNotEmpty()) {
+                            Text("Action Required (${incoming.size})", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+                            incoming.forEach { RenderUpdatesCard(it) }
+                        }
+                        if (outgoing.isNotEmpty()) {
+                            Text("Sent Requests – Pending (${outgoing.size})", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.SemiBold)
+                            outgoing.forEach { RenderUpdatesCard(it) }
+                        }
+                        if (!updatesInboxLoading && allUpdates.isEmpty() && updatesInboxError == null) {
+                            Text("You're all caught up. No pending requests.", modifier = Modifier.fillMaxWidth().padding(vertical = 30.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+                }
+            } else if (!hidePartyAndGroupSections && !ledgerPartyGroupOnlySections) {
+                val approvalInboxItems = onlinePartyApprovalInbox + onlineGroupApprovalInbox + attendanceApprovalInbox
+                if (approvalInboxItems.isNotEmpty()) {
+                    item(key = "home-approval-inbox") {
+                        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            val incoming = approvalInboxItems.filterNot { it.outgoing }
+                            val outgoing = approvalInboxItems.filter { it.outgoing }
+                            if (incoming.isNotEmpty()) {
+                                Text("Action Required (${incoming.size})", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                                incoming.forEach { request ->
+                                    Card(
+                                        modifier = Modifier.fillMaxWidth().clickable {
+                                            when {
+                                                request.source == "Attendance" -> onAttendanceClick()
+                                                request.groupId != null -> onOnlineGroupApprovalClick(request.groupId, request.requestId)
+                                                else -> request.connectionId?.let(onOnlinePartyConnectionClick)
+                                            }
+                                        },
+                                        shape = RoundedCornerShape(18.dp),
+                                        colors = CardDefaults.cardColors(containerColor = Color.White),
+                                        elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
+                                        border = BorderStroke(1.dp, Color(0xFFE8EDF4))
+                                    ) {
+                                        Column(
+                                            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+                                            verticalArrangement = Arrangement.spacedBy(7.dp)
+                                        ) {
+                                            Surface(
+                                                color = Color(0xFFF1F5F9),
+                                                shape = RoundedCornerShape(50)
+                                            ) {
+                                                Text(
+                                                    request.source.uppercase(),
+                                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                                                    color = Color(0xFF475569),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = FontWeight.SemiBold
+                                                )
+                                            }
+                                            Text(request.title, color = Color(0xFF172033), fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleSmall)
+                                            Text(request.detail, style = MaterialTheme.typography.bodySmall, color = Color(0xFF64748B))
+                                        }
+                                    }
+                                }
+                            }
+                            if (outgoing.isNotEmpty()) {
+                                Text("Sent Requests – Pending (${outgoing.size})", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                outgoing.forEach { request ->
+                                    Card(
+                                        modifier = Modifier.fillMaxWidth().clickable {
+                                            when {
+                                                request.source == "Attendance" -> onAttendanceClick()
+                                                request.groupId != null -> onOnlineGroupApprovalClick(request.groupId, request.requestId)
+                                                else -> request.connectionId?.let(onOnlinePartyConnectionClick)
+                                            }
+                                        },
+                                        shape = RoundedCornerShape(18.dp),
+                                        colors = CardDefaults.cardColors(containerColor = Color.White),
+                                        elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
+                                        border = BorderStroke(1.dp, Color(0xFFE8EDF4))
+                                    ) {
+                                        Column(
+                                            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+                                            verticalArrangement = Arrangement.spacedBy(7.dp)
+                                        ) {
+                                            Surface(
+                                                color = Color(0xFFF1F5F9),
+                                                shape = RoundedCornerShape(50)
+                                            ) {
+                                                Text(
+                                                    request.source.uppercase(),
+                                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                                                    color = Color(0xFF475569),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = FontWeight.SemiBold
+                                                )
+                                            }
+                                            Text(request.title, color = Color(0xFF172033), fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleSmall)
+                                            Text(request.detail, style = MaterialTheme.typography.bodySmall, color = Color(0xFF64748B))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (!hidePartyAndGroupSections && (activeHomeFilter == "All" || activeHomeFilter == "Groups")) {
+
+                items(
+                    items = visibleOnlineGroups,
+                    key = { "online-group-${it.id}" }
+                ) { group ->
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .combinedClickable(
+                                onClick = { onOnlineGroupClick(group.id) },
+                                onLongClick = { onOnlineGroupLongClick(group.id) }
+                            ),
+                        shape = RoundedCornerShape(18.dp),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.surface
+                        ),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 15.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Surface(
+                                modifier = Modifier.size(46.dp),
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.primaryContainer
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Group,
+                                        contentDescription = "Online Group",
+                                        tint = MaterialTheme.colorScheme.onPrimaryContainer
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = group.name,
+                                        modifier = Modifier.weight(1f),
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                                    )
+                                    Spacer(Modifier.width(6.dp))
+                                    Icon(
+                                        imageVector = Icons.Outlined.CloudDone,
+                                        contentDescription = "Online Group",
+                                        modifier = Modifier.size(17.dp),
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                                Spacer(Modifier.height(5.dp))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        text = "Total Expense",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Text(
+                                        text = CurrencySettings.symbol + java.text.NumberFormat.getNumberInstance(
+                                            CurrencySettings.selectedOption.locale
+                                        ).apply {
+                                            maximumFractionDigits = 0
+                                            roundingMode = java.math.RoundingMode.DOWN
+                                        }.format(
+                                            onlineGroupExpenseTotals[group.id] ?: 0.0
+                                        ),
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color(0xFF1565C0)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+
+            android.util.Log.d(
+                "StaffRenderDebug",
+                "TAB=$navigationSelectedTab | " +
+                    "staffCount=${staffMembers.size} | " +
+                    "visibleStaffCount=${visibleStaff.size} | " +
+                    "hideStaffSection=$hideStaffSection | " +
+                    "activeFilter=$activeHomeFilter"
+            )
+
+            if (!hideStaffSection && !hidePartyAndGroupSections && staffMembers.isNotEmpty()) {
+                items(items = visibleStaff, key = { "staff-${it.id}" }) { staff ->
+                    android.util.Log.d(
+                        "StaffItemDebug",
+                        "COMPOSED STAFF ITEM: id=${staff.id}, name=${staff.name}"
+                    )
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .combinedClickable(
+                                onClick = { onStaffClick(staff.id) },
+                                onLongClick = { onStaffLongClick(staff.id) }
+                            ),
+                        shape = RoundedCornerShape(18.dp),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.surface
+                        ),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 15.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Surface(
+                                modifier = Modifier.size(46.dp),
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.secondaryContainer
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.AccountCircle,
+                                        contentDescription = "Staff"
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(staff.name, fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    listOf(staff.role, staff.mobile)
+                                        .filter { it.isNotBlank() }
+                                        .joinToString(" • ").ifBlank { "Staff member" },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (uiState.isLoading) {
+                item {
+                    LoadingState()
+                }
+            } else if (
+                !hideHomeDashboardCards &&
+                !hidePartyAndGroupSections &&
+                visibleParties.isEmpty() &&
+                visibleGroups.isEmpty() &&
+                visibleOnlineGroups.isEmpty() &&
+                (hideStaffSection || visibleStaff.isEmpty()) &&
+                !isOnlineGroupsLoading &&
+                uiState.searchQuery.isNotBlank()
+            ) {
+                item {
+                    EmptyPartyState(
+                        hasSearch = uiState.searchQuery.isNotBlank(),
+                        onAddParty = {
+                            requestAddParty()
+                        }
+                    )
+                }
+            } else if (!hideHomeDashboardCards && !hidePartyAndGroupSections) {
+                items(items = visibleParties,
+                    key = {
+                        it.id
+                    }
+                ) { party ->
+                    PartyCard(
+                        party = party,
+                        avatarUrl = party.email.trim().lowercase().let {
+                            partyAvatarUrls[it].orEmpty()
+                        },
+                        balance = uiState.partyBalances[party.id] ?: 0.0,
+                        receivableEmiBalance = partyReceivableEmiBalances[party.id] ?: 0.0,
+                        payableEmiBalance = partyPayableEmiBalances[party.id] ?: 0.0,
+                        isPremium = isPremium,
+                        onClick = {
+                            onPartyClick(party)
+                        },
+                        onLongClick = {
+                            editPartyName = party.name
+                            editPartyMobile = party.mobile
+                            editPartyEmail = party.email
+                            editingParty = party
+                        }
+                    )
+                }
+            }
+
             if (!hidePartyAndGroupSections && (activeHomeFilter == "All" || activeHomeFilter == "Parties")) {
                 if (onlinePartiesError != null) {
                     item(key = "online-party-load-error") {
@@ -3270,297 +3914,6 @@ item {
                 }
             }
 
-            if (!hidePartyAndGroupSections && !ledgerPartyGroupOnlySections) {
-                val approvalInboxItems = onlinePartyApprovalInbox + onlineGroupApprovalInbox + attendanceApprovalInbox
-                if (approvalInboxItems.isNotEmpty()) {
-                    item(key = "home-approval-inbox") {
-                        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            val incoming = approvalInboxItems.filterNot { it.outgoing }
-                            val outgoing = approvalInboxItems.filter { it.outgoing }
-                            if (incoming.isNotEmpty()) {
-                                Text("Action Required (${incoming.size})", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-                                incoming.forEach { request ->
-                                    Card(
-                                        modifier = Modifier.fillMaxWidth().clickable {
-                                            when {
-                                                request.source == "Attendance" -> onAttendanceClick()
-                                                request.groupId != null -> onOnlineGroupApprovalClick(request.groupId, request.requestId)
-                                                else -> request.connectionId?.let(onOnlinePartyConnectionClick)
-                                            }
-                                        },
-                                        shape = RoundedCornerShape(18.dp),
-                                        colors = CardDefaults.cardColors(containerColor = Color.White),
-                                        elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
-                                        border = BorderStroke(1.dp, Color(0xFFE8EDF4))
-                                    ) {
-                                        Column(
-                                            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
-                                            verticalArrangement = Arrangement.spacedBy(7.dp)
-                                        ) {
-                                            Surface(
-                                                color = Color(0xFFF1F5F9),
-                                                shape = RoundedCornerShape(50)
-                                            ) {
-                                                Text(
-                                                    request.source.uppercase(),
-                                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
-                                                    color = Color(0xFF475569),
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    fontWeight = FontWeight.SemiBold
-                                                )
-                                            }
-                                            Text(request.title, color = Color(0xFF172033), fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleSmall)
-                                            Text(request.detail, style = MaterialTheme.typography.bodySmall, color = Color(0xFF64748B))
-                                        }
-                                    }
-                                }
-                            }
-                            if (outgoing.isNotEmpty()) {
-                                Text("Sent Requests – Pending (${outgoing.size})", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                outgoing.forEach { request ->
-                                    Card(
-                                        modifier = Modifier.fillMaxWidth().clickable {
-                                            when {
-                                                request.source == "Attendance" -> onAttendanceClick()
-                                                request.groupId != null -> onOnlineGroupApprovalClick(request.groupId, request.requestId)
-                                                else -> request.connectionId?.let(onOnlinePartyConnectionClick)
-                                            }
-                                        },
-                                        shape = RoundedCornerShape(18.dp),
-                                        colors = CardDefaults.cardColors(containerColor = Color.White),
-                                        elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
-                                        border = BorderStroke(1.dp, Color(0xFFE8EDF4))
-                                    ) {
-                                        Column(
-                                            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
-                                            verticalArrangement = Arrangement.spacedBy(7.dp)
-                                        ) {
-                                            Surface(
-                                                color = Color(0xFFF1F5F9),
-                                                shape = RoundedCornerShape(50)
-                                            ) {
-                                                Text(
-                                                    request.source.uppercase(),
-                                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
-                                                    color = Color(0xFF475569),
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    fontWeight = FontWeight.SemiBold
-                                                )
-                                            }
-                                            Text(request.title, color = Color(0xFF172033), fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleSmall)
-                                            Text(request.detail, style = MaterialTheme.typography.bodySmall, color = Color(0xFF64748B))
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            if (!hidePartyAndGroupSections && (activeHomeFilter == "All" || activeHomeFilter == "Groups")) {
-
-                items(
-                    items = visibleOnlineGroups,
-                    key = { "online-group-${it.id}" }
-                ) { group ->
-                    Card(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .combinedClickable(
-                                onClick = { onOnlineGroupClick(group.id) },
-                                onLongClick = { onOnlineGroupLongClick(group.id) }
-                            ),
-                        shape = RoundedCornerShape(18.dp),
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.surface
-                        ),
-                        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 15.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Surface(
-                                modifier = Modifier.size(46.dp),
-                                shape = CircleShape,
-                                color = MaterialTheme.colorScheme.primaryContainer
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.Group,
-                                        contentDescription = "Online Group",
-                                        tint = MaterialTheme.colorScheme.onPrimaryContainer
-                                    )
-                                }
-                            }
-                            Spacer(Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = group.name,
-                                        modifier = Modifier.weight(1f),
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1,
-                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
-                                    )
-                                    Spacer(Modifier.width(6.dp))
-                                    Icon(
-                                        imageVector = Icons.Outlined.CloudDone,
-                                        contentDescription = "Online Group",
-                                        modifier = Modifier.size(17.dp),
-                                        tint = MaterialTheme.colorScheme.primary
-                                    )
-                                }
-                                Spacer(Modifier.height(5.dp))
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Text(
-                                        text = "Total Expense",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                    Text(
-                                        text = CurrencySettings.symbol + java.text.NumberFormat.getNumberInstance(
-                                            CurrencySettings.selectedOption.locale
-                                        ).apply {
-                                            maximumFractionDigits = 0
-                                            roundingMode = java.math.RoundingMode.DOWN
-                                        }.format(
-                                            onlineGroupExpenseTotals[group.id] ?: 0.0
-                                        ),
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = Color(0xFF1565C0)
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-
-            android.util.Log.d(
-                "StaffRenderDebug",
-                "TAB=$navigationSelectedTab | " +
-                    "staffCount=${staffMembers.size} | " +
-                    "visibleStaffCount=${visibleStaff.size} | " +
-                    "hideStaffSection=$hideStaffSection | " +
-                    "activeFilter=$activeHomeFilter"
-            )
-
-            if (!hideStaffSection && !hidePartyAndGroupSections && staffMembers.isNotEmpty()) {
-                items(items = visibleStaff, key = { "staff-${it.id}" }) { staff ->
-                    android.util.Log.d(
-                        "StaffItemDebug",
-                        "COMPOSED STAFF ITEM: id=${staff.id}, name=${staff.name}"
-                    )
-                    Card(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .combinedClickable(
-                                onClick = { onStaffClick(staff.id) },
-                                onLongClick = { onStaffLongClick(staff.id) }
-                            ),
-                        shape = RoundedCornerShape(18.dp),
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.surface
-                        ),
-                        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 15.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Surface(
-                                modifier = Modifier.size(46.dp),
-                                shape = CircleShape,
-                                color = MaterialTheme.colorScheme.secondaryContainer
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.AccountCircle,
-                                        contentDescription = "Staff"
-                                    )
-                                }
-                            }
-                            Spacer(Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(staff.name, fontWeight = FontWeight.SemiBold)
-                                Text(
-                                    listOf(staff.role, staff.mobile)
-                                        .filter { it.isNotBlank() }
-                                        .joinToString(" • ").ifBlank { "Staff member" },
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            if (uiState.isLoading) {
-                item {
-                    LoadingState()
-                }
-            } else if (
-                !hideHomeDashboardCards &&
-                !hidePartyAndGroupSections &&
-                visibleParties.isEmpty() &&
-                visibleGroups.isEmpty() &&
-                visibleOnlineGroups.isEmpty() &&
-                (hideStaffSection || visibleStaff.isEmpty()) &&
-                !isOnlineGroupsLoading &&
-                uiState.searchQuery.isNotBlank()
-            ) {
-                item {
-                    EmptyPartyState(
-                        hasSearch = uiState.searchQuery.isNotBlank(),
-                        onAddParty = {
-                            requestAddParty()
-                        }
-                    )
-                }
-            } else if (!hideHomeDashboardCards && !hidePartyAndGroupSections) {
-                items(items = visibleParties,
-                    key = {
-                        it.id
-                    }
-                ) { party ->
-                    PartyCard(
-                        party = party,
-                        avatarUrl = party.email.trim().lowercase().let {
-                            partyAvatarUrls[it].orEmpty()
-                        },
-                        balance = uiState.partyBalances[party.id] ?: 0.0,
-                        receivableEmiBalance = partyReceivableEmiBalances[party.id] ?: 0.0,
-                        payableEmiBalance = partyPayableEmiBalances[party.id] ?: 0.0,
-                        isPremium = isPremium,
-                        onClick = {
-                            onPartyClick(party)
-                        },
-                        onLongClick = {
-                            editPartyName = party.name
-                            editPartyMobile = party.mobile
-                            editPartyEmail = party.email
-                            editingParty = party
-                        }
-                    )
-                }
-            }
         }
     }
 

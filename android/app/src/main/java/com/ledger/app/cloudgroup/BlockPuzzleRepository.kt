@@ -31,9 +31,7 @@ class BlockPuzzleRepository(
     private val supabase: SupabaseClient = CloudSupabaseClient.client
 ) {
     suspend fun loadCurrentUserId(): String? {
-        if (supabase.auth.currentUserOrNull() == null) {
-            supabase.auth.loadFromStorage()
-        }
+        CloudOnlineSession.awaitInitialized()
         return supabase.auth.currentUserOrNull()?.id
     }
 

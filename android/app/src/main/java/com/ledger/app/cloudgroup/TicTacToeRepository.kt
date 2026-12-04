@@ -62,7 +62,7 @@ class TicTacToeRepository(
     fun currentUserId(): String? = supabase.auth.currentUserOrNull()?.id
 
     private suspend fun requireUser() {
-        if (currentUserId() == null) supabase.auth.loadFromStorage()
+        com.ledger.app.cloudgroup.CloudOnlineSession.awaitInitialized()
         check(currentUserId() != null) {
             "Connect your Ledger Online account to play."
         }

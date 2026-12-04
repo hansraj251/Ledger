@@ -18,7 +18,12 @@ object CloudSupabaseClient {
         supabaseUrl = SUPABASE_URL,
         supabaseKey = SUPABASE_PUBLISHABLE_KEY
     ) {
-        install(Auth)
+        install(Auth) {
+            // CloudOnlineSession performs the one explicit startup restore.
+            // Keep SDK-managed refresh enabled for the lifetime of the app session.
+            autoLoadFromStorage = false
+            alwaysAutoRefresh = true
+        }
         install(Postgrest)
         install(Realtime)
         install(Storage)

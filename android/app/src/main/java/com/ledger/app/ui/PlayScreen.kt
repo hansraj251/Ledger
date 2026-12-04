@@ -185,7 +185,7 @@ fun PlayScreen(
         connectionCheckError = null
         try {
             val restoredUser = withContext(Dispatchers.IO) {
-                CloudSupabaseClient.client.auth.loadFromStorage()
+                com.ledger.app.cloudgroup.CloudOnlineSession.awaitInitialized()
                 cloudAuthManager.currentUser()
             }
             if (restoredUser == null ||

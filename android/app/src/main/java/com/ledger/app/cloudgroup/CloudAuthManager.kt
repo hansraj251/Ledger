@@ -12,6 +12,7 @@ import io.github.jan.supabase.auth.providers.builtin.IDToken
 import java.security.MessageDigest
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.first
 
 data class CloudAuthenticatedUser(
     val userId: String,
@@ -133,7 +134,9 @@ class CloudAuthManager(
     }
 
     suspend fun restoreSession(): CloudAuthenticatedUser? {
-        Log.i(TAG, "Restoring Supabase session")
+        Log.i(TAG, "Loading the persisted Supabase session once during app initialization")
+        // Storage loading is centralized here. No screen or repository should call
+        // loadFromStorage(), because refresh tokens rotate and the stored token is single-use.
         supabase.auth.loadFromStorage()
 
         val restoredUser = currentUser()
@@ -186,41 +189,65 @@ object CloudOnlineSession {
 
     suspend fun initialize(context: android.content.Context) {
         if (_initialized.value) return
+
         restoreMutex.lock()
         try {
             if (_initialized.value) return
+
             _checking.value = true
             val manager = CloudAuthManager(context.applicationContext)
-            _user.value = manager.currentUser() ?: _user.value
             var completed = false
+
             try {
-                _user.value = manager.restoreSession()
+                val restored = manager.restoreSession()
+                // Never replace a known account identity with null merely because
+                // restoration has not produced a user yet.
+                if (restored != null) {
+                    _user.value = restored
+                } else {
+                    manager.currentUser()?.let { _user.value = it }
+                }
                 completed = true
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
-                _user.value = manager.currentUser() ?: _user.value
-                android.util.Log.w("CloudOnlineSession", "Initial session restore failed", error)
+                manager.currentUser()?.let { _user.value = it }
+                android.util.Log.w(
+                    "CloudOnlineSession",
+                    "Initial session restore failed; retaining last known identity",
+                    error
+                )
                 completed = true
             } finally {
                 if (completed) _initialized.value = true
                 _checking.value = false
             }
         } finally {
-            if (restoreMutex.isLocked) restoreMutex.unlock()
+            restoreMutex.unlock()
         }
     }
 
+    /**
+     * Wait until the one app-wide startup restoration has completed.
+     * Repositories must not independently reload/rotate the stored refresh token.
+     */
+    suspend fun awaitInitialized() {
+        if (_initialized.value) return
+        _initialized.first { it }
+    }
+
     suspend fun revalidate(context: android.content.Context): CloudAuthenticatedUser? {
-        restoreMutex.lock()
-        try {
-            _checking.value = true
-            val restored = CloudAuthManager(context.applicationContext).restoreSession()
-            _user.value = restored
-            return restored
-        } finally {
-            _checking.value = false
-            restoreMutex.unlock()
+        awaitInitialized()
+
+        // Read the in-memory authenticated session only. Supabase Auth performs
+        // refresh-token rotation automatically; do not reload storage on resume.
+        val current = CloudAuthManager(context.applicationContext).currentUser()
+        if (current != null) {
+            _user.value = current
         }
+        // A missing in-memory user during a transient state must not erase the
+        // last-known account identity shown in the UI. API calls still require
+        // currentUserOrNull() and therefore cannot use this cached display state.
+        return current ?: _user.value
     }
 }

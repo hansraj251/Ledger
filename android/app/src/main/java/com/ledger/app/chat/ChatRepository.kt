@@ -565,7 +565,7 @@ class ChatRepository(context: Context) {
     }
 
     private suspend fun requireUser() {
-        if (client.auth.currentUserOrNull() == null) client.auth.loadFromStorage()
+        com.ledger.app.cloudgroup.CloudOnlineSession.awaitInitialized()
         check(client.auth.currentUserOrNull() != null) { "Connect your Ledger Online account to use Chat." }
     }
 

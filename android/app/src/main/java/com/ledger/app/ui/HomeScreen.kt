@@ -346,6 +346,9 @@ onSalesClick: () -> Unit = {},
 
     val cloudUser by com.ledger.app.cloudgroup.CloudOnlineSession.user.collectAsState()
     val onlineSessionResolved by com.ledger.app.cloudgroup.CloudOnlineSession.initialized.collectAsState()
+    val hasValidatedInternet by remember(context) {
+        com.ledger.app.chat.ChatConnectivityMonitor(context).observe()
+    }.collectAsState(initial = false)
     val supplierOrderRepository = remember { SupplierOrderRepository() }
     var pendingSupplierInvites by remember { mutableStateOf(emptyList<SupplierInviteRecord>()) }
     var pendingOutgoingSupplierInvites by remember { mutableStateOf(emptyList<SupplierInviteRecord>()) }
@@ -1841,44 +1844,57 @@ onSalesClick: () -> Unit = {},
                             Text("Search", fontSize = 14.sp, lineHeight = 16.sp)
                         },
                         trailingIcon = {
-                            val connectionLabel = when {
-                                isOnlineConnectionChecking || attendanceInviteBusy -> "Checking"
-                                onlineGroupsError != null -> "Retry"
-                                cloudUser != null -> "Online"
-                                else -> "Not connected"
-                            }
-                            val connectionTint = when (connectionLabel) {
-                                "Online" -> Color(0xFF2E7D32)
-                                "Retry" -> MaterialTheme.colorScheme.error
-                                else -> MaterialTheme.colorScheme.onSurfaceVariant
-                            }
-                            Row(
-                                modifier = Modifier.padding(end = 7.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(2.dp)
-                            ) {
-                                Text(
-                                    text = connectionLabel,
-                                    fontSize = 10.sp,
-                                    color = connectionTint,
-                                    maxLines = 1
-                                )
-                                IconButton(
-                                    onClick = { onlineGroupsLoadTrigger++ },
-                                    modifier = Modifier.size(32.dp)
+                            if (hasValidatedInternet) {
+                                val connectionLabel = when {
+                                    !onlineSessionResolved ||
+                                        isOnlineConnectionChecking ||
+                                        attendanceInviteBusy -> "Checking"
+                                    onlineGroupsError != null -> "Retry"
+                                    cloudUser != null -> "Online"
+                                    else -> "Not connected"
+                                }
+                                val connectionTint = when (connectionLabel) {
+                                    "Online" -> Color(0xFF2E7D32)
+                                    "Retry" -> MaterialTheme.colorScheme.error
+                                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                }
+                                Row(
+                                    modifier = Modifier.padding(end = 7.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp)
                                 ) {
-                                    if (isOnlineConnectionChecking || attendanceInviteBusy) {
-                                        CircularProgressIndicator(
-                                            modifier = Modifier.size(16.dp),
-                                            strokeWidth = 2.dp
-                                        )
-                                    } else {
-                                        Icon(
-                                            imageVector = Icons.Outlined.CloudDone,
-                                            contentDescription = "Check Ledger Online connection",
-                                            tint = connectionTint,
-                                            modifier = Modifier.size(19.dp)
-                                        )
+                                    Text(
+                                        text = connectionLabel,
+                                        fontSize = 10.sp,
+                                        color = connectionTint,
+                                        maxLines = 1
+                                    )
+                                    IconButton(
+                                        onClick = {
+                                            if (cloudUser == null) {
+                                                onProfileClick()
+                                            } else {
+                                                onlineGroupsLoadTrigger++
+                                            }
+                                        },
+                                        modifier = Modifier.size(32.dp)
+                                    ) {
+                                        if (!onlineSessionResolved ||
+                                            isOnlineConnectionChecking ||
+                                            attendanceInviteBusy
+                                        ) {
+                                            CircularProgressIndicator(
+                                                modifier = Modifier.size(16.dp),
+                                                strokeWidth = 2.dp
+                                            )
+                                        } else {
+                                            Icon(
+                                                imageVector = Icons.Outlined.CloudDone,
+                                                contentDescription = "Check Ledger Online connection",
+                                                tint = connectionTint,
+                                                modifier = Modifier.size(19.dp)
+                                            )
+                                        }
                                     }
                                 }
                             }

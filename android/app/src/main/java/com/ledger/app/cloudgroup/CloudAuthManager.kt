@@ -163,8 +163,13 @@ class CloudAuthManager(
     }
 
     suspend fun signOut() {
-        supabase.auth.signOut()
-        CloudOnlineSession.setUser(null)
+        try {
+            supabase.auth.signOut()
+        } finally {
+            // Always clear the app-wide displayed identity after an explicit
+            // sign-out attempt, even if the auth operation throws an exception.
+            CloudOnlineSession.setUser(null)
+        }
     }
 }
 

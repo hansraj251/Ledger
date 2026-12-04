@@ -42,6 +42,7 @@ import androidx.compose.material.icons.outlined.NotificationsNone
 import androidx.compose.material.icons.outlined.Chat
 import androidx.compose.material.icons.outlined.BusinessCenter
 import androidx.compose.material.icons.outlined.Extension
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.outlined.PointOfSale
 import androidx.compose.material.icons.outlined.SportsEsports
@@ -363,7 +364,7 @@ fun LedgerBottomNavigation(
         }
     }
 
-    val destinations = footerOrder.filter { destination ->
+    val sectionDestinations = footerOrder.filter { destination ->
         when (destination) {
             "home" -> true
             "chat" -> showChat
@@ -376,6 +377,13 @@ fun LedgerBottomNavigation(
             "business" -> showBusiness
             else -> false
         }
+    }
+
+    // Settings is a contextual footer action, not a regular section.
+    val destinations = if (selectedTab == "feature") {
+        sectionDestinations + "settings"
+    } else {
+        sectionDestinations
     }
 
     val selectedColor = if (isPremium) Color(0xFFB8862B) else Color(0xFF1976D2)
@@ -472,6 +480,7 @@ fun LedgerBottomNavigation(
                         "play" -> selectedTab == "play"
                         "ledger" -> selectedTab == "ledger"
                         "business" -> selectedTab == "business"
+                        "settings" -> showFooterSettings
                         else -> selectedTab == "feature"
                     }
                     val label = when (destination) {
@@ -483,6 +492,7 @@ fun LedgerBottomNavigation(
                         "play" -> "Play"
                         "ledger" -> "Ledger"
                         "business" -> "Business"
+                        "settings" -> "Settings"
                         else -> "Feature"
                     }
                     val icon = when (destination) {
@@ -494,6 +504,7 @@ fun LedgerBottomNavigation(
                         "play" -> Icons.Outlined.SportsEsports
                         "ledger" -> Icons.Outlined.MenuBook
                         "business" -> Icons.Outlined.BusinessCenter
+                        "settings" -> Icons.Outlined.Settings
                         else -> Icons.Outlined.Extension
                     }
                     val action = when (destination) {
@@ -505,6 +516,7 @@ fun LedgerBottomNavigation(
                         "play" -> onPlayClick
                         "ledger" -> onLedgerClick
                         "business" -> onBusinessClick
+                        "settings" -> { { showFooterSettings = true } }
                         else -> onFeatureClick
                     }
 

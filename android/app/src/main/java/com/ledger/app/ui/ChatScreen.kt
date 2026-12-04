@@ -1430,7 +1430,11 @@ fun ChatScreen(
                                                 messageText = ""
                                                 if (editing == null) messageTimerSeconds = null
                                                 replyTarget = null
-                                                runCatching { repository.setTyping(chat.id, false) }
+                                                // Do not keep the Send button disabled while waiting for
+                                                // the non-essential typing-status RPC to finish.
+                                                scope.launch {
+                                                    runCatching { repository.setTyping(chat.id, false) }
+                                                }
 
                                                 if (messages.isNotEmpty() && editing == null) {
                                                     messageListState.animateScrollToItem(0)

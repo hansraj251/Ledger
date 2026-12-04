@@ -150,6 +150,7 @@ fun OnlinePartyScreen(
     var inviteEmail by remember { mutableStateOf("") }
     var entryDraft by remember { mutableStateOf<PartyEntryDraft?>(null) }
     var responseNote by remember { mutableStateOf("") }
+    var respondingToRequestId by remember { mutableStateOf<String?>(null) }
     var showInterestAccount by remember { mutableStateOf(false) }
     var selectedTransaction by remember { mutableStateOf<OnlinePartyTransaction?>(null) }
     var editingTransaction by remember { mutableStateOf<OnlinePartyTransaction?>(null) }
@@ -857,39 +858,48 @@ fun OnlinePartyScreen(
                     )
                     itemsForApprovals(
                         pending = pendingForMe,
+                        respondingToRequestId = respondingToRequestId,
                         onRespond = { requestId, approve ->
-                            scope.launch {
-                                busy = true
-                                clearOnlinePartyError()
-                                try {
-                                    withContext(Dispatchers.IO) {
-                                        repository.respondRequest(requestId, approve, responseNote)
-                                    }
-                                    refreshLedger(activeConnection)
-                                } catch (e: Exception) {
-                                    val interestLimitMessage = interestApprovalLimitMessage(e)
-                                    if (interestLimitMessage != null) {
-                                        clearOnlinePartyError()
-                                        snackbarHostState.showSnackbar(
-                                            message = interestLimitMessage,
-                                            withDismissAction = true,
-                                            duration = androidx.compose.material3.SnackbarDuration.Long
-                                        )
-                                    } else {
-                                        if (isOnlinePartyNetworkError(e)) {
-                                            handleOnlinePartyError(e, "Could not process the approval.") {
-                                                refreshLedger(activeConnection)
-                                            }
-                                        } else {
-                                            val mappedMessage = settlementApprovalErrorMessage(e)
-                                            error = mappedMessage
-                                            errorIsNetwork = false
-                                            errorIsFriendly = isFriendlyOnlinePartyValidationError(e)
-                                            retryAction = null
+                            // Lock synchronously before launching network work.
+                            // A rapid second tap, including the opposite action, is ignored.
+                            if (respondingToRequestId == null) {
+                                respondingToRequestId = requestId
+                                scope.launch {
+                                    busy = true
+                                    clearOnlinePartyError()
+                                    try {
+                                        withContext(Dispatchers.IO) {
+                                            repository.respondRequest(requestId, approve, responseNote)
                                         }
+                                        refreshLedger(activeConnection)
+                                    } catch (e: Exception) {
+                                        val interestLimitMessage = interestApprovalLimitMessage(e)
+                                        if (interestLimitMessage != null) {
+                                            clearOnlinePartyError()
+                                            snackbarHostState.showSnackbar(
+                                                message = interestLimitMessage,
+                                                withDismissAction = true,
+                                                duration = androidx.compose.material3.SnackbarDuration.Long
+                                            )
+                                        } else {
+                                            if (isOnlinePartyNetworkError(e)) {
+                                                handleOnlinePartyError(e, "Could not process the approval.") {
+                                                    refreshLedger(activeConnection)
+                                                }
+                                            } else {
+                                                val mappedMessage = settlementApprovalErrorMessage(e)
+                                                error = mappedMessage
+                                                errorIsNetwork = false
+                                                errorIsFriendly = isFriendlyOnlinePartyValidationError(e)
+                                                retryAction = null
+                                            }
+                                        }
+                                    } finally {
+                                        busy = false
+                                        responseNote = ""
+                                        respondingToRequestId = null
                                     }
                                 }
-                                finally { busy = false; responseNote = "" }
                             }
                         }
                     )
@@ -1670,6 +1680,7 @@ private fun viewerDirection(createdBy: String, creatorDirection: String, viewerI
 @Composable
 private fun itemsForApprovals(
     pending: List<OnlinePartyRequest>,
+    respondingToRequestId: String?,
     onRespond: (String, Boolean) -> Unit
 ) {
     pending.forEach { request ->
@@ -1684,8 +1695,19 @@ private fun itemsForApprovals(
                 Text(request.requestType.replace('_', ' ').replaceFirstChar { it.uppercase() }, fontWeight = FontWeight.SemiBold)
                 Text(requestSummary(request), style = MaterialTheme.typography.bodySmall)
                 Row {
-                    TextButton(onClick = { onRespond(request.id, true) }) { Text("Approve") }
-                    TextButton(onClick = { onRespond(request.id, false) }) { Text("Reject") }
+                    val isProcessing = respondingToRequestId == request.id
+                    TextButton(
+                        enabled = respondingToRequestId == null,
+                        onClick = { onRespond(request.id, true) }
+                    ) {
+                        Text(if (isProcessing) "Processing…" else "Approve")
+                    }
+                    TextButton(
+                        enabled = respondingToRequestId == null,
+                        onClick = { onRespond(request.id, false) }
+                    ) {
+                        Text("Reject")
+                    }
                 }
             }
         }

@@ -295,6 +295,7 @@ fun LedgerBottomNavigation(
     onFeatureClick: () -> Unit = {},
     onLedgerClick: () -> Unit = {},
     onBusinessClick: () -> Unit = {},
+    onPropertyClick: () -> Unit = {},
     openFooterSettings: Boolean = false,
     onFooterSettingsRequestHandled: () -> Unit = {}
 ) {
@@ -334,7 +335,7 @@ fun LedgerBottomNavigation(
             }
         }
     }
-    val defaultFooterOrder = listOf("home", "ledger", "business", "expenses", "chat", "calculate", "write", "play", "feature")
+    val defaultFooterOrder = listOf("home", "ledger", "business", "expenses", "chat", "calculate", "write", "play", "property", "feature")
     var showExpense by remember { mutableStateOf(preferences.getBoolean("show_expense", true)) }
     var showWrite by remember { mutableStateOf(preferences.getBoolean("show_write", true)) }
     var showCalculate by remember { mutableStateOf(preferences.getBoolean("show_calculate", true)) }
@@ -372,6 +373,7 @@ fun LedgerBottomNavigation(
             "write" -> showWrite
             "calculate" -> showCalculate
             "play" -> showPlay
+            "property" -> true
             "feature" -> true
             "ledger" -> showLedger
             "business" -> showBusiness
@@ -480,6 +482,7 @@ fun LedgerBottomNavigation(
                         "play" -> selectedTab == "play"
                         "ledger" -> selectedTab == "ledger"
                         "business" -> selectedTab == "business"
+                        "property" -> selectedTab == "property"
                         "settings" -> showFooterSettings
                         else -> selectedTab == "feature"
                     }
@@ -492,6 +495,7 @@ fun LedgerBottomNavigation(
                         "play" -> "Play"
                         "ledger" -> "Ledger"
                         "business" -> "Business"
+                        "property" -> "Property"
                         "settings" -> "Settings"
                         else -> "Feature"
                     }
@@ -504,6 +508,7 @@ fun LedgerBottomNavigation(
                         "play" -> Icons.Outlined.SportsEsports
                         "ledger" -> Icons.Outlined.MenuBook
                         "business" -> Icons.Outlined.BusinessCenter
+                        "property" -> Icons.Outlined.Home
                         "settings" -> Icons.Outlined.Settings
                         else -> Icons.Outlined.Extension
                     }
@@ -516,6 +521,7 @@ fun LedgerBottomNavigation(
                         "play" -> onPlayClick
                         "ledger" -> onLedgerClick
                         "business" -> onBusinessClick
+                        "property" -> onPropertyClick
                         "settings" -> { { showFooterSettings = true } }
                         else -> onFeatureClick
                     }
@@ -571,6 +577,7 @@ fun LedgerBottomNavigation(
                 "home" -> "Updates"
                 "ledger" -> "Ledger"
                 "business" -> "Business"
+                "property" -> "Property"
                 "expenses" -> "Expense"
                 "chat" -> "Chat"
                 "calculate" -> "Calculate"
@@ -584,6 +591,7 @@ fun LedgerBottomNavigation(
                 "home", "feature" -> true
                 "ledger" -> showLedger
                 "business" -> showBusiness
+                "property" -> true
                 "expenses" -> showExpense
                 "chat" -> showChat
                 "calculate" -> showCalculate
@@ -835,6 +843,7 @@ fun DailyExpenseScreen(
     onFeatureClick: () -> Unit = {},
     onLedgerClick: () -> Unit = {},
     onBusinessClick: () -> Unit = {},
+    onPropertyClick: () -> Unit = {},
     onProfileClick: () -> Unit,
     onExpenseDataChanged: () -> Unit,
     onDriveConnectionRequired: () -> Unit = {},
@@ -1880,7 +1889,8 @@ var isReportLimitReached by remember { mutableStateOf(false) }
                 onChatClick = onChatClick,
                 onFeatureClick = onFeatureClick,
                 onLedgerClick = onLedgerClick,
-                onBusinessClick = onBusinessClick
+                onBusinessClick = onBusinessClick,
+                onPropertyClick = onPropertyClick
             )
         },
         floatingActionButton = {

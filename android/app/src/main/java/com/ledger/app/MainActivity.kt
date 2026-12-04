@@ -1,5 +1,15 @@
 package com.ledger.app
 
+import com.ledger.app.ui.property.PropertyExploreScreen
+import com.ledger.app.ui.LedgerBottomNavigation
+import com.ledger.app.ui.property.PropertyAddScreen
+import com.ledger.app.ui.property.PropertyDetailScreen
+import com.ledger.app.ui.property.PropertyAccountScreen
+import com.ledger.app.ui.property.PropertyAdminScreen
+import com.ledger.app.ui.property.PropertyEditScreen
+import com.ledger.app.ui.property.PropertyNotificationsScreen
+import com.ledger.app.property.PropertyRepository
+
 import coil.Coil
 import coil.ImageLoader
 import coil.disk.DiskCache
@@ -34,6 +44,7 @@ import androidx.lifecycle.lifecycleScope
 import com.ledger.app.chat.ChatRepository
 import androidx.lifecycle.viewModelScope
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.Composable
 import androidx.compose.material.icons.filled.ArrowBack
 
 import androidx.compose.foundation.background
@@ -632,6 +643,11 @@ override fun onNewIntent(intent: Intent) {
                 var showFeatureScreen by remember { mutableStateOf(startupFooterSection == "feature") }
                 var showLedgerScreen by remember { mutableStateOf(startupFooterSection == "ledger") }
                 var showBusinessScreen by remember { mutableStateOf(startupFooterSection == "business") }
+                var showPropertyScreen by remember { mutableStateOf(startupFooterSection == "property") }
+                var showPropertyAddScreen by remember { mutableStateOf(false) }
+                var propertyDetailId by remember { mutableStateOf<String?>(null) }
+                var propertyAccountMode by remember { mutableStateOf<String?>(null) }
+                var propertyEditId by remember { mutableStateOf<String?>(null) }
                 var pendingChatConversationId by remember { mutableStateOf<String?>(null) }
                 var pendingChatMessageDraft by remember { mutableStateOf<String?>(null) }
                 var showSupportDraftChat by remember { mutableStateOf(false) }
@@ -698,6 +714,7 @@ fun setDailyExpenseScreenVisible(visible: Boolean) {
                 }
 
                 val openChatSection: () -> Unit = {
+                    showPropertyScreen = false
                     setDailyExpenseScreenVisible(false)
                     showAttendanceScreen = false
                     showStaffAttendanceScreen = false
@@ -724,6 +741,7 @@ fun setDailyExpenseScreenVisible(visible: Boolean) {
                 }
 
                 val openFeatureSection: () -> Unit = {
+                    showPropertyScreen = false
                     setDailyExpenseScreenVisible(false)
                     showAttendanceScreen = false
                     showStaffAttendanceScreen = false
@@ -741,6 +759,7 @@ fun setDailyExpenseScreenVisible(visible: Boolean) {
                 }
 
                 val openLedgerSection: () -> Unit = {
+                    showPropertyScreen = false
                     setDailyExpenseScreenVisible(false)
                     showAttendanceScreen = false
                     showStaffAttendanceScreen = false
@@ -758,6 +777,7 @@ fun setDailyExpenseScreenVisible(visible: Boolean) {
                 }
 
                 val openBusinessSection: () -> Unit = {
+                    showPropertyScreen = false
                     setDailyExpenseScreenVisible(false)
                     showAttendanceScreen = false
                     showStaffAttendanceScreen = false
@@ -774,7 +794,28 @@ fun setDailyExpenseScreenVisible(visible: Boolean) {
                     showBusinessScreen = true
                 }
 
+                val openPropertySection: () -> Unit = {
+                    propertyDetailId = null
+                    showPropertyAddScreen = false
+                    setDailyExpenseScreenVisible(false)
+                    showAttendanceScreen = false
+                    showStaffAttendanceScreen = false
+                    showGroupSharingScreen = false
+                    showCalculateScreen = false
+                    showWriteScreen = false
+                    showSalesScreen = false
+                    showPlayScreen = false
+                    showSupplyScreen = false
+                    showProfileScreen = false
+                    showChatScreen = false
+                    showFeatureScreen = false
+                    showLedgerScreen = false
+                    showBusinessScreen = false
+                    showPropertyScreen = true
+                }
+
                 val openPlaySection: () -> Unit = {
+                    showPropertyScreen = false
                     // Play home and offline games are accessible without Ledger Online.
                     // Online authentication is checked only when an online game is selected.
                     onlineAccountUserId =
@@ -827,6 +868,7 @@ fun setDailyExpenseScreenVisible(visible: Boolean) {
                     showFeatureScreen = target == "feature"
                     showLedgerScreen = target == "ledger"
                     showBusinessScreen = target == "business"
+                    showPropertyScreen = target == "property"
 
                     showOnlinePartyScreen = false
                     openOnlinePartyInviteOnOpen = false
@@ -850,6 +892,7 @@ fun setDailyExpenseScreenVisible(visible: Boolean) {
                     !showFeatureScreen &&
                     !showLedgerScreen &&
                     !showBusinessScreen &&
+                    !showPropertyScreen &&
                     !showAttendanceScreen &&
                     !showStaffAttendanceScreen &&
                     !showOnlinePartyScreen &&
@@ -867,6 +910,7 @@ fun setDailyExpenseScreenVisible(visible: Boolean) {
                     "play" -> footerStartupPrefs.getBoolean("show_play", true)
                     "ledger" -> footerStartupPrefs.getBoolean("show_ledger", true)
                     "business" -> footerStartupPrefs.getBoolean("show_business", true)
+                    "property" -> true
                     "home", "feature" -> true
                     else -> false
                 }
@@ -893,6 +937,7 @@ fun setDailyExpenseScreenVisible(visible: Boolean) {
                         showFeatureScreen ||
                         showLedgerScreen ||
                         showBusinessScreen ||
+                        showPropertyScreen ||
                         (isUpdatesRoot && effectiveDefaultForBack != "home")
                 ) {
                     if (showStaffManagementScreen && selectedStaffId != null) {
@@ -1385,6 +1430,7 @@ LaunchedEffect(showOnePartyReport, selectedReportParty?.id) {
                         onFeatureClick = openFeatureSection,
                         onLedgerClick = openLedgerSection,
                         onBusinessClick = openBusinessSection,
+                        onPropertyClick = openPropertySection,
                         onMenuClick = {},
                         onProfileClick = {
                             showChatScreen = false
@@ -1400,6 +1446,110 @@ LaunchedEffect(showOnePartyReport, selectedReportParty?.id) {
                             pendingChatMessageDraft = null
                         }
                     )
+                } else if (showPropertyScreen) {
+                    val leavePropertySection = {
+                        propertyDetailId = null
+                        propertyAccountMode = null
+                        showPropertyAddScreen = false
+                        showPropertyScreen = false
+                    }
+                    val propertyBottomBar: @Composable () -> Unit = {
+                        LedgerBottomNavigation(
+                            selectedTab = "property",
+                            isPremium = premiumBillingState.isPremium,
+                            onPartiesClick = leavePropertySection,
+                            onExpensesClick = { leavePropertySection(); setDailyExpenseScreenVisible(true) },
+                            onGroupSharingClick = { leavePropertySection(); showGroupSharingScreen = true },
+                            onCalculateClick = { leavePropertySection(); showCalculateScreen = true },
+                            onWriteClick = { leavePropertySection(); showWriteScreen = true },
+                            onSalesClick = { leavePropertySection(); showSalesScreen = true },
+                            onPlayClick = { leavePropertySection(); openPlaySection() },
+                            onChatClick = { leavePropertySection(); openChatSection() },
+                            onFeatureClick = { leavePropertySection(); openFeatureSection() },
+                            onLedgerClick = { leavePropertySection(); openLedgerSection() },
+                            onBusinessClick = { leavePropertySection(); openBusinessSection() },
+                            onPropertyClick = { propertyDetailId = null; propertyAccountMode = null; showPropertyAddScreen = false; showPropertyScreen = true }
+                        )
+                    }
+                    when {
+                        propertyEditId != null -> PropertyEditScreen(
+                            propertyId = propertyEditId!!,
+                            onBack = { propertyEditId = null; propertyAccountMode = "mine" },
+                            onSaved = { propertyEditId = null; propertyAccountMode = "mine" },
+                            bottomBar = propertyBottomBar
+                        )
+                        propertyAccountMode == "admin" -> PropertyAdminScreen(
+                            onBack = { propertyAccountMode = null },
+                            bottomBar = propertyBottomBar
+                        )
+                        propertyAccountMode == "notifications" -> PropertyNotificationsScreen(
+                            onBack = { propertyAccountMode = null },
+                            bottomBar = propertyBottomBar
+                        )
+                        propertyAccountMode != null -> PropertyAccountScreen(
+                            saved = propertyAccountMode == "saved",
+                            onBack = { propertyAccountMode = null },
+                            onPropertyClick = { propertyDetailId = it; propertyAccountMode = null },
+                            onEditClick = { propertyEditId = it; propertyAccountMode = null },
+                            bottomBar = propertyBottomBar
+                        )
+                        propertyDetailId != null -> PropertyDetailScreen(
+                            propertyId = propertyDetailId!!,
+                            onBack = { propertyDetailId = null },
+                            onContactClick = {
+                                val selectedPropertyId = propertyDetailId
+                                if (CloudAuthManager(applicationContext).currentUser() == null) {
+                                    Toast.makeText(this, "Sign in to Ledger Online to contact the publisher.", Toast.LENGTH_SHORT).show()
+                                } else if (!selectedPropertyId.isNullOrBlank()) {
+                                    lifecycleScope.launch {
+                                        runCatching { PropertyRepository().openPropertyChat(selectedPropertyId) }
+                                            .onSuccess { conversationId ->
+                                                propertyDetailId = null
+                                                propertyAccountMode = null
+                                                pendingChatConversationId = conversationId
+                                                openChatSection()
+                                            }
+                                            .onFailure { error -> Toast.makeText(this@MainActivity, error.message ?: "Unable to open property chat.", Toast.LENGTH_LONG).show() }
+                                    }
+                                }
+                            },
+                            onFavoriteLoginRequired = { Toast.makeText(this, "Sign in to Ledger Online to save properties.", Toast.LENGTH_SHORT).show() },
+                            bottomBar = propertyBottomBar
+                        )
+                        showPropertyAddScreen -> PropertyAddScreen(
+                            onBack = { showPropertyAddScreen = false },
+                            onSubmitted = { propertyId ->
+                                showPropertyAddScreen = false
+                                propertyDetailId = null
+                                Toast.makeText(this, "Property submitted for admin approval.", Toast.LENGTH_LONG).show()
+                            },
+                            bottomBar = propertyBottomBar
+                        )
+                        else -> PropertyExploreScreen(
+                            onPropertyClick = { propertyDetailId = it },
+                            onSavedClick = {
+                                if (CloudAuthManager(applicationContext).currentUser() == null) Toast.makeText(this, "Sign in to Ledger Online to view saved properties.", Toast.LENGTH_SHORT).show()
+                                else propertyAccountMode = "saved"
+                            },
+                            onMyPropertiesClick = {
+                                if (CloudAuthManager(applicationContext).currentUser() == null) Toast.makeText(this, "Sign in to Ledger Online to view your properties.", Toast.LENGTH_SHORT).show()
+                                else propertyAccountMode = "mine"
+                            },
+                            onAdminClick = { propertyAccountMode = "admin" },
+                            onNotificationsClick = {
+                                if (CloudAuthManager(applicationContext).currentUser() == null) Toast.makeText(this, "Sign in to Ledger Online to view property notifications.", Toast.LENGTH_SHORT).show()
+                                else propertyAccountMode = "notifications"
+                            },
+                            onAddPropertyClick = {
+                                if (CloudAuthManager(applicationContext).currentUser() == null) {
+                                    Toast.makeText(this, "Sign in to Ledger Online before adding a property.", Toast.LENGTH_SHORT).show()
+                                } else {
+                                    showPropertyAddScreen = true
+                                }
+                            },
+                            bottomBar = propertyBottomBar
+                        )
+                    }
                 } else if (showProfileScreen) {
                     ProfileScreen(
                         onBackupDestinationChanged = { destination, onApplied ->
@@ -1637,7 +1787,7 @@ LaunchedEffect(showOnePartyReport, selectedReportParty?.id) {
                         onPlayClick = openPlaySection,
                         onChatClick = openChatSection, onFeatureClick = openFeatureSection,
                         onLedgerClick = openLedgerSection,
-                        onBusinessClick = openBusinessSection)
+                        onBusinessClick = openBusinessSection, onPropertyClick = openPropertySection)
                 } else if (showGroupSharingScreen) {
                     GroupSharingScreen(
                         initialGroupId = selectedSharingGroupId,
@@ -1687,7 +1837,7 @@ LaunchedEffect(showOnePartyReport, selectedReportParty?.id) {
                         onPlayClick = openPlaySection,
                         onChatClick = openChatSection, onFeatureClick = openFeatureSection,
                         onLedgerClick = openLedgerSection,
-                        onBusinessClick = openBusinessSection)
+                        onBusinessClick = openBusinessSection, onPropertyClick = openPropertySection)
                 } else if (showCalculateScreen) {
                     CalculateScreen(
                         isPremium = premiumBillingState.isPremium,
@@ -1703,7 +1853,7 @@ LaunchedEffect(showOnePartyReport, selectedReportParty?.id) {
                         onPlayClick = openPlaySection,
                         onChatClick = openChatSection, onFeatureClick = openFeatureSection,
                         onLedgerClick = openLedgerSection,
-                        onBusinessClick = openBusinessSection)
+                        onBusinessClick = openBusinessSection, onPropertyClick = openPropertySection)
                 } else if (showDailyExpenseScreen) {
                     DailyExpenseScreen(
                         onOpenHomeSidebar = {
@@ -1730,6 +1880,7 @@ LaunchedEffect(showOnePartyReport, selectedReportParty?.id) {
                         onFeatureClick = openFeatureSection,
                         onLedgerClick = openLedgerSection,
                         onBusinessClick = openBusinessSection,
+                        onPropertyClick = openPropertySection,
                         onProfileClick = { showProfileScreen = true },
                         onExpenseDataChanged = {
                             googleDriveSyncCoordinator.requestAutoSync()
@@ -2176,6 +2327,7 @@ LaunchedEffect(showOnePartyReport, selectedReportParty?.id) {
                         onFeatureClick = openFeatureSection,
                         onLedgerClick = { showLedgerScreen = true },
                         onBusinessClick = openBusinessSection,
+                        onPropertyClick = openPropertySection,
                             onDailyExpenseReportClick = {
                                 openDailyExpenseReportOnLaunch = true
                                 setDailyExpenseScreenVisible(true)

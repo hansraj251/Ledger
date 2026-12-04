@@ -6,6 +6,9 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
@@ -22,6 +25,7 @@ import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.PushPin
+import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -210,7 +214,7 @@ onSalesClick = onSalesClick, onPlayClick = onPlayClick, onChatClick = onChatClic
                     }
                 }
 
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(6.dp))
                 Row(
                     Modifier.fillMaxWidth().background(Color.White, RoundedCornerShape(15.dp)).padding(4.dp),
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -221,14 +225,14 @@ onSalesClick = onSalesClick, onPlayClick = onPlayClick, onChatClick = onChatClic
                             Modifier.weight(1f)
                                 .background(if (selected) Color(0xFFE7F0FF) else Color.Transparent, RoundedCornerShape(12.dp))
                                 .clickable { section = tab; search = "" }
-                                .padding(vertical = 11.dp),
+                                .padding(vertical = 7.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(tab, color = if (selected) writeBlue else writeMuted, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium)
                         }
                     }
                 }
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(6.dp))
 
                 if (section == "Notes") {
                     val filtered = notes.filter {
@@ -605,95 +609,337 @@ private fun NoteEditorPage(
     var color by remember(existing?.id) { mutableLongStateOf(existing?.color ?: writePalette.first()) }
     var reminder by remember(existing?.id) { mutableStateOf(existing?.reminderAt) }
     var repeat by remember(existing?.id) { mutableStateOf(existing?.repeatRule ?: "Never") }
-    var reminderExpanded by remember { mutableStateOf(reminder != null) }
+
+    var showColorDialog by remember { mutableStateOf(false) }
+    var colorDraft by remember { mutableLongStateOf(color) }
+    var showReminderDialog by remember { mutableStateOf(false) }
+
+    val scrollState = rememberScrollState()
+    val canSave = title.isNotBlank() || body.isNotBlank()
+    val wordCount = remember(body) {
+        body.trim().takeIf { it.isNotEmpty() }?.split(Regex("\\s+"))?.size ?: 0
+    }
+
+    fun saveNote() {
+        if (!canSave) return
+        onSave(
+            WriteNoteEntity(
+                id = existing?.id ?: 0,
+                title = title.trim(),
+                content = body,
+                color = color,
+                isPinned = pinned,
+                reminderAt = reminder,
+                repeatRule = repeat,
+                createdAt = existing?.createdAt ?: System.currentTimeMillis(),
+                updatedAt = System.currentTimeMillis()
+            )
+        )
+    }
 
     Scaffold(
+        modifier = Modifier.imePadding(),
         containerColor = Color.White,
         topBar = {
-            TopAppBar(
-                title = { Text(if (existing == null) "New Note" else "Edit Note", color = writeText, fontWeight = FontWeight.Bold) },
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back", tint = writeText) } },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.White)
-            )
-        },
-        bottomBar = {
-            Surface(color = Color.White, shadowElevation = 8.dp) {
-                Button(
-                    onClick = {
-                        onSave(WriteNoteEntity(
-                            id = existing?.id ?: 0,
-                            title = title.trim(),
-                            content = body,
-                            color = color,
-                            isPinned = pinned,
-                            reminderAt = reminder,
-                            repeatRule = repeat,
-                            createdAt = existing?.createdAt ?: System.currentTimeMillis(),
-                            updatedAt = System.currentTimeMillis()
-                        ))
+            Column {
+                TopAppBar(
+                    title = {
+                        Text(
+                            if (existing == null) "New Note" else "Edit Note",
+                            color = writeText,
+                            fontWeight = FontWeight.Bold
+                        )
                     },
-                    enabled = title.isNotBlank() || body.isNotBlank(),
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp).height(52.dp),
-                    shape = RoundedCornerShape(15.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = writeBlue)
-                ) { Text("Save Note", fontWeight = FontWeight.SemiBold) }
+                    navigationIcon = {
+                        IconButton(onClick = onBack) {
+                            Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back", tint = writeText)
+                        }
+                    },
+                    actions = {
+                        IconButton(onClick = { pinned = !pinned }) {
+                            Icon(
+                                if (pinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
+                                contentDescription = if (pinned) "Unpin note" else "Pin note",
+                                tint = if (pinned) writeBlue else writeText
+                            )
+                        }
+                        IconButton(onClick = {
+                            colorDraft = color
+                            showColorDialog = true
+                        }) {
+                            Icon(Icons.Outlined.Palette, "Note colour", tint = writeText)
+                        }
+                        IconButton(onClick = { showReminderDialog = true }) {
+                            Icon(
+                                Icons.Outlined.Alarm,
+                                "Reminder",
+                                tint = if (reminder != null) writeBlue else writeText
+                            )
+                        }
+                        IconButton(onClick = { saveNote() }, enabled = canSave) {
+                            Icon(
+                                Icons.Outlined.Check,
+                                contentDescription = "Save note",
+                                tint = if (canSave) writeBlue else Color(0xFFB8BEC8)
+                            )
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.White)
+                )
+                HorizontalDivider(color = Color(0xFFE7E8EC))
             }
         }
     ) { inset ->
         Column(
-            Modifier.fillMaxSize().padding(inset).padding(horizontal = 18.dp).padding(top = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(15.dp)
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(inset)
+                .padding(horizontal = 18.dp)
         ) {
-            OutlinedTextField(
-                value = title, onValueChange = { title = it },
-                modifier = Modifier.fillMaxWidth(), placeholder = { Text("Note title") },
-                textStyle = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
-                shape = RoundedCornerShape(14.dp), colors = editorFieldColors()
+            Spacer(Modifier.height(24.dp))
+
+            BasicTextField(
+                value = title,
+                onValueChange = { title = it },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                textStyle = MaterialTheme.typography.headlineMedium.copy(
+                    color = writeText,
+                    fontWeight = FontWeight.Bold
+                ),
+                decorationBox = { innerTextField ->
+                    Box {
+                        if (title.isEmpty()) {
+                            Text(
+                                "Give your note a title...",
+                                style = MaterialTheme.typography.titleLarge,
+                                color = Color(0xFF9AA1AE)
+                            )
+                        }
+                        innerTextField()
+                    }
+                }
             )
-            OutlinedTextField(
-                value = body, onValueChange = { body = it },
-                modifier = Modifier.fillMaxWidth().weight(1f, fill = false).heightIn(min = 170.dp),
-                placeholder = { Text("Start writing...") },
-                shape = RoundedCornerShape(14.dp), colors = editorFieldColors(),
-                minLines = 7
-            )
-            Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                Text("Note colour", color = writeText, fontWeight = FontWeight.SemiBold)
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    writePalette.forEach { swatch ->
-                        val selected = color == swatch
-                        Box(
-                            Modifier.size(37.dp).background(Color(swatch), CircleShape)
-                                .clickable { color = swatch },
-                            contentAlignment = Alignment.Center
+
+            Spacer(Modifier.height(22.dp))
+            HorizontalDivider(color = Color(0xFFE7E8EC))
+            Spacer(Modifier.height(18.dp))
+
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .verticalScroll(scrollState)
+            ) {
+                BasicTextField(
+                    value = body,
+                    onValueChange = { body = it },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 260.dp),
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(
+                        color = writeText,
+                        lineHeight = MaterialTheme.typography.bodyLarge.lineHeight
+                    ),
+                    decorationBox = { innerTextField ->
+                        Box {
+                            if (body.isEmpty()) {
+                                Text(
+                                    "Start writing your thoughts here...",
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = Color(0xFF9AA1AE)
+                                )
+                            }
+                            innerTextField()
+                        }
+                    }
+                )
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 14.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    if (existing == null) "Last edited · Just now"
+                    else "Last edited · ${SimpleDateFormat("dd MMM yyyy", Locale.getDefault()).format(Date(existing.updatedAt))}",
+                    color = writeMuted,
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                Text(
+                    "$wordCount words",
+                    color = writeMuted,
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            }
+        }
+    }
+
+    if (showColorDialog) {
+        androidx.compose.ui.window.Dialog(
+            onDismissRequest = { showColorDialog = false }
+        ) {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(28.dp),
+                colors = CardDefaults.cardColors(containerColor = Color.White),
+                elevation = CardDefaults.cardElevation(defaultElevation = 12.dp)
+            ) {
+                Column(
+                    modifier = Modifier.padding(24.dp),
+                    verticalArrangement = Arrangement.spacedBy(18.dp)
+                ) {
+                    Text(
+                        "Note colour",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = writeText
+                    )
+                    Text(
+                        "Choose a background for your note",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = writeMuted
+                    )
+
+                    writePalette.chunked(3).forEach { rowColors ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(18.dp)
                         ) {
-                            Surface(
-                                modifier = Modifier.fillMaxSize(),
-                                shape = CircleShape,
-                                color = Color.Transparent,
-                                border = BorderStroke(if (selected) 2.5.dp else 1.dp, if (selected) writeBlue else Color(0xFFD4D9E2))
-                            ) {}
-                            if (selected) Icon(Icons.Outlined.Check, null, tint = writeBlue, modifier = Modifier.size(19.dp))
+                            rowColors.forEach { swatch ->
+                                val selected = colorDraft == swatch
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .aspectRatio(1f)
+                                        .background(Color(swatch), RoundedCornerShape(18.dp))
+                                        .clickable { colorDraft = swatch },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Surface(
+                                        modifier = Modifier.fillMaxSize(),
+                                        shape = RoundedCornerShape(18.dp),
+                                        color = Color.Transparent,
+                                        border = BorderStroke(
+                                            if (selected) 2.dp else 1.dp,
+                                            if (selected) writeBlue else Color(0xFFE1E5ED)
+                                        )
+                                    ) {}
+                                    if (selected) {
+                                        Icon(
+                                            Icons.Outlined.Check,
+                                            contentDescription = "Selected",
+                                            tint = writeBlue,
+                                            modifier = Modifier.size(25.dp)
+                                        )
+                                    }
+                                }
+                            }
+                            repeat(3 - rowColors.size) {
+                                Spacer(Modifier.weight(1f))
+                            }
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        TextButton(
+                            onClick = { showColorDialog = false },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Cancel", color = writeMuted)
+                        }
+                        Button(
+                            onClick = {
+                                color = colorDraft
+                                showColorDialog = false
+                            },
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = writeBlue)
+                        ) {
+                            Text("Apply")
                         }
                     }
                 }
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Pin note", Modifier.weight(1f), color = writeText, fontWeight = FontWeight.Medium)
-                Switch(checked = pinned, onCheckedChange = { pinned = it })
-            }
-            OutlinedButton(
-                onClick = { reminderExpanded = !reminderExpanded },
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(14.dp),
-                border = BorderStroke(1.dp, Color(0xFFE1E5ED))
+        }
+    }
+
+    if (showReminderDialog) {
+        androidx.compose.ui.window.Dialog(
+            onDismissRequest = { showReminderDialog = false }
+        ) {
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 600.dp),
+                shape = RoundedCornerShape(28.dp),
+                colors = CardDefaults.cardColors(containerColor = Color.White),
+                elevation = CardDefaults.cardElevation(defaultElevation = 12.dp)
             ) {
-                Icon(Icons.Outlined.Alarm, null, tint = writeBlue)
-                Spacer(Modifier.width(8.dp))
-                Text(if (reminder == null) "Add reminder" else "Reminder · ${formatWriteReminder(reminder!!)}", color = writeText)
-            }
-            if (reminderExpanded) {
-                ReminderSettings(reminder, repeat) { at, rule -> reminder = at; repeat = rule }
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .padding(24.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                "Note reminder",
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = writeText
+                            )
+                            Text(
+                                "Choose when to be reminded",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = writeMuted
+                            )
+                        }
+                        Icon(
+                            Icons.Outlined.Alarm,
+                            contentDescription = null,
+                            tint = writeBlue,
+                            modifier = Modifier.size(28.dp)
+                        )
+                    }
+
+                    HorizontalDivider(color = Color(0xFFE7E8EC))
+
+                    ReminderSettings(reminder, repeat) { at, rule ->
+                        reminder = at
+                        repeat = rule
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Spacer(Modifier.weight(1f))
+                        TextButton(onClick = { showReminderDialog = false }) {
+                            Text("Cancel", color = writeMuted)
+                        }
+                        Button(
+                            onClick = { showReminderDialog = false },
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = writeBlue)
+                        ) {
+                            Text("Done")
+                        }
+                    }
+                }
             }
         }
     }

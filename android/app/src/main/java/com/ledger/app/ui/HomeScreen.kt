@@ -3159,138 +3159,11 @@ item {
                             Text(error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                         }
                         @androidx.compose.runtime.Composable
-                        fun UpdatesActionButtons(request: HomeApprovalInboxItem) {
-                            if (!request.outgoing) {
-                                val isActionBusy = request.id in updatesActionBusyActions
-
-                                fun completeLocalUpdate() {
-                                    onlinePartyApprovalInbox = onlinePartyApprovalInbox.filterNot { it.id == request.id }
-                                    onlineGroupApprovalInbox = onlineGroupApprovalInbox.filterNot { it.id == request.id }
-                                    attendanceApprovalInbox = attendanceApprovalInbox.filterNot { it.id == request.id }
-
-                                    val userId = cloudUser?.userId
-                                    saveCachedHomeApprovalInbox(approvalInboxPrefs, userId, "online_party", onlinePartyApprovalInbox)
-                                    saveCachedHomeApprovalInbox(approvalInboxPrefs, userId, "online_groups", onlineGroupApprovalInbox)
-                                    saveCachedHomeApprovalInbox(approvalInboxPrefs, userId, "attendance", attendanceApprovalInbox)
-                                }
-
-                                fun submitDecision(approve: Boolean) {
-                                    // Lock synchronously before launching the coroutine so rapid
-                                    // repeated taps cannot enqueue duplicate server mutations.
-                                    if (request.id in updatesActionBusyActions) return
-                                    updatesActionBusyActions = updatesActionBusyActions + (request.id to approve)
-                                    updatesInboxError = null
-
-                                    scope.launch {
-                                        try {
-                                            withContext(Dispatchers.IO) {
-                                                when (request.source) {
-                                                    "Online Party" -> onlinePartyRepository.respondRequest(request.requestId, approve)
-                                                    "Online Group" -> cloudGroupRepository.respondToGroupExpenseApproval(
-                                                        request.groupId!!,
-                                                        request.requestId,
-                                                        approve
-                                                    )
-                                                    "Attendance" -> {
-                                                        val repository = AttendanceRepository()
-                                                        if (approve) {
-                                                            repository.approveOwnerAttendanceRequest(request.requestId)
-                                                        } else {
-                                                            repository.rejectOwnerAttendanceRequest(request.requestId)
-                                                        }
-                                                    }
-                                                }
-                                            }
-
-                                            // The server has confirmed the decision. Remove the item
-                                            // immediately instead of waiting for a second inbox fetch.
-                                            completeLocalUpdate()
-                                            onlinePartyRefreshTrigger++
-                                            onlineGroupsLoadTrigger++
-                                        } catch (error: CancellationException) {
-                                            throw error
-                                        } catch (error: Exception) {
-                                            updatesInboxError = error.message ?: if (approve) {
-                                                "Unable to approve request."
-                                            } else {
-                                                "Unable to reject request."
-                                            }
-                                        } finally {
-                                            updatesActionBusyActions = updatesActionBusyActions - request.id
-                                        }
-                                    }
-                                }
-
-                                Row(
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    TextButton(
-                                        enabled = !isActionBusy,
-                                        onClick = { submitDecision(true) }
-                                    ) {
-                                        Text(if (updatesActionBusyActions[request.id] == true) "Please wait…" else "Approve")
-                                    }
-                                    TextButton(
-                                        enabled = !isActionBusy,
-                                        onClick = { submitDecision(false) }
-                                    ) {
-                                        Text(if (updatesActionBusyActions[request.id] == false) "Please wait…" else "Reject")
-                                    }
-                                }
-                            }
-                        }
-
-                        @androidx.compose.runtime.Composable
-                        fun OnlinePartyUpdateCard(request: HomeApprovalInboxItem) {
-                            Card(
-                                modifier = Modifier.fillMaxWidth().clickable { request.connectionId?.let(onOnlinePartyConnectionClick) },
-                                shape = RoundedCornerShape(18.dp),
-                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                            ) {
-                                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(Icons.Outlined.Person, contentDescription = null, tint = Color(0xFF2563EB), modifier = Modifier.size(18.dp))
-                                        Spacer(Modifier.width(7.dp))
-                                        Text("Online Party request", style = MaterialTheme.typography.labelMedium, color = Color(0xFF2563EB), fontWeight = FontWeight.SemiBold)
-                                        Spacer(Modifier.weight(1f))
-                                        Text(if (request.outgoing) "Pending" else "Needs approval", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    }
-                                    Text(request.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                                    Text(request.detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    UpdatesActionButtons(request)
-                                }
-                            }
-                        }
-
-                        @androidx.compose.runtime.Composable
-                        fun OnlineGroupUpdateCard(request: HomeApprovalInboxItem) {
-                            Card(
-                                modifier = Modifier.fillMaxWidth().clickable { request.groupId?.let { onOnlineGroupApprovalClick(it, request.requestId) } },
-                                shape = RoundedCornerShape(18.dp),
-                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                            ) {
-                                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(Icons.Outlined.Group, contentDescription = null, tint = Color(0xFF7C3AED), modifier = Modifier.size(18.dp))
-                                        Spacer(Modifier.width(7.dp))
-                                        Text("Online Group expense", style = MaterialTheme.typography.labelMedium, color = Color(0xFF7C3AED), fontWeight = FontWeight.SemiBold)
-                                        Spacer(Modifier.weight(1f))
-                                        Text(if (request.outgoing) "Pending" else "Needs approval", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    }
-                                    Text(request.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                                    Text(request.detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    UpdatesActionButtons(request)
-                                }
-                            }
-                        }
-
-                        @androidx.compose.runtime.Composable
                         fun AttendanceUpdateCard(request: HomeApprovalInboxItem) {
                             Card(
-                                modifier = Modifier.fillMaxWidth().clickable { onAttendanceClick() },
+                                modifier = Modifier.fillMaxWidth().clickable {
+                                    if (request.outgoing) onStaffAttendanceClick() else onAttendanceClick()
+                                },
                                 shape = RoundedCornerShape(18.dp),
                                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
@@ -3305,7 +3178,81 @@ item {
                                     }
                                     Text(request.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                                     Text(request.detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    UpdatesActionButtons(request)
+                                }
+                            }
+                        }
+
+                        @androidx.compose.runtime.Composable
+                        fun OnlinePartyUpdateCard(request: HomeApprovalInboxItem) {
+                            Card(
+                                modifier = Modifier.fillMaxWidth().clickable {
+                                    val connectionId = request.connectionId
+                                    if (connectionId != null) {
+                                        onOnlinePartyConnectionClick(connectionId)
+                                    } else {
+                                        onOnlinePartyClick()
+                                    }
+                                },
+                                shape = RoundedCornerShape(18.dp),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                            ) {
+                                Column(
+                                    Modifier.fillMaxWidth().padding(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(7.dp)
+                                ) {
+                                    Text(
+                                        "ONLINE PARTY",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Text(
+                                        request.title,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Text(
+                                        request.detail,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+
+                        @androidx.compose.runtime.Composable
+                        fun OnlineGroupUpdateCard(request: HomeApprovalInboxItem) {
+                            Card(
+                                modifier = Modifier.fillMaxWidth().clickable {
+                                    request.groupId?.let { groupId ->
+                                        onOnlineGroupApprovalClick(groupId, request.requestId)
+                                    }
+                                },
+                                shape = RoundedCornerShape(18.dp),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                            ) {
+                                Column(
+                                    Modifier.fillMaxWidth().padding(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(7.dp)
+                                ) {
+                                    Text(
+                                        "ONLINE GROUP",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Text(
+                                        request.title,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Text(
+                                        request.detail,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
                                 }
                             }
                         }

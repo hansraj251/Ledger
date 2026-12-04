@@ -1361,6 +1361,10 @@ LaunchedEffect(showOnePartyReport, selectedReportParty?.id) {
                         onLedgerClick = openLedgerSection,
                         onBusinessClick = openBusinessSection,
                         onMenuClick = {},
+                        onProfileClick = {
+                            showChatScreen = false
+                            showProfileScreen = true
+                        },
                         isPremium = premiumBillingState.isPremium,
                         isLedgerOnline = !onlineAccountUserId.isNullOrBlank(),
                         isOnlineChecking = attendanceAuthBusy,

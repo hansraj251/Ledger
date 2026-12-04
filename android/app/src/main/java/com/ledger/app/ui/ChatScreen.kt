@@ -144,6 +144,7 @@ fun ChatScreen(
     onLedgerClick: () -> Unit = {},
     onBusinessClick: () -> Unit = {},
     onMenuClick: () -> Unit = {},
+    onProfileClick: () -> Unit = {},
     isPremium: Boolean = false,
     isLedgerOnline: Boolean = false,
     isOnlineChecking: Boolean = false,
@@ -2660,7 +2661,7 @@ fun ChatScreen(
                 drawerContainerColor = Color.White,
                 drawerContentColor = Color(0xFF182230)
             ) {
-                Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 18.dp)) {
+                Column(Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 18.dp)) {
                     Row(
                         Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
                             .clickable {
@@ -2739,6 +2740,25 @@ fun ChatScreen(
                         icon = { Icon(Icons.Outlined.Refresh, null) },
                         colors = NavigationDrawerItemDefaults.colors(unselectedContainerColor = Color.Transparent)
                     )
+                    Spacer(Modifier.weight(1f))
+                    if (!chatLedgerAccountOnline && !chatLedgerAccountChecking) {
+                    NavigationDrawerItem(
+                        modifier = Modifier.height(44.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        label = { Text("Sign in", fontSize = 14.sp, fontWeight = FontWeight.SemiBold) },
+                        selected = false,
+                        onClick = {
+                            scope.launch { chatDrawerState.close() }
+                            onProfileClick()
+                        },
+                        icon = { Icon(Icons.Outlined.PersonOutline, contentDescription = null, modifier = Modifier.size(19.dp)) },
+                        colors = NavigationDrawerItemDefaults.colors(
+                            unselectedContainerColor = Color(0xFFEAF2FF),
+                            unselectedTextColor = Color(0xFF175CD3),
+                            unselectedIconColor = Color(0xFF175CD3)
+                        )
+                    )
+                    }
                 }
             }
         }

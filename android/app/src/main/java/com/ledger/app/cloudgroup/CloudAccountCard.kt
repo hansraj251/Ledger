@@ -72,12 +72,6 @@ fun CloudAccountCard() {
                 text = "Ledger Online",
                 style = MaterialTheme.typography.titleMedium
             )
-            Text(
-                text = "Sign in with Google to access groups shared with your Gmail account.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-
             when {
                 loading -> {
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {

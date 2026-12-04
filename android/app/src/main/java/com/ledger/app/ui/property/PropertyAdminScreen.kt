@@ -29,6 +29,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
@@ -113,7 +116,7 @@ fun PropertyAdminScreen(
     }
 
     Scaffold(bottomBar = bottomBar) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding).padding(16.dp)) {
+        Column(Modifier.fillMaxSize().padding(padding).background(Color(0xFFF6F7FB)).padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                 TextButton(onClick = onBack) { Text("← Back") }
                 Text("Property Admin", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
@@ -131,7 +134,8 @@ fun PropertyAdminScreen(
                 selectedTab == "reports" && reports.isEmpty() -> Text("No open property reports.")
                 selectedTab == "pending" -> LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     items(pending, key = { it.id }) { item ->
-                        Surface(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surfaceVariant, shape = MaterialTheme.shapes.large) {
+                        Surface(Modifier.fillMaxWidth(), color = Color.White, shape = MaterialTheme.shapes.large,
+                            border = BorderStroke(1.dp, Color(0xFFE7EAF0))) {
                             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                                 Text(item.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                                 Text("${item.listingType.uppercase()} • ${item.propertyCategory} • ${item.propertyType}", style = MaterialTheme.typography.labelMedium)
@@ -154,7 +158,8 @@ fun PropertyAdminScreen(
                 }
                 else -> LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     items(reports, key = { it.id }) { report ->
-                        Surface(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surfaceVariant, shape = MaterialTheme.shapes.large) {
+                        Surface(Modifier.fillMaxWidth(), color = Color.White, shape = MaterialTheme.shapes.large,
+                            border = BorderStroke(1.dp, Color(0xFFE7EAF0))) {
                             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Text("Report: ${report.reason.replace('_', ' ')}", fontWeight = FontWeight.SemiBold)
                                 Text(report.details.orEmpty())

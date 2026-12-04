@@ -30,6 +30,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.background
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
@@ -75,7 +79,7 @@ fun PropertyAddScreen(
 
     Scaffold(bottomBar = bottomBar) { padding ->
         Column(
-            Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(16.dp),
+            Modifier.fillMaxSize().padding(padding).background(Color(0xFFF6F7FB)).verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -87,7 +91,7 @@ fun PropertyAddScreen(
                 FilterChip(selected = publisherType == "owner", onClick = { publisherType = "owner" }, label = { Text("Owner") })
                 FilterChip(selected = publisherType == "agent", onClick = { publisherType = "agent" }, label = { Text("Agent") })
             }
-            if (publisherType == "agent") Field("Agency name (optional)", agencyName) { agencyName = it }
+            if (publisherType == "agent") AddPropertyField("Agency name (optional)", agencyName) { agencyName = it }
             Text("Listing type", style = MaterialTheme.typography.titleSmall)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(selected = listingType == "rent", onClick = { listingType = "rent" }, label = { Text("Rent") })
@@ -99,15 +103,15 @@ fun PropertyAddScreen(
                     FilterChip(selected = category == value, onClick = { category = value }, label = { Text(value.replaceFirstChar { it.uppercase() }) })
                 }
             }
-            Field("Property type (e.g. house, flat, shop, plot)", propertyType) { propertyType = it }
-            Field("Listing title", title) { title = it }
+            AddPropertyField("Property type (e.g. house, flat, shop, plot)", propertyType) { propertyType = it }
+            AddPropertyField("Listing title", title) { title = it }
             OutlinedTextField(value = description, onValueChange = { description = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Description (minimum 20 characters)") }, minLines = 3)
-            Field(if (listingType == "rent") "Monthly rent (INR)" else "Asking price (INR)", price) { price = it }
+            AddPropertyField(if (listingType == "rent") "Monthly rent (INR)" else "Asking price (INR)", price, KeyboardType.Decimal) { price = it }
             if (listingType == "rent") {
-                Field("Security deposit (INR, optional)", deposit) { deposit = it }
-                Field("Maintenance charges (INR, optional)", maintenance) { maintenance = it }
+                AddPropertyField("Security deposit (INR, optional)", deposit, KeyboardType.Decimal) { deposit = it }
+                AddPropertyField("Maintenance charges (INR, optional)", maintenance, KeyboardType.Decimal) { maintenance = it }
             }
-            Field("Area (optional)", area) { area = it }
+            AddPropertyField("Area (optional)", area, KeyboardType.Decimal) { area = it }
             Text("Area unit", style = MaterialTheme.typography.titleSmall)
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 listOf("sq_ft", "sq_yd", "marla", "kanal", "acre").forEach { value ->
@@ -116,8 +120,8 @@ fun PropertyAddScreen(
             }
             if (category == "residential") {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Column(Modifier.weight(1f)) { Field("Bedrooms", bedrooms) { bedrooms = it } }
-                    Column(Modifier.weight(1f)) { Field("Bathrooms", bathrooms) { bathrooms = it } }
+                    Column(Modifier.weight(1f)) { AddPropertyField("Bedrooms", bedrooms, KeyboardType.Number) { bedrooms = it } }
+                    Column(Modifier.weight(1f)) { AddPropertyField("Bathrooms", bathrooms, KeyboardType.Number) { bathrooms = it } }
                 }
                 Text("Furnishing", style = MaterialTheme.typography.titleSmall)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -127,9 +131,9 @@ fun PropertyAddScreen(
                 }
             }
             Text("Location", style = MaterialTheme.typography.titleMedium)
-            Field("State", state) { state = it }
-            Field("City", city) { city = it }
-            Field("Locality (optional)", locality) { locality = it }
+            AddPropertyField("State", state) { state = it }
+            AddPropertyField("City", city) { city = it }
+            AddPropertyField("Locality (optional)", locality) { locality = it }
             Text("Photos (up to 10; first photo is the cover)", style = MaterialTheme.typography.titleMedium)
             Button(onClick = { photoPicker.launch("image/*") }, enabled = !busy) { Text("Choose photos") }
             if (photos.isNotEmpty()) {
@@ -184,6 +188,18 @@ fun PropertyAddScreen(
 }
 
 @Composable
-private fun Field(label: String, value: String, onValueChange: (String) -> Unit) {
-    OutlinedTextField(value = value, onValueChange = onValueChange, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text(label) })
+private fun AddPropertyField(
+    label: String,
+    value: String,
+    keyboardType: KeyboardType = KeyboardType.Text,
+    onValueChange: (String) -> Unit
+) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        modifier = Modifier.fillMaxWidth(),
+        singleLine = true,
+        label = { Text(label) },
+        keyboardOptions = KeyboardOptions(keyboardType = keyboardType)
+    )
 }

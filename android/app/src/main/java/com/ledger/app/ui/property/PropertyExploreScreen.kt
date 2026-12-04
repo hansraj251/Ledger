@@ -1,24 +1,47 @@
 package com.ledger.app.ui.property
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AddHomeWork
+import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.NotificationsNone
+import androidx.compose.material.icons.outlined.AdminPanelSettings
+import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.automirrored.outlined.ArrowForward
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -30,6 +53,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.ledger.app.property.PropertyRepository
@@ -37,6 +63,10 @@ import com.ledger.app.property.PublicPropertyListing
 import kotlinx.coroutines.launch
 import java.text.NumberFormat
 import java.util.Locale
+
+private val PropertyBlue = Color(0xFF246BCE)
+private val PropertyText = Color(0xFF172033)
+private val PropertyMuted = Color(0xFF697386)
 
 @Composable
 fun PropertyExploreScreen(
@@ -65,6 +95,7 @@ fun PropertyExploreScreen(
     var sortOrder by remember { mutableStateOf("newest") }
     var showFilters by remember { mutableStateOf(false) }
     var isAdmin by remember { mutableStateOf(false) }
+    var menuExpanded by remember { mutableStateOf(false) }
 
     fun refresh() {
         scope.launch {
@@ -125,47 +156,80 @@ fun PropertyExploreScreen(
     Scaffold(bottomBar = bottomBar) { scaffoldPadding ->
         Column(
             modifier = Modifier.fillMaxSize().padding(scaffoldPadding)
-                .background(MaterialTheme.colorScheme.background)
+                .background(Color(0xFFF6F7FB))
                 .padding(horizontal = 16.dp, vertical = 12.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("Property", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                    Text("Explore properties across India", style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                Column(horizontalAlignment = Alignment.End) {
-                    TextButton(onClick = onAddPropertyClick) { Text("+ Add") }
-                    Row {
-                        TextButton(onClick = onNotificationsClick) { Text("Alerts") }
-                        TextButton(onClick = onSavedClick) { Text("Saved") }
-                        TextButton(onClick = onMyPropertiesClick) { Text("My listings") }
-                        if (isAdmin) TextButton(onClick = onAdminClick) { Text("Admin") }
+                OutlinedTextField(
+                    value = search,
+                    onValueChange = { search = it },
+                    modifier = Modifier.weight(1f),
+                    singleLine = true,
+                    placeholder = { Text("Search properties") },
+                    leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
+                    shape = RoundedCornerShape(16.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = Color.White,
+                        unfocusedContainerColor = Color.White,
+                        focusedBorderColor = PropertyBlue,
+                        unfocusedBorderColor = Color(0xFFE1E5ED)
+                    )
+                )
+                Box {
+                    IconButton(onClick = { menuExpanded = true }) {
+                        Icon(Icons.Outlined.MoreVert, contentDescription = "Property menu", tint = PropertyText)
+                    }
+                    DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
+                        DropdownMenuItem(
+                            text = { Text("Add Property") },
+                            leadingIcon = { Icon(Icons.Outlined.AddHomeWork, null) },
+                            onClick = { menuExpanded = false; onAddPropertyClick() }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Saved Properties") },
+                            leadingIcon = { Icon(Icons.Outlined.BookmarkBorder, null) },
+                            onClick = { menuExpanded = false; onSavedClick() }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("My Listings") },
+                            onClick = { menuExpanded = false; onMyPropertiesClick() }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Alerts") },
+                            leadingIcon = { Icon(Icons.Outlined.NotificationsNone, null) },
+                            onClick = { menuExpanded = false; onNotificationsClick() }
+                        )
+                        if (isAdmin) {
+                            DropdownMenuItem(
+                                text = { Text("Admin") },
+                                leadingIcon = { Icon(Icons.Outlined.AdminPanelSettings, null) },
+                                onClick = { menuExpanded = false; onAdminClick() }
+                            )
+                        }
                     }
                 }
             }
-            Spacer(Modifier.height(10.dp))
-            OutlinedTextField(
-                value = search,
-                onValueChange = { search = it },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-                label = { Text("Search city, locality or property") }
-            )
-            Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Spacer(Modifier.height(7.dp))
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                Icon(Icons.Outlined.Tune, contentDescription = null, tint = PropertyMuted)
+                TextButton(onClick = { showFilters = !showFilters }) {
+                    Text(if (showFilters) "Hide Filters" else "Filters")
+                }
+                Spacer(Modifier.weight(1f))
+                Text("${filtered.size} properties", style = MaterialTheme.typography.labelMedium, color = PropertyMuted)
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(9.dp)
+            ) {
                 FilterChoice("All", listingType == "all") { listingType = "all" }
                 FilterChoice("Rent", listingType == "rent") { listingType = "rent" }
                 FilterChoice("Buy", listingType == "sale") { listingType = "sale" }
-                Spacer(Modifier.weight(1f))
-                TextButton(onClick = { showFilters = !showFilters }) {
-                    Text(if (showFilters) "Hide filters" else "More filters")
-                }
             }
             if (showFilters) {
                 Column(
-                    Modifier.fillMaxWidth().background(
-                        MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(14.dp)
+                    Modifier.fillMaxWidth().padding(top = 8.dp).background(
+                        Color.White, RoundedCornerShape(16.dp)
                     ).padding(12.dp),
                     verticalArrangement = Arrangement.spacedBy(7.dp)
                 ) {
@@ -183,18 +247,16 @@ fun PropertyExploreScreen(
                             singleLine = true, label = { Text("City") })
                     }
                     OutlinedTextField(propertyTypeFilter, { propertyTypeFilter = it },
-                        Modifier.fillMaxWidth(), singleLine = true, label = { Text("Property type (e.g. Flat, House, Shop)") })
+                        Modifier.fillMaxWidth(), singleLine = true,
+                        label = { Text("Property type") })
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(minPrice, { minPrice = it.filter { c -> c.isDigit() || c == '.' } },
-                            Modifier.weight(1f), singleLine = true, label = { Text("Min price (INR)") })
+                            Modifier.weight(1f), singleLine = true, label = { Text("Min price (INR)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
                         OutlinedTextField(maxPrice, { maxPrice = it.filter { c -> c.isDigit() || c == '.' } },
-                            Modifier.weight(1f), singleLine = true, label = { Text("Max price (INR)") })
+                            Modifier.weight(1f), singleLine = true, label = { Text("Max price (INR)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
                     }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        OutlinedTextField(bedroomsFilter, { bedroomsFilter = it.filter(Char::isDigit).take(2) },
-                            Modifier.weight(1f), singleLine = true, label = { Text("Minimum bedrooms") })
-                        Spacer(Modifier.weight(1f))
-                    }
+                    OutlinedTextField(bedroomsFilter, { bedroomsFilter = it.filter(Char::isDigit).take(2) },
+                        Modifier.fillMaxWidth(), singleLine = true, label = { Text("Minimum bedrooms") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
                     Text("Sort by", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         FilterChoice("Newest", sortOrder == "newest") { sortOrder = "newest" }
@@ -205,10 +267,7 @@ fun PropertyExploreScreen(
                         TextButton(onClick = ::clearFilters) { Text("Clear all") }
                     }
                 }
-                Spacer(Modifier.height(8.dp))
             }
-            Text("${filtered.size} properties found", style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(6.dp))
             when {
                 loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -222,7 +281,11 @@ fun PropertyExploreScreen(
                 filtered.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text(if (listings.isEmpty()) "No approved properties listed yet." else "No matching properties found.")
                 }
-                else -> LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                else -> LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    contentPadding = PaddingValues(top = 2.dp, bottom = 18.dp)
+                ) {
                     items(filtered, key = { it.id }) { listing ->
                         PropertyListingCard(listing = listing, onClick = { onPropertyClick(listing.id) })
                     }
@@ -236,11 +299,12 @@ fun PropertyExploreScreen(
 private fun FilterChoice(label: String, selected: Boolean, onClick: () -> Unit) {
     Surface(
         modifier = Modifier.clickable(onClick = onClick),
-        shape = RoundedCornerShape(20.dp),
-        color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant
+        shape = RoundedCornerShape(13.dp),
+        color = if (selected) Color(0xFFE7F0FF) else Color.White,
+        border = BorderStroke(1.dp, if (selected) PropertyBlue else Color(0xFFE0E5EE))
     ) {
         Text(label, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-            color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+            color = if (selected) PropertyBlue else PropertyText,
             style = MaterialTheme.typography.labelMedium)
     }
 }
@@ -250,39 +314,65 @@ private fun PropertyListingCard(listing: PublicPropertyListing, onClick: () -> U
     val amount = remember(listing.price) {
         NumberFormat.getCurrencyInstance(Locale("en", "IN")).format(listing.price)
     }
-    Surface(
+    Card(
         modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
-        shape = RoundedCornerShape(16.dp),
-        tonalElevation = 1.dp,
-        color = MaterialTheme.colorScheme.surface
+        shape = RoundedCornerShape(19.dp),
+        colors = CardDefaults.cardColors(containerColor = Color.White),
+        border = BorderStroke(1.dp, Color(0xFFE9ECF2)),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
     ) {
-        Column(Modifier.padding(14.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(if (listing.listingType == "rent") "FOR RENT" else "FOR SALE",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                    fontWeight = FontWeight.Bold)
-                Spacer(Modifier.weight(1f))
-                Text(listing.publisherType.replaceFirstChar { it.uppercase() },
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 15.dp, vertical = 15.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Surface(shape = RoundedCornerShape(14.dp), color = Color(0xFFF0F5FF)) {
+                Icon(
+                    imageVector = Icons.Outlined.AddHomeWork,
+                    contentDescription = null,
+                    modifier = Modifier.padding(13.dp).size(25.dp),
+                    tint = PropertyBlue
+                )
             }
-            Spacer(Modifier.height(6.dp))
-            Text(listing.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-            Text(listOfNotNull(listing.locality, listing.city, listing.state).joinToString(", "),
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(Modifier.height(8.dp))
-            Text(amount + if (listing.listingType == "rent") " / month" else "",
-                style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-            val specs = buildList {
-                listing.area?.let { add("$it ${listing.areaUnit.orEmpty()}") }
-                listing.bedrooms?.let { add("$it bed") }
-                listing.bathrooms?.let { add("$it bath") }
+            Column(Modifier.weight(1f).padding(start = 14.dp, end = 8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        if (listing.listingType == "rent") "FOR RENT" else "FOR SALE",
+                        color = PropertyBlue,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(Modifier.weight(1f))
+                    Text(
+                        listing.publisherType.replaceFirstChar { it.uppercase() },
+                        color = PropertyMuted,
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                }
+                Spacer(Modifier.height(3.dp))
+                Text(listing.title, color = PropertyText, fontWeight = FontWeight.SemiBold,
+                    style = MaterialTheme.typography.titleMedium, maxLines = 2)
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    listOfNotNull(listing.locality, listing.city, listing.state).joinToString(", "),
+                    color = PropertyMuted,
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 1
+                )
+                Spacer(Modifier.height(5.dp))
+                Text(amount + if (listing.listingType == "rent") " / month" else "",
+                    color = PropertyText, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                val specs = buildList {
+                    listing.area?.let { add("$it ${listing.areaUnit.orEmpty()}") }
+                    listing.bedrooms?.let { add("$it bed") }
+                    listing.bathrooms?.let { add("$it bath") }
+                }
+                if (specs.isNotEmpty()) {
+                    Spacer(Modifier.height(3.dp))
+                    Text(specs.joinToString("  •  "), style = MaterialTheme.typography.bodySmall, color = PropertyMuted)
+                }
             }
-            if (specs.isNotEmpty()) {
-                Spacer(Modifier.height(4.dp))
-                Text(specs.joinToString("  •  "), style = MaterialTheme.typography.bodySmall)
-            }
+            Icon(Icons.AutoMirrored.Outlined.ArrowForward, contentDescription = "Open property",
+                tint = Color(0xFF8792A5), modifier = Modifier.size(21.dp))
         }
     }
 }

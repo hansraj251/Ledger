@@ -30,6 +30,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.background
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
@@ -135,7 +139,7 @@ fun PropertyEditScreen(
 
     Scaffold(bottomBar = bottomBar) { padding ->
         Column(
-            Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(16.dp),
+            Modifier.fillMaxSize().padding(padding).background(Color(0xFFF6F7FB)).verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -164,8 +168,8 @@ fun PropertyEditScreen(
                         )
                     }
                 }
-                if (publisherType == "agent") Field("Agency name", agencyName) { agencyName = it }
-                Field("Title", title) { title = it }
+                if (publisherType == "agent") EditPropertyField("Agency name", agencyName) { agencyName = it }
+                EditPropertyField("Title", title) { title = it }
                 OutlinedTextField(
                     value = description,
                     onValueChange = { description = it },
@@ -173,24 +177,24 @@ fun PropertyEditScreen(
                     label = { Text("Description") },
                     minLines = 3
                 )
-                Field(if (current.listingType == "rent") "Monthly rent (INR)" else "Asking price (INR)", price) { price = it }
+                EditPropertyField(if (current.listingType == "rent") "Monthly rent (INR)" else "Asking price (INR)", price, KeyboardType.Decimal) { price = it }
                 if (current.listingType == "rent") {
-                    Field("Security deposit (INR)", deposit) { deposit = it }
-                    Field("Maintenance charges (INR)", maintenance) { maintenance = it }
+                    EditPropertyField("Security deposit (INR)", deposit, KeyboardType.Decimal) { deposit = it }
+                    EditPropertyField("Maintenance charges (INR)", maintenance, KeyboardType.Decimal) { maintenance = it }
                 }
-                Field("Area", area) { area = it }
-                Field("Area unit", areaUnit) { areaUnit = it }
+                EditPropertyField("Area", area, KeyboardType.Decimal) { area = it }
+                EditPropertyField("Area unit", areaUnit) { areaUnit = it }
                 if (current.propertyCategory == "residential") {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Column(Modifier.weight(1f)) { Field("Bedrooms", bedrooms) { bedrooms = it } }
-                        Column(Modifier.weight(1f)) { Field("Bathrooms", bathrooms) { bathrooms = it } }
+                        Column(Modifier.weight(1f)) { EditPropertyField("Bedrooms", bedrooms, KeyboardType.Number) { bedrooms = it } }
+                        Column(Modifier.weight(1f)) { EditPropertyField("Bathrooms", bathrooms, KeyboardType.Number) { bathrooms = it } }
                     }
-                    Field("Furnishing", furnishing) { furnishing = it }
+                    EditPropertyField("Furnishing", furnishing) { furnishing = it }
                 }
                 Text("Location", style = MaterialTheme.typography.titleMedium)
-                Field("State", state) { state = it }
-                Field("City", city) { city = it }
-                Field("Locality", locality) { locality = it }
+                EditPropertyField("State", state) { state = it }
+                EditPropertyField("City", city) { city = it }
+                EditPropertyField("Locality", locality) { locality = it }
 
                 Text("Property photos (${images.size}/10)", style = MaterialTheme.typography.titleMedium)
                 if (current.status == "active") {
@@ -295,12 +299,18 @@ fun PropertyEditScreen(
 }
 
 @Composable
-private fun Field(label: String, value: String, onValueChange: (String) -> Unit) {
+private fun EditPropertyField(
+    label: String,
+    value: String,
+    keyboardType: KeyboardType = KeyboardType.Text,
+    onValueChange: (String) -> Unit
+) {
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
         modifier = Modifier.fillMaxWidth(),
         label = { Text(label) },
-        singleLine = true
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = keyboardType)
     )
 }

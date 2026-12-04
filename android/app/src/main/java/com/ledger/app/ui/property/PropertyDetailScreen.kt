@@ -29,6 +29,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -79,7 +81,7 @@ fun PropertyDetailScreen(
 
     Scaffold(bottomBar = bottomBar) { padding ->
         Column(
-            Modifier.fillMaxSize().padding(padding).background(MaterialTheme.colorScheme.background)
+            Modifier.fillMaxSize().padding(padding).background(Color(0xFFF6F7FB))
         ) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = onBack) { Text("← Back") }
@@ -115,7 +117,7 @@ fun PropertyDetailScreen(
                         Spacer(Modifier.height(8.dp))
                         Text(NumberFormat.getCurrencyInstance(Locale("en", "IN")).format(item.price) + if (item.listingType == "rent") " / month" else "", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
                         Spacer(Modifier.height(16.dp))
-                        Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = MaterialTheme.shapes.large) {
+                        Surface(color = Color.White, shape = RoundedCornerShape(18.dp)) {
                             Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Text("Property details", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                                 DetailLine("Type", "${item.propertyCategory.replaceFirstChar { it.uppercase() }} · ${item.propertyType}")

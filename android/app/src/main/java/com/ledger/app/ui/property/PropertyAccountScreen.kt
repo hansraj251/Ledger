@@ -28,6 +28,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.ledger.app.property.MyPropertyRow
@@ -94,7 +97,7 @@ fun PropertyAccountScreen(
     }
 
     Scaffold(bottomBar = bottomBar) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding).padding(16.dp)) {
+        Column(Modifier.fillMaxSize().padding(padding).background(Color(0xFFF6F7FB)).padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = onBack) { Text("← Back") }
                 Text(if (saved) "Saved Properties" else "My Properties", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
@@ -163,7 +166,9 @@ private fun PropertyAccountCard(
     enabled: Boolean = true,
     onClick: () -> Unit
 ) {
-    Surface(Modifier.fillMaxWidth().then(if (enabled) Modifier.clickable(onClick = onClick) else Modifier), color = MaterialTheme.colorScheme.surfaceVariant, shape = MaterialTheme.shapes.large) {
+    Surface(Modifier.fillMaxWidth().then(if (enabled) Modifier.clickable(onClick = onClick) else Modifier), color = Color.White,
+        shape = MaterialTheme.shapes.large,
+        border = BorderStroke(1.dp, Color(0xFFE7EAF0))) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
             Text(title, fontWeight = FontWeight.SemiBold)
             Text(NumberFormat.getCurrencyInstance(Locale("en", "IN")).format(price) + if (listingType == "rent") " / month" else "")

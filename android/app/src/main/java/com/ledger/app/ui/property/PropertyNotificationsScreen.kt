@@ -23,6 +23,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.ledger.app.property.PropertyNotification
@@ -53,7 +56,7 @@ fun PropertyNotificationsScreen(
     LaunchedEffect(Unit) { load() }
 
     androidx.compose.material3.Scaffold(bottomBar = bottomBar) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding).padding(16.dp)) {
+        Column(Modifier.fillMaxSize().padding(padding).background(Color(0xFFF6F7FB)).padding(16.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 TextButton(onClick = onBack) { Text("← Back") }
                 Text("Property Notifications", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
@@ -70,8 +73,9 @@ fun PropertyNotificationsScreen(
                     items(notifications, key = { it.id }) { notification ->
                         Surface(
                             color = if (notification.readAt == null) MaterialTheme.colorScheme.primaryContainer
-                                else MaterialTheme.colorScheme.surfaceVariant,
+                                else Color.White,
                             shape = MaterialTheme.shapes.large,
+                            border = BorderStroke(1.dp, Color(0xFFE7EAF0)),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(Modifier.padding(14.dp)) {

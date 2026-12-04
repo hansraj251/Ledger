@@ -105,10 +105,13 @@ fun PropertyEditScreen(
     val photoPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.GetMultipleContents()
     ) { selected ->
-        selectedPhotos.clear()
-        selectedPhotos.addAll(selected.take((10 - images.size).coerceAtLeast(0)))
-        if (selected.size + images.size > 10) {
-            error = "A property can have up to 10 photos."
+        val remaining = (10 - images.size - selectedPhotos.size).coerceAtLeast(0)
+        val accepted = selected.filterNot { it in selectedPhotos }.take(remaining)
+        selectedPhotos.addAll(accepted)
+        error = when {
+            selected.isEmpty() -> null
+            accepted.size < selected.size -> "Only 10 photos are allowed. ${accepted.size} photo(s) added to the upload queue."
+            else -> null
         }
     }
 
@@ -198,8 +201,32 @@ fun PropertyEditScreen(
                         enabled = !busy && images.size + selectedPhotos.size < 10
                     ) { Text("Add Photos") }
                 }
-                selectedPhotos.forEach { uri ->
-                    AsyncImage(model = uri, contentDescription = "New property photo", modifier = Modifier.fillMaxWidth().height(100.dp))
+                selectedPhotos.forEachIndexed { index, uri ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        AsyncImage(
+                            model = uri,
+                            contentDescription = "New property photo",
+                            modifier = Modifier.weight(1f).height(100.dp)
+                        )
+                        Column {
+                            Text("New photo ${index + 1}", style = MaterialTheme.typography.bodySmall)
+                            TextButton(
+                                onClick = { selectedPhotos.remove(uri) },
+                                enabled = !busy
+                            ) { Text("Remove", color = MaterialTheme.colorScheme.error) }
+                        }
+                    }
+                }
+                if (selectedPhotos.isNotEmpty()) {
+                    Text(
+                        "${selectedPhotos.size} new photo(s) will upload when you tap Save Changes.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
                 }
                 images.forEachIndexed { index, pair ->
                     val image = pair.first
@@ -247,13 +274,19 @@ fun PropertyEditScreen(
                     enabled = !busy,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    if (busy) CircularProgressIndicator() else Text("Save Changes")
+                    if (busy) {
+                        CircularProgressIndicator()
+                    } else {
+                        Text("Save Changes")
+                    }
                 }
                 Text(
                     "Photo limit: 10 images. Each image must be 10 MB or smaller. JPG, PNG and WebP are supported.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+            } else if (!loading && property == null) {
+                TextButton(onClick = ::load, enabled = !busy) { Text("Retry loading property") }
             }
             error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             info?.let { Text(it, color = MaterialTheme.colorScheme.primary) }

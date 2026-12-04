@@ -154,17 +154,19 @@ class PropertyRepository {
             ?: error("Property not found or you do not have permission to edit it.")
     }
 
-    suspend fun getOwnedImages(propertyId: String): List<Pair<PublicPropertyImage, String>> {
+    private suspend fun getOwnedImageMetadata(propertyId: String): List<PublicPropertyImage> {
         client.auth.currentUserOrNull() ?: error("Please sign in.")
-        val images = client.from("property_images").select {
+        return client.from("property_images").select {
             filter { eq("property_id", propertyId) }
         }.decodeList<PublicPropertyImage>().sortedWith(
             compareByDescending<PublicPropertyImage> { it.isCover }.thenBy { it.displayOrder }
         )
-        return images.map { image ->
+    }
+
+    suspend fun getOwnedImages(propertyId: String): List<Pair<PublicPropertyImage, String>> =
+        getOwnedImageMetadata(propertyId).map { image ->
             image to client.storage.from("property-images").createSignedUrl(image.storagePath, 60.minutes)
         }
-    }
 
     suspend fun updateOwnedProperty(
         propertyId: String,
@@ -206,11 +208,21 @@ class PropertyRepository {
         }) {
             filter { eq("id", propertyId) }
         }
+        val saved = getOwnedProperty(propertyId)
+        check(
+            saved.title == title.trim() &&
+                saved.description == description.trim() &&
+                saved.price == price &&
+                saved.city == city.trim() &&
+                saved.state == state.trim()
+        ) {
+            "The property update was not confirmed by the server. Check listing status and permissions, then retry."
+        }
     }
 
     suspend fun addOwnedImages(context: Context, propertyId: String, photos: List<Uri>) {
         require(photos.isNotEmpty()) { "Choose at least one photo." }
-        val current = getOwnedImages(propertyId).map { it.first }
+        val current = getOwnedImageMetadata(propertyId)
         require(current.size + photos.size <= 10) { "A property can have up to 10 photos." }
         var nextOrder = (current.maxOfOrNull { it.displayOrder } ?: -1) + 1
         photos.forEach { uri ->
@@ -248,8 +260,11 @@ class PropertyRepository {
     }
 
     suspend fun removeOwnedImage(propertyId: String, image: PublicPropertyImage) {
-        val images = getOwnedImages(propertyId).map { it.first }
+        val images = getOwnedImageMetadata(propertyId)
         require(images.size > 1) { "A property must keep at least one photo." }
+        require(images.any { it.id == image.id && it.storagePath == image.storagePath }) {
+            "Selected photo does not belong to this property. Reload and try again."
+        }
         if (image.isCover) {
             val replacement = images.first { it.id != image.id }
             client.from("property_images").update(buildJsonObject { put("is_cover", false) }) {
@@ -266,20 +281,27 @@ class PropertyRepository {
     }
 
     suspend fun setOwnedImageCover(imageId: String, propertyId: String) {
+        val images = getOwnedImageMetadata(propertyId)
+        require(images.any { it.id == imageId }) { "Selected photo does not belong to this property." }
         client.from("property_images").update(buildJsonObject { put("is_cover", false) }) {
             filter { eq("property_id", propertyId) }
         }
         client.from("property_images").update(buildJsonObject { put("is_cover", true) }) {
-            filter { eq("id", imageId) }
+            filter { eq("id", imageId); eq("property_id", propertyId) }
+        }
+        val updated = getOwnedImageMetadata(propertyId)
+        check(updated.count { it.isCover } == 1 && updated.any { it.id == imageId && it.isCover }) {
+            "Cover photo change could not be verified. Please reload and try again."
         }
     }
 
     suspend fun moveOwnedImage(imageId: String, propertyId: String, direction: Int) {
         require(direction == -1 || direction == 1)
-        val images = getOwnedImages(propertyId).map { it.first }.sortedBy { it.displayOrder }
+        val images = getOwnedImageMetadata(propertyId).sortedBy { it.displayOrder }
         val index = images.indexOfFirst { it.id == imageId }
         val target = index + direction
-        if (index < 0 || target !in images.indices) return
+        require(index >= 0) { "Selected photo was not found. Reload the property and try again." }
+        if (target !in images.indices) return
         val reordered = images.toMutableList().apply {
             val item = removeAt(index)
             add(target, item)

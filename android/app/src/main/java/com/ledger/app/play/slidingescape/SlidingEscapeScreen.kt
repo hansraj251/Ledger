@@ -23,6 +23,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
@@ -175,7 +177,6 @@ fun SlidingEscapeScreen(
     }
 
     val canExit = SlidingEscapeEngine.canExit(currentLevel)
-    val bestTime = preferences.getInt("random_best_time", -1)
 
     Column(
         modifier = Modifier
@@ -219,7 +220,6 @@ fun SlidingEscapeScreen(
         ) {
             EscapeStat("MOVES", moveCount.toString())
             EscapeStat("TIME", formatEscapeTime(elapsedSeconds))
-            EscapeStat("BEST", if (bestTime >= 0) formatEscapeTime(bestTime) else "--:--")
         }
 
         Box(
@@ -240,38 +240,64 @@ fun SlidingEscapeScreen(
         if (canExit && !isGenerating) {
             Button(
                 onClick = { slideOut() },
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth().height(52.dp),
+                shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Color(0xFF263445),
+                    contentColor = Color(0xFFE0E7F0)
+                )
             ) {
-                Text("SLIDE OUT  →")
+                Text("SLIDE OUT  →", fontWeight = FontWeight.SemiBold)
             }
         }
 
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             OutlinedButton(
                 onClick = { undoMove() },
                 enabled = undoHistory.isNotEmpty() && !isGenerating,
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(1f).height(52.dp),
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.dp, Color(0xFF52647A)),
+                colors = ButtonDefaults.outlinedButtonColors(
+                    containerColor = Color(0xFF263445),
+                    contentColor = Color(0xFFE0E7F0),
+                    disabledContainerColor = Color(0xFF202D3D),
+                    disabledContentColor = Color(0xFF68778A)
+                )
             ) {
-                Text("↶")
+                Text("Undo", fontWeight = FontWeight.SemiBold)
             }
 
             OutlinedButton(
                 onClick = { restartPuzzle() },
                 enabled = !isGenerating,
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(1f).height(52.dp),
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.dp, Color(0xFF52647A)),
+                colors = ButtonDefaults.outlinedButtonColors(
+                    containerColor = Color(0xFF263445),
+                    contentColor = Color(0xFFE0E7F0)
+                )
             ) {
-                Text("↻")
+                Text("Reset", fontWeight = FontWeight.SemiBold)
             }
 
             Button(
                 onClick = { puzzleKey++ },
                 enabled = !isGenerating,
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(1f).height(52.dp),
+                shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Color(0xFFFFD36B),
+                    contentColor = Color(0xFF202D3D),
+                    disabledContainerColor = Color(0xFF655B43),
+                    disabledContentColor = Color(0xFFB9AD91)
+                )
             ) {
-                Text("New")
+                Text("New", fontWeight = FontWeight.Bold)
             }
         }
 
@@ -280,23 +306,49 @@ fun SlidingEscapeScreen(
     if (showExitDialog) {
         AlertDialog(
             onDismissRequest = { },
-            title = { Text("Puzzle Completed!") },
+            shape = RoundedCornerShape(22.dp),
+            containerColor = Color(0xFF202D3D),
+            titleContentColor = Color(0xFFFFD778),
+            textContentColor = Color(0xFFD4DCE7),
+            tonalElevation = 12.dp,
+            title = {
+                Text(
+                    "Puzzle Completed!",
+                    fontWeight = FontWeight.Bold,
+                    color = Color(0xFFFFD778)
+                )
+            },
             text = {
                 Text(
-                    "Solved in $moveCount moves and ${formatEscapeTime(elapsedSeconds)}."
+                    "Solved in $moveCount moves and ${formatEscapeTime(elapsedSeconds)}.",
+                    color = Color(0xFFD4DCE7),
+                    style = MaterialTheme.typography.bodyLarge
                 )
             },
             confirmButton = {
-                TextButton(onClick = { puzzleKey++ }) {
-                    Text("NEW PUZZLE")
+                Button(
+                    onClick = { puzzleKey++ },
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFFFFD36B),
+                        contentColor = Color(0xFF202D3D)
+                    )
+                ) {
+                    Text("NEW PUZZLE", fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
-                TextButton(onClick = {
-                    showExitDialog = false
-                    onBack()
-                }) {
-                    Text("EXIT")
+                OutlinedButton(
+                    onClick = {
+                        showExitDialog = false
+                        onBack()
+                    },
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        contentColor = Color(0xFFD4DCE7)
+                    )
+                ) {
+                    Text("EXIT", fontWeight = FontWeight.SemiBold)
                 }
             }
         )

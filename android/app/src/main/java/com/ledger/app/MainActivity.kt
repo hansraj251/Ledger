@@ -646,6 +646,7 @@ override fun onNewIntent(intent: Intent) {
                 var showBusinessScreen by remember { mutableStateOf(startupFooterSection == "business") }
                 var showPropertyScreen by remember { mutableStateOf(startupFooterSection == "property") }
                 var showPropertyAddScreen by remember { mutableStateOf(false) }
+                var showAddAnythingScreen by remember { mutableStateOf(false) }
                 var propertyDetailId by remember { mutableStateOf<String?>(null) }
                 var propertyDetailReturnMode by remember { mutableStateOf<String?>(null) }
                 var propertyAccountMode by remember { mutableStateOf<String?>(null) }
@@ -722,6 +723,7 @@ fun setDailyExpenseScreenVisible(visible: Boolean) {
                     propertyAccountMode = null
                     propertyEditId = null
                     showPropertyAddScreen = false
+                    showAddAnythingScreen = false
                     setDailyExpenseScreenVisible(false)
                     showAttendanceScreen = false
                     showStaffAttendanceScreen = false
@@ -929,7 +931,8 @@ fun setDailyExpenseScreenVisible(visible: Boolean) {
                             propertyEditId != null ||
                             propertyDetailId != null ||
                             propertyAccountMode != null ||
-                            showPropertyAddScreen
+                            showPropertyAddScreen ||
+                            showAddAnythingScreen
                         )
                     ) {
                         if (propertyDetailId != null) {
@@ -940,6 +943,7 @@ fun setDailyExpenseScreenVisible(visible: Boolean) {
                             propertyEditId = null
                             propertyAccountMode = null
                             showPropertyAddScreen = false
+                            showAddAnythingScreen = false
                         }
                     } else if (showStaffManagementScreen && selectedStaffId != null) {
                         selectedStaffId = null
@@ -1440,25 +1444,35 @@ LaunchedEffect(showOnePartyReport, selectedReportParty?.id) {
                         propertyDetailReturnMode = null
                         propertyAccountMode = null
                         showPropertyAddScreen = false
+                        showAddAnythingScreen = false
                         showPropertyScreen = false
                     }
+                    val isPropertyMainPage =
+                        propertyDetailId == null &&
+                        propertyAccountMode == null &&
+                        propertyEditId == null &&
+                        !showPropertyAddScreen &&
+                        !showAddAnythingScreen
+
                     val propertyBottomBar: @Composable () -> Unit = {
-                        LedgerBottomNavigation(
-                            selectedTab = "property",
-                            isPremium = premiumBillingState.isPremium,
-                            onPartiesClick = openHomeSection,
-                            onExpensesClick = openExpenseSection,
-                            onGroupSharingClick = openGroupSharingSection,
-                            onCalculateClick = openCalculateSection,
-                            onWriteClick = openWriteSection,
-                            onSalesClick = openSalesSection,
-                            onPlayClick = openPlaySection,
-                            onChatClick = openChatSection,
-                            onFeatureClick = openFeatureSection,
-                            onLedgerClick = openLedgerSection,
-                            onBusinessClick = openBusinessSection,
-                            onPropertyClick = openPropertySection
-                        )
+                        if (isPropertyMainPage) {
+                            LedgerBottomNavigation(
+                                selectedTab = "property",
+                                isPremium = premiumBillingState.isPremium,
+                                onPartiesClick = openHomeSection,
+                                onExpensesClick = openExpenseSection,
+                                onGroupSharingClick = openGroupSharingSection,
+                                onCalculateClick = openCalculateSection,
+                                onWriteClick = openWriteSection,
+                                onSalesClick = openSalesSection,
+                                onPlayClick = openPlaySection,
+                                onChatClick = openChatSection,
+                                onFeatureClick = openFeatureSection,
+                                onLedgerClick = openLedgerSection,
+                                onBusinessClick = openBusinessSection,
+                                onPropertyClick = openPropertySection
+                            )
+                        }
                     }
                     when {
                         propertyEditId != null -> PropertyEditScreen(
@@ -1515,6 +1529,21 @@ LaunchedEffect(showOnePartyReport, selectedReportParty?.id) {
                             onFavoriteLoginRequired = { Toast.makeText(this, "Sign in to Ledger Online to save properties.", Toast.LENGTH_SHORT).show() },
                             bottomBar = propertyBottomBar
                         )
+                        showAddAnythingScreen -> PropertyAddScreen(
+                            onBack = { showAddAnythingScreen = false },
+                            onSubmitted = {
+                                showAddAnythingScreen = false
+                                propertyDetailId = null
+                                Toast.makeText(
+                                    this,
+                                    "Listing submitted for admin approval.",
+                                    Toast.LENGTH_LONG
+                                ).show()
+                            },
+                            bottomBar = propertyBottomBar,
+                            isAnything = true
+                        )
+
                         showPropertyAddScreen -> PropertyAddScreen(
                             onBack = { showPropertyAddScreen = false },
                             onSubmitted = { propertyId ->
@@ -1544,6 +1573,13 @@ LaunchedEffect(showOnePartyReport, selectedReportParty?.id) {
                                     Toast.makeText(this, "Sign in to Ledger Online before adding a property.", Toast.LENGTH_SHORT).show()
                                 } else {
                                     showPropertyAddScreen = true
+                                }
+                            },
+                            onAddAnythingClick = {
+                                if (CloudAuthManager(applicationContext).currentUser() == null) {
+                                    Toast.makeText(this, "Sign in to Ledger Online before adding an item.", Toast.LENGTH_SHORT).show()
+                                } else {
+                                    showAddAnythingScreen = true
                                 }
                             },
                             bottomBar = propertyBottomBar

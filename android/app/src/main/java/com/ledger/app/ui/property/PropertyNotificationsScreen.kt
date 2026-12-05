@@ -76,7 +76,7 @@ fun PropertyNotificationsScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    "Property Notifications",
+                    "Notifications",
                     modifier = Modifier.weight(1f),
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold
@@ -99,7 +99,7 @@ fun PropertyNotificationsScreen(
                     TextButton(onClick = ::load) { Text("Retry") }
                 }
 
-                notifications.isEmpty() -> Text("No property notifications yet.")
+                notifications.isEmpty() -> Text("No notifications yet.")
 
                 else -> LazyColumn(
                     verticalArrangement = Arrangement.spacedBy(10.dp)

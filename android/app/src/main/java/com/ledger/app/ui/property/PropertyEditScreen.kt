@@ -1,5 +1,11 @@
 package com.ledger.app.ui.property
 
+import androidx.compose.foundation.layout.heightIn
+
+import androidx.compose.foundation.clickable
+
+import androidx.compose.material3.AlertDialog
+
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -14,6 +20,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -76,6 +83,7 @@ fun PropertyEditScreen(
     var listingType by remember { mutableStateOf("rent") }
     var category by remember { mutableStateOf("residential") }
     var propertyType by remember { mutableStateOf("house") }
+    var showItemCategoryDialog by remember { mutableStateOf(false) }
     var agencyName by remember { mutableStateOf("") }
     var title by remember { mutableStateOf("") }
     var description by remember { mutableStateOf("") }
@@ -105,7 +113,7 @@ fun PropertyEditScreen(
                 property = loaded
                 images = loadedImages
                 publisherType = loaded.publisherType
-                listingType = loaded.listingType
+                listingType = if (loaded.listingKind == "item") "sale" else loaded.listingType
                 category = loaded.propertyCategory
                 propertyType = loaded.propertyType
                 agencyName = loaded.agencyName.orEmpty()
@@ -151,7 +159,7 @@ fun PropertyEditScreen(
                 .onSuccess {
                     info = success
                     load()
-                    if (success == "Property details saved.") onSaved()
+                    if (success == "Property details saved." || success == "Item details saved.") onSaved()
                 }
                 .onFailure { error = it.message ?: "Action failed." }
             busy = false
@@ -160,11 +168,10 @@ fun PropertyEditScreen(
 
     Scaffold(bottomBar = bottomBar) { padding ->
         Column(
-            Modifier.fillMaxSize().padding(padding).background(Color(0xFFF6F7FB)).verticalScroll(rememberScrollState()).padding(16.dp),
+            Modifier.fillMaxSize().padding(padding).imePadding().background(Color(0xFFF6F7FB)).verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text("Edit Property", style = MaterialTheme.typography.headlineSmall)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onBack, enabled = !busy) {
                     Icon(Icons.Outlined.Close, contentDescription = "Close")
                 }
@@ -173,6 +180,7 @@ fun PropertyEditScreen(
                 CircularProgressIndicator()
             } else if (property != null) {
                 val current = property!!
+                val isItem = current.listingKind == "item"
                 Text("Status: ${current.status.replace('_', ' ').uppercase()}", style = MaterialTheme.typography.labelLarge)
                 if (current.status == "active") {
                     Text(
@@ -181,6 +189,7 @@ fun PropertyEditScreen(
                         style = MaterialTheme.typography.bodySmall
                     )
                 }
+                if (!isItem) {
                 Row(
                     Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -216,26 +225,115 @@ fun PropertyEditScreen(
                         }
                     }
                 }
+                }
 
-                if (publisherType == "agent") {
+                if (!isItem && publisherType == "agent") {
                     EditPropertyField("Agency name (optional)", agencyName) { agencyName = it }
                 }
 
-                Text("Category", style = MaterialTheme.typography.titleSmall)
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf("residential", "commercial", "land").forEach { value ->
-                        FilterChip(
-                            selected = category == value,
-                            onClick = { category = value },
-                            label = { Text(value.replaceFirstChar { it.uppercase() }) }
+                if (isItem) {
+                    val itemCategories = listOf(
+                        "Electronics",
+                        "Mobile Phones",
+                        "Computers & Laptops",
+                        "Furniture",
+                        "Home Appliances",
+                        "Vehicles",
+                        "Clothing & Accessories",
+                        "Books & Sports",
+                        "Other"
+                    )
+
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            EditPropertyField("Listing title", title) { title = it }
+                        }
+
+                        Column(Modifier.weight(1f)) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { showItemCategoryDialog = true }
+                            ) {
+                                OutlinedTextField(
+                                    value = propertyType,
+                                    onValueChange = {},
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(12.dp),
+                                    label = { Text("Category") },
+                                    enabled = false,
+                                    singleLine = true
+                                )
+                            }
+                        }
+                    }
+
+                    if (showItemCategoryDialog) {
+                        AlertDialog(
+                            onDismissRequest = { showItemCategoryDialog = false },
+                            title = {
+                                Text(
+                                    "Select category",
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold
+                                )
+                            },
+                            text = {
+                                Column(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(max = 420.dp)
+                                        .verticalScroll(rememberScrollState())
+                                ) {
+                                    itemCategories.forEach { option ->
+                                        TextButton(
+                                            onClick = {
+                                                propertyType = option
+                                                showItemCategoryDialog = false
+                                            },
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Text(
+                                                if (propertyType == option) "✓  $option" else option,
+                                                modifier = Modifier.fillMaxWidth(),
+                                                color = if (propertyType == option)
+                                                    MaterialTheme.colorScheme.primary
+                                                else MaterialTheme.colorScheme.onSurface
+                                            )
+                                        }
+                                    }
+                                }
+                            },
+                            confirmButton = {
+                                TextButton(onClick = { showItemCategoryDialog = false }) {
+                                    Text("Close")
+                                }
+                            },
+                            shape = RoundedCornerShape(24.dp),
+                            containerColor = Color.White
                         )
                     }
-                }
+                } else {
+                    Text("Category", style = MaterialTheme.typography.titleSmall)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("residential", "commercial", "land").forEach { value ->
+                            FilterChip(
+                                selected = category == value,
+                                onClick = { category = value },
+                                label = { Text(value.replaceFirstChar { it.uppercase() }) }
+                            )
+                        }
+                    }
 
-                EditPropertyField("Property type (e.g. house, flat, shop, plot)", propertyType) {
-                    propertyType = it
+                    EditPropertyField("Property type (e.g. house, flat, shop, plot)", propertyType) {
+                        propertyType = it
+                    }
+
+                    EditPropertyField("Listing title", title) { title = it }
                 }
-                EditPropertyField("Listing title", title) { title = it }
 
                 OutlinedTextField(
                     value = description,
@@ -252,17 +350,19 @@ fun PropertyEditScreen(
                 ) {
                     Column(Modifier.weight(1f)) {
                         EditPropertyField(
-                            if (listingType == "rent") "Monthly rent" else "Asking price",
+                            if (isItem) "Item price" else if (listingType == "rent") "Monthly rent" else "Asking price",
                             price,
                             KeyboardType.Decimal
                         ) { price = it }
                     }
-                    Column(Modifier.weight(1f)) {
-                        EditPropertyField("Area (optional)", area, KeyboardType.Decimal) { area = it }
+                    if (!isItem) {
+                        Column(Modifier.weight(1f)) {
+                            EditPropertyField("Area (optional)", area, KeyboardType.Decimal) { area = it }
+                        }
                     }
                 }
 
-                if (listingType == "rent") {
+                if (!isItem && listingType == "rent") {
                     Row(
                         Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -276,6 +376,7 @@ fun PropertyEditScreen(
                     }
                 }
 
+                if (!isItem) {
                 Text("Area unit", style = MaterialTheme.typography.titleSmall)
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     listOf("sq_ft", "sq_yd", "marla", "kanal", "acre").forEach { value ->
@@ -287,7 +388,9 @@ fun PropertyEditScreen(
                     }
                 }
 
-                if (category == "residential") {
+                }
+
+                if (!isItem && category == "residential") {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Column(Modifier.weight(1f)) {
                             EditPropertyField("Bedrooms", bedrooms, KeyboardType.Number) { bedrooms = it }
@@ -500,20 +603,28 @@ fun PropertyEditScreen(
                     onClick = {
                         perform({
                             repository.updateOwnedProperty(
-                                propertyId, publisherType, listingType, category, propertyType,
+                                propertyId,
+                                publisherType,
+                                if (isItem) "sale" else listingType,
+                                if (isItem) "residential" else category,
+                                propertyType,
                                 agencyName, title, description,
                                 requireNotNull(price.toDoubleOrNull()) { "Enter a valid price." },
-                                deposit.toDoubleOrNull(), maintenance.toDoubleOrNull(),
-                                area.toDoubleOrNull(), areaUnit.takeIf { area.isNotBlank() },
-                                bedrooms.toIntOrNull(), bathrooms.toIntOrNull(),
-                                furnishing.takeIf { current.propertyCategory == "residential" },
-                                state, city, locality
+                                if (isItem) null else deposit.toDoubleOrNull(),
+                                if (isItem) null else maintenance.toDoubleOrNull(),
+                                if (isItem) null else area.toDoubleOrNull(),
+                                if (isItem) null else areaUnit.takeIf { area.isNotBlank() },
+                                if (isItem) null else bedrooms.toIntOrNull(),
+                                if (isItem) null else bathrooms.toIntOrNull(),
+                                if (isItem) null else furnishing.takeIf { current.propertyCategory == "residential" },
+                                state, city, locality,
+                                listingKind = if (isItem) "item" else "property"
                             )
                             if (selectedPhotos.isNotEmpty()) {
                                 repository.addOwnedImages(context, propertyId, selectedPhotos.toList())
                                 selectedPhotos.clear()
                             }
-                        }, "Property details saved.")
+                        }, if (isItem) "Item details saved." else "Property details saved.")
                     },
                     enabled = !busy,
                     modifier = Modifier.fillMaxWidth()

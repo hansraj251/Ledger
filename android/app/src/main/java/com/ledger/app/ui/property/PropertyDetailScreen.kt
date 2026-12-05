@@ -113,7 +113,6 @@ fun PropertyDetailScreen(
             Modifier.fillMaxSize().padding(padding).background(Color(0xFFF6F7FB))
         ) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Property details", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.weight(1f))
                 IconButton(onClick = onBack) {
                     Icon(Icons.Outlined.Close, contentDescription = "Close")
@@ -155,18 +154,21 @@ fun PropertyDetailScreen(
                         Spacer(Modifier.height(16.dp))
                         Surface(color = Color.White, shape = RoundedCornerShape(18.dp)) {
                             Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text("Property details", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                                DetailLine("Type", "${item.propertyCategory.replaceFirstChar { it.uppercase() }} · ${item.propertyType}")
-                                item.area?.let { DetailLine("Area", "$it ${item.areaUnit.orEmpty()}") }
-                                item.bedrooms?.let { DetailLine("Bedrooms", it.toString()) }
-                                item.bathrooms?.let { DetailLine("Bathrooms", it.toString()) }
-                                item.furnishing?.let { DetailLine("Furnishing", it.replace('_', ' ').replaceFirstChar { c -> c.uppercase() }) }
-                                item.parkingAvailable?.let { DetailLine("Parking", if (it) "Available" else "Not available") }
-                                item.floorNumber?.let { DetailLine("Floor", it) }
-                                item.propertyAgeYears?.let { DetailLine("Property age", "$it years") }
-                                item.securityDeposit?.let { DetailLine("Security deposit", NumberFormat.getCurrencyInstance(Locale("en", "IN")).format(it)) }
-                                item.maintenanceCharges?.let { DetailLine("Maintenance", NumberFormat.getCurrencyInstance(Locale("en", "IN")).format(it)) }
-                                DetailLine("Listed by", item.publisherType.replaceFirstChar { it.uppercase() })
+                                if (item.listingKind == "item") {
+                                    DetailLine("Category", item.propertyType)
+                                } else {
+                                    DetailLine("Type", "${item.propertyCategory.replaceFirstChar { it.uppercase() }} · ${item.propertyType}")
+                                    item.area?.let { DetailLine("Area", "$it ${item.areaUnit.orEmpty()}") }
+                                    item.bedrooms?.let { DetailLine("Bedrooms", it.toString()) }
+                                    item.bathrooms?.let { DetailLine("Bathrooms", it.toString()) }
+                                    item.furnishing?.let { DetailLine("Furnishing", it.replace('_', ' ').replaceFirstChar { c -> c.uppercase() }) }
+                                    item.parkingAvailable?.let { DetailLine("Parking", if (it) "Available" else "Not available") }
+                                    item.floorNumber?.let { DetailLine("Floor", it) }
+                                    item.propertyAgeYears?.let { DetailLine("Property age", "$it years") }
+                                    item.securityDeposit?.let { DetailLine("Security deposit", NumberFormat.getCurrencyInstance(Locale("en", "IN")).format(it)) }
+                                    item.maintenanceCharges?.let { DetailLine("Maintenance", NumberFormat.getCurrencyInstance(Locale("en", "IN")).format(it)) }
+                                    DetailLine("Listed by", item.publisherType.replaceFirstChar { it.uppercase() })
+                                }
                             }
                         }
                         Spacer(Modifier.height(16.dp))

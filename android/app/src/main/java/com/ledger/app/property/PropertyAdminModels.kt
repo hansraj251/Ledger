@@ -9,6 +9,7 @@ data class PropertyAdminListing(
     @SerialName("publisher_user_id") val publisherUserId: String,
     @SerialName("publisher_type") val publisherType: String,
     @SerialName("agency_name") val agencyName: String? = null,
+    @SerialName("listing_kind") val listingKind: String = "property",
     @SerialName("listing_type") val listingType: String,
     @SerialName("property_category") val propertyCategory: String,
     @SerialName("property_type") val propertyType: String,

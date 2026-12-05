@@ -95,8 +95,8 @@ BEGIN
             PERFORM public.enqueue_property_notification(
                 v_admin.user_id,
                 'approval_required',
-                'Property approval required',
-                'A new property listing is waiting for your review.',
+                'Listing approval required',
+                'A new listing is waiting for your review.',
                 jsonb_build_object('property_id', NEW.id),
                 'property:approval-required:' || NEW.id::text
             );
@@ -106,8 +106,8 @@ BEGIN
         PERFORM public.enqueue_property_notification(
             NEW.publisher_user_id,
             'approved',
-            'Property approved',
-            'Your property "' || NEW.title || '" is approved and now visible in Explore.',
+            'Listing approved',
+            'Your listing "' || NEW.title || '" is approved and now visible in Explore.',
             jsonb_build_object('property_id', NEW.id),
             'property:approved:' || NEW.id::text || ':' || COALESCE(NEW.reviewed_at::text, now()::text)
         );
@@ -116,8 +116,8 @@ BEGIN
         PERFORM public.enqueue_property_notification(
             NEW.publisher_user_id,
             'rejected',
-            'Property needs changes',
-            'Your property "' || NEW.title || '" was rejected. Reason: ' ||
+            'Listing needs changes',
+            'Your listing "' || NEW.title || '" was rejected. Reason: ' ||
                 COALESCE(NULLIF(NEW.rejection_reason, ''), 'Please review the listing and resubmit.'),
             jsonb_build_object('property_id', NEW.id, 'reason', NEW.rejection_reason),
             'property:rejected:' || NEW.id::text || ':' || COALESCE(NEW.reviewed_at::text, now()::text)
@@ -127,8 +127,8 @@ BEGIN
         PERFORM public.enqueue_property_notification(
             NEW.publisher_user_id,
             'expired',
-            'Property listing expired',
-            'Your property "' || NEW.title || '" has expired. Renew it from My Properties if it is still available.',
+            'Listing expired',
+            'Your listing "' || NEW.title || '" has expired. Renew it from My Properties if it is still available.',
             jsonb_build_object('property_id', NEW.id),
             'property:expired:' || NEW.id::text || ':' || COALESCE(NEW.expires_at::text, now()::text)
         );
@@ -164,8 +164,8 @@ BEGIN
         PERFORM public.enqueue_property_notification(
             v_admin.user_id,
             'report_received',
-            'Property report received',
-            'A property listing has been reported and needs moderation.',
+            'Listing report received',
+            'A listing has been reported and needs moderation.',
             jsonb_build_object('property_id', NEW.property_id, 'report_id', NEW.id),
             'property:report:' || NEW.id::text || ':' || v_admin.user_id::text
         );
@@ -200,8 +200,8 @@ BEGIN
     SELECT
         p.publisher_user_id,
         'expiry_reminder',
-        'Property listing expires soon',
-        'Your property "' || p.title || '" expires within 7 days. Renew it if it is still available.',
+        'Listing expires soon',
+        'Your listing "' || p.title || '" expires within 7 days. Renew it if it is still available.',
         jsonb_build_object('property_id', p.id, 'expires_at', p.expires_at),
         'property:expiry-reminder:' || p.id::text || ':' || p.expires_at::date::text
     FROM public.properties AS p

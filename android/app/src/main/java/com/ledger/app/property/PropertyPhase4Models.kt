@@ -11,6 +11,8 @@ data class MyPropertyRow(
     val id: String,
     val title: String,
     @SerialName("listing_type") val listingType: String,
+    @SerialName("listing_kind") val listingKind: String = "property",
+    @SerialName("property_type") val propertyType: String = "",
     val price: Double,
     val status: String,
     val city: String,

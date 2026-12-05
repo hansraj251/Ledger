@@ -135,7 +135,7 @@ fun PropertyAccountScreen(
                     Spacer(Modifier.height(18.dp))
 
                     Text(
-                        text = "Delete Property?",
+                        text = if (item.listingKind == "item") "Delete Listing?" else "Delete Property?",
                         color = Color(0xFF172033),
                         fontWeight = FontWeight.Bold,
                         fontSize = 20.sp
@@ -153,7 +153,10 @@ fun PropertyAccountScreen(
                     Spacer(Modifier.height(10.dp))
 
                     Text(
-                        text = "This property and its uploaded photos will be permanently deleted. This action cannot be undone.",
+                        text = if (item.listingKind == "item")
+                            "This item and its uploaded photos will be permanently deleted. This action cannot be undone."
+                        else
+                            "This property and its uploaded photos will be permanently deleted. This action cannot be undone.",
                         color = Color(0xFF687386),
                         fontSize = 13.sp,
                         lineHeight = 19.sp
@@ -224,7 +227,7 @@ fun PropertyAccountScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    if (saved) "Saved Properties" else "My Properties",
+                    if (saved) "Saved Listings" else "My Listings",
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold
                 )
@@ -240,8 +243,8 @@ fun PropertyAccountScreen(
                     Text(error.orEmpty(), color = MaterialTheme.colorScheme.error)
                     TextButton(onClick = ::load) { Text("Retry") }
                 }
-                saved && savedItems.isEmpty() -> Text("You have not saved any properties yet.")
-                !saved && myItems.isEmpty() -> Text("You have not added any properties yet.")
+                saved && savedItems.isEmpty() -> Text("You have not saved any listings yet.")
+                !saved && myItems.isEmpty() -> Text("You have not added any listings yet.")
                 saved -> LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     items(savedItems, key = { it.id }) { item ->
                         SavedPropertyCard(
@@ -334,7 +337,7 @@ private fun MyPropertyCard(
                 if (imageUrl != null) {
                     AsyncImage(
                         model = imageUrl,
-                        contentDescription = "Property photo",
+                        contentDescription = if (item.listingKind == "item") "Item photo" else "Property photo",
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.size(104.dp, 112.dp).clip(RoundedCornerShape(14.dp))
                     )
@@ -345,7 +348,7 @@ private fun MyPropertyCard(
                         color = Color(0xFFF0F5FF)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
-                            Text("Property", color = MaterialTheme.colorScheme.primary,
+                            Text(if (item.listingKind == "item") "Item" else "Property", color = MaterialTheme.colorScheme.primary,
                                 style = MaterialTheme.typography.labelSmall)
                         }
                     }
@@ -357,7 +360,8 @@ private fun MyPropertyCard(
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            if (item.listingType == "rent") "FOR RENT" else "FOR SALE",
+                            if (item.listingKind == "item") "FOR SALE"
+                                else if (item.listingType == "rent") "FOR RENT" else "FOR SALE",
                             color = MaterialTheme.colorScheme.primary,
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold
@@ -388,6 +392,14 @@ private fun MyPropertyCard(
                         style = MaterialTheme.typography.titleSmall,
                         maxLines = 2
                     )
+                    if (item.listingKind == "item") {
+                        Text(
+                            item.propertyType,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodySmall,
+                            maxLines = 1
+                        )
+                    }
                     Text(
                         location,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -395,7 +407,7 @@ private fun MyPropertyCard(
                         maxLines = 2
                     )
                     Text(
-                        amount + if (item.listingType == "rent") " / month" else "",
+                        amount + if (item.listingKind != "item" && item.listingType == "rent") " / month" else "",
                         color = MaterialTheme.colorScheme.onSurface,
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold
@@ -434,7 +446,7 @@ private fun MyPropertyCard(
                         ) {
                             Icon(
                                 Icons.Outlined.Edit,
-                                contentDescription = "Edit property",
+                                contentDescription = if (item.listingKind == "item") "Edit listing" else "Edit property",
                                 tint = Color(0xFF2457A6)
                             )
                         }
@@ -461,7 +473,7 @@ private fun MyPropertyCard(
                         ) {
                             Icon(
                                 Icons.Outlined.DeleteOutline,
-                                contentDescription = "Delete property",
+                                contentDescription = if (item.listingKind == "item") "Delete listing" else "Delete property",
                                 tint = MaterialTheme.colorScheme.error
                             )
                         }
@@ -484,7 +496,10 @@ private fun MyPropertyCard(
                                 modifier = Modifier.size(18.dp)
                             )
                             Spacer(Modifier.size(6.dp))
-                            Text(if (item.listingType == "rent") "Mark Rented" else "Mark Sold")
+                            Text(
+                                if (item.listingKind == "item") "Mark Sold"
+                                else if (item.listingType == "rent") "Mark Rented" else "Mark Sold"
+                            )
                         }
                     }
                 } else if (item.status in setOf("rejected", "paused", "expired", "draft")) {
@@ -537,7 +552,7 @@ private fun SavedPropertyCard(
             if (imageUrl != null) {
                 AsyncImage(
                     model = imageUrl,
-                    contentDescription = "Property photo",
+                    contentDescription = if (item.listingKind == "item") "Item photo" else "Property photo",
                     modifier = Modifier.size(104.dp, 112.dp).clip(RoundedCornerShape(14.dp))
                 )
             } else {
@@ -547,7 +562,7 @@ private fun SavedPropertyCard(
                     color = Color(0xFFF0F5FF)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
-                        Text("Property", style = MaterialTheme.typography.labelSmall,
+                        Text(if (item.listingKind == "item") "Item" else "Property", style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.primary)
                     }
                 }
@@ -558,7 +573,8 @@ private fun SavedPropertyCard(
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Text(
-                    if (item.listingType == "rent") "FOR RENT" else "FOR SALE",
+                    if (item.listingKind == "item") "FOR SALE"
+                                else if (item.listingType == "rent") "FOR RENT" else "FOR SALE",
                     color = MaterialTheme.colorScheme.primary,
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.Bold
@@ -569,6 +585,14 @@ private fun SavedPropertyCard(
                     style = MaterialTheme.typography.titleSmall,
                     maxLines = 2
                 )
+                if (item.listingKind == "item") {
+                    Text(
+                        item.propertyType,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1
+                    )
+                }
                 Text(
                     listOfNotNull(item.locality, item.city, item.state).joinToString(", "),
                     style = MaterialTheme.typography.bodySmall,
@@ -576,7 +600,7 @@ private fun SavedPropertyCard(
                     maxLines = 2
                 )
                 Text(
-                    amount + if (item.listingType == "rent") " / month" else "",
+                    amount + if (item.listingKind != "item" && item.listingType == "rent") " / month" else "",
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold
                 )
@@ -588,7 +612,7 @@ private fun SavedPropertyCard(
                 IconButton(onClick = onUnsave) {
                     Icon(
                         Icons.Outlined.BookmarkRemove,
-                        contentDescription = "Remove from saved properties",
+                        contentDescription = if (item.listingKind == "item") "Remove saved listing" else "Remove saved property",
                         tint = MaterialTheme.colorScheme.error
                     )
                 }

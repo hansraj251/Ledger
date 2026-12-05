@@ -62,6 +62,7 @@ class PropertyRepository {
             val pageSize: Int,
             val search: String,
             val listingType: String,
+            val listingKind: String,
             val category: String,
             val state: String,
             val city: String,
@@ -147,6 +148,7 @@ class PropertyRepository {
         pageSize: Int = 10,
         search: String = "",
         listingType: String = "all",
+        listingKind: String = "property",
         category: String = "all",
         state: String = "",
         city: String = "",
@@ -165,6 +167,7 @@ class PropertyRepository {
             pageSize = pageSize,
             search = search.trim().lowercase(),
             listingType = listingType,
+            listingKind = listingKind,
             category = category,
             state = state.trim().lowercase(),
             city = city.trim().lowercase(),
@@ -195,6 +198,10 @@ class PropertyRepository {
         val fetchedPage = try {
             client.from("property_public_listings").select {
             filter {
+                if (listingKind != "all") {
+                    eq("listing_kind", listingKind)
+                }
+
                 if (listingType != "all") {
                     eq("listing_type", listingType)
                 }
@@ -345,7 +352,8 @@ class PropertyRepository {
         state: String,
         city: String,
         locality: String?,
-        photos: List<Uri>
+        photos: List<Uri>,
+        listingKind: String = "property"
     ): String {
         val userId = client.auth.currentUserOrNull()?.id ?: error("Please sign in to add a property.")
         require(photos.isNotEmpty()) { "Select at least one property photo." }
@@ -360,6 +368,7 @@ class PropertyRepository {
             put("publisher_user_id", userId)
             put("publisher_type", publisherType)
             put("agency_name", agencyName?.trim()?.takeIf { it.isNotEmpty() }?.let { JsonPrimitive(it) } ?: JsonNull)
+            put("listing_kind", listingKind)
             put("listing_type", listingType)
             put("property_category", category)
             put("property_type", propertyType)
@@ -469,13 +478,15 @@ class PropertyRepository {
         furnishing: String?,
         state: String,
         city: String,
-        locality: String?
+        locality: String?,
+        listingKind: String = "property"
     ) {
         require(title.trim().length in 5..120) { "Title must be between 5 and 120 characters." }
         require(description.trim().length in 20..5000) { "Description must be between 20 and 5000 characters." }
         require(price > 0) { "Price must be greater than zero." }
         client.from("properties").update(buildJsonObject {
             put("publisher_type", publisherType)
+            put("listing_kind", listingKind)
             put("listing_type", listingType)
             put("property_category", propertyCategory)
             put("property_type", propertyType)
@@ -496,8 +507,12 @@ class PropertyRepository {
         }) {
             filter { eq("id", propertyId) }
         }
+        invalidatePropertyCaches(propertyId)
+        val ownerId = client.auth.currentUserOrNull()?.id
+        if (ownerId != null) invalidateUserCaches(ownerId)
         val saved = getOwnedProperty(propertyId)
         check(
+            saved.listingKind == listingKind &&
             saved.publisherType == publisherType &&
                 saved.listingType == listingType &&
                 saved.propertyCategory == propertyCategory &&
@@ -510,9 +525,6 @@ class PropertyRepository {
         ) {
             "The property update was not confirmed by the server. Check listing status and permissions, then retry."
         }
-        invalidatePropertyCaches(propertyId)
-        val ownerId = client.auth.currentUserOrNull()?.id
-        if (ownerId != null) invalidateUserCaches(ownerId)
     }
 
     suspend fun addOwnedImages(context: Context, propertyId: String, photos: List<Uri>) {

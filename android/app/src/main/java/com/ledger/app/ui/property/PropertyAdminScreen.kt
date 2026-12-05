@@ -258,10 +258,17 @@ fun PropertyAdminScreen(
                             border = BorderStroke(1.dp, Color(0xFFE7EAF0))) {
                             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                                 Text(item.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                                Text("${item.listingType.uppercase()} • ${item.propertyCategory} • ${item.propertyType}", style = MaterialTheme.typography.labelMedium)
-                                Text(NumberFormat.getCurrencyInstance(Locale("en", "IN")).format(item.price) + if (item.listingType == "rent") " / month" else "")
+                                Text(
+                                    if (item.listingKind == "item") "ITEM • ${item.propertyType}"
+                                    else "${item.listingType.uppercase()} • ${item.propertyCategory} • ${item.propertyType}",
+                                    style = MaterialTheme.typography.labelMedium
+                                )
+                                Text(
+                                    NumberFormat.getCurrencyInstance(Locale("en", "IN")).format(item.price) +
+                                        if (item.listingKind != "item" && item.listingType == "rent") " / month" else ""
+                                )
                                 Text(listOfNotNull(item.locality, item.city, item.state).joinToString(", "))
-                                Text("Publisher: ${item.publisherType}")
+                                if (item.listingKind != "item") Text("Publisher: ${item.publisherType}")
                                 Text(item.description, style = MaterialTheme.typography.bodySmall)
                                 val urls = photos[item.id].orEmpty()
                                 if (urls.isNotEmpty()) LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -321,7 +328,8 @@ fun PropertyAdminScreen(
                                                 style = MaterialTheme.typography.bodySmall
                                             )
                                             Text(
-                                                "${property.listingType.replaceFirstChar { it.uppercase() }} • ${property.propertyType}",
+                                                if (property.listingKind == "item") "Item • ${property.propertyType}"
+                                                else "${property.listingType.replaceFirstChar { it.uppercase() }} • ${property.propertyType}",
                                                 style = MaterialTheme.typography.bodySmall
                                             )
                                         } else {

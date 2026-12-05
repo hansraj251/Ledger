@@ -1121,6 +1121,18 @@ class ChatRepository(context: Context) {
                     normalizedDao.updateAttachmentRemotePath(message.id, objectPath)
                 }
                 normalizedDao.updateQueueStatus(item.id, "SENT", item.retryCount, null)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                // The RPC may already have reached the server. Restore PENDING
+                // so WorkManager can retry safely using the same client message ID.
+                withContext(kotlinx.coroutines.NonCancellable) {
+                    normalizedDao.updateQueueStatus(
+                        item.id,
+                        "PENDING",
+                        item.retryCount,
+                        "Delivery attempt cancelled"
+                    )
+                }
+                throw cancelled
             } catch (error: Exception) {
                 val messageText = error.message.orEmpty()
                 if (messageText.contains("expired and cannot be resent", ignoreCase = true)) {

@@ -14,6 +14,8 @@ class ChatMessageSyncWorker(
         return try {
             val repository = ChatRepository(applicationContext)
             if (repository.flushPendingMessages(owner)) Result.success() else Result.retry()
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
         } catch (_: Exception) {
             Result.retry()
         }

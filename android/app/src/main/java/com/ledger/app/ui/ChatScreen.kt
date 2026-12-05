@@ -1500,12 +1500,20 @@ fun ChatScreen(
                                                     messageListState.animateScrollToItem(0)
                                                 }
                                                 conversations = repository.cachedInbox()
+                                            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                                throw cancelled
                                             } catch (e: Exception) {
                                                 if (selected?.id == chat.id) {
-                                                    error = e.message ?: if (editMessageTarget != null) "Message could not be edited." else "Message could not be sent."
+                                                    error = e.message
+                                                        ?: if (editMessageTarget != null) {
+                                                            "Message could not be edited."
+                                                        } else {
+                                                            "Message could not be sent."
+                                                        }
                                                 }
+                                            } finally {
+                                                busy = false
                                             }
-                                            finally { busy = false }
                                         }
                                     },
                                     enabled = messageText.isNotBlank() && !busy,

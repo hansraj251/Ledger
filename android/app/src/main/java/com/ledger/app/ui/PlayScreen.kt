@@ -90,7 +90,18 @@ private val PlayBackground = Color(0xFFFFFFFF)
 @Composable
 fun PlayScreen(
     onBack: () -> Unit,
-    currentUserId: String
+    currentUserId: String,
+    isPremium: Boolean = false,
+    onHomeClick: () -> Unit = onBack,
+    onExpensesClick: () -> Unit = {},
+    onWriteClick: () -> Unit = {},
+    onCalculateClick: () -> Unit = {},
+    onSalesClick: () -> Unit = {},
+    onChatClick: () -> Unit = {},
+    onFeatureClick: () -> Unit = {},
+    onLedgerClick: () -> Unit = {},
+    onBusinessClick: () -> Unit = {},
+    onPropertyClick: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val repository = remember { TicTacToeRepository() }
@@ -480,6 +491,23 @@ fun PlayScreen(
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = PlayBackground)
+            )
+        },
+        bottomBar = {
+            LedgerBottomNavigation(
+                selectedTab = "play",
+                isPremium = isPremium,
+                onPartiesClick = onHomeClick,
+                onExpensesClick = onExpensesClick,
+                onWriteClick = onWriteClick,
+                onCalculateClick = onCalculateClick,
+                onSalesClick = onSalesClick,
+                onPlayClick = { returnHome() },
+                onChatClick = onChatClick,
+                onFeatureClick = onFeatureClick,
+                onLedgerClick = onLedgerClick,
+                onBusinessClick = onBusinessClick,
+                onPropertyClick = onPropertyClick
             )
         }
     ) { padding ->

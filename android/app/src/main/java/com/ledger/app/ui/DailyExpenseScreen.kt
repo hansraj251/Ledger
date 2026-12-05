@@ -343,11 +343,12 @@ fun LedgerBottomNavigation(
     var showChat by remember { mutableStateOf(preferences.getBoolean("show_chat", true)) }
     var showLedger by remember { mutableStateOf(preferences.getBoolean("show_ledger", true)) }
     var showBusiness by remember { mutableStateOf(preferences.getBoolean("show_business", true)) }
+    var showProperty by remember { mutableStateOf(preferences.getBoolean("show_property", true)) }
     var footerOrder by remember {
         mutableStateOf(
             preferences.getString("footer_order", defaultFooterOrder.joinToString(","))
                 .orEmpty().split(",")
-                .filter { it in setOf("home", "ledger", "business", "chat", "expenses", "write", "calculate", "play", "feature") }
+                .filter { it in setOf("home", "ledger", "business", "chat", "expenses", "write", "calculate", "play", "property", "feature") }
                 .let { saved -> (saved + defaultFooterOrder).distinct() }
         )
     }
@@ -373,7 +374,7 @@ fun LedgerBottomNavigation(
             "write" -> showWrite
             "calculate" -> showCalculate
             "play" -> showPlay
-            "property" -> true
+            "property" -> showProperty
             "feature" -> true
             "ledger" -> showLedger
             "business" -> showBusiness
@@ -437,6 +438,7 @@ fun LedgerBottomNavigation(
                     "feature" -> "feature"
                     "ledger" -> "ledger"
                     "business" -> "business"
+                    "property" -> "property"
                     else -> "home"
                 }
             ).coerceAtLeast(0)
@@ -495,7 +497,7 @@ fun LedgerBottomNavigation(
                         "play" -> "Play"
                         "ledger" -> "Ledger"
                         "business" -> "Business"
-                        "property" -> "Property"
+                        "property" -> "Find"
                         "settings" -> "Settings"
                         else -> "Feature"
                     }
@@ -508,7 +510,7 @@ fun LedgerBottomNavigation(
                         "play" -> Icons.Outlined.SportsEsports
                         "ledger" -> Icons.Outlined.MenuBook
                         "business" -> Icons.Outlined.BusinessCenter
-                        "property" -> Icons.Outlined.Home
+                        "property" -> Icons.Outlined.Search
                         "settings" -> Icons.Outlined.Settings
                         else -> Icons.Outlined.Extension
                     }
@@ -577,7 +579,7 @@ fun LedgerBottomNavigation(
                 "home" -> "Updates"
                 "ledger" -> "Ledger"
                 "business" -> "Business"
-                "property" -> "Property"
+                "property" -> "Find"
                 "expenses" -> "Expense"
                 "chat" -> "Chat"
                 "calculate" -> "Calculate"
@@ -591,12 +593,13 @@ fun LedgerBottomNavigation(
                 "home", "feature" -> true
                 "ledger" -> showLedger
                 "business" -> showBusiness
-                "property" -> true
+                "property" -> showProperty
                 "expenses" -> showExpense
                 "chat" -> showChat
                 "calculate" -> showCalculate
                 "write" -> showWrite
-                else -> showPlay
+                "play" -> showPlay
+                else -> false
             }
         }
         val availableDefaultSections = footerOrder.filter(sectionEnabled)
@@ -713,6 +716,7 @@ fun LedgerBottomNavigation(
                                                         "write" -> { showWrite = enabled; preferences.edit().putBoolean("show_write", enabled).apply() }
                                                         "calculate" -> { showCalculate = enabled; preferences.edit().putBoolean("show_calculate", enabled).apply() }
                                                         "play" -> { showPlay = enabled; preferences.edit().putBoolean("show_play", enabled).apply() }
+                                                        "property" -> { showProperty = enabled; preferences.edit().putBoolean("show_property", enabled).apply() }
                                                     }
                                                     if (!enabled && defaultOpeningSection == section) {
                                                         val fallbackSection = if (showLedger) "ledger" else "home"
@@ -767,6 +771,7 @@ fun LedgerBottomNavigation(
                 "calculate" -> "Calculate"
                 "write" -> "Write"
                 "play" -> "Play"
+                "property" -> "Find"
                 else -> "Feature"
             }
         }
@@ -779,7 +784,9 @@ fun LedgerBottomNavigation(
                 "chat" -> showChat
                 "calculate" -> showCalculate
                 "write" -> showWrite
-                else -> showPlay
+                "play" -> showPlay
+                "property" -> showProperty
+                else -> false
             }
         }
         Dialog(

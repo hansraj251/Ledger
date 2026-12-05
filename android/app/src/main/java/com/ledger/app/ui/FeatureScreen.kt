@@ -257,6 +257,7 @@ fun FeatureScreen(
     onFeatureClick: () -> Unit,
     onLedgerClick: () -> Unit = {},
     onBusinessClick: () -> Unit = {},
+    onPropertyClick: () -> Unit = {},
     isPremium: Boolean
 ) {
     var query by rememberSaveable { mutableStateOf("") }
@@ -323,7 +324,8 @@ fun FeatureScreen(
                 onChatClick = onChatClick,
                 onFeatureClick = onFeatureClick,
                 onLedgerClick = onLedgerClick,
-                onBusinessClick = onBusinessClick
+                onBusinessClick = onBusinessClick,
+                onPropertyClick = onPropertyClick
             )
         }
     ) { padding ->

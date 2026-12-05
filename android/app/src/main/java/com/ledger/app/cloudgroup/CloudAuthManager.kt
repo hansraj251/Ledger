@@ -19,6 +19,48 @@ data class CloudAuthenticatedUser(
     val email: String
 )
 
+/**
+ * Stores only the last successfully authenticated account identity for display.
+ * This snapshot must never be used to authorize Ledger Online requests.
+ */
+object CloudAccountSnapshot {
+    private const val PREFS_NAME = "ledger_online_account_snapshot"
+    private const val KEY_USER_ID = "user_id"
+    private const val KEY_EMAIL = "email"
+
+    fun read(context: Context): CloudAuthenticatedUser? {
+        val preferences = context.applicationContext
+            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val userId = preferences.getString(KEY_USER_ID, null)
+            ?.trim()
+            ?.takeIf { it.isNotBlank() }
+            ?: return null
+        val email = preferences.getString(KEY_EMAIL, null)
+            ?.trim()
+            ?.lowercase()
+            ?.takeIf { it.isNotBlank() }
+            ?: return null
+        return CloudAuthenticatedUser(userId = userId, email = email)
+    }
+
+    fun save(context: Context, user: CloudAuthenticatedUser) {
+        context.applicationContext
+            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_USER_ID, user.userId)
+            .putString(KEY_EMAIL, user.email)
+            .apply()
+    }
+
+    fun clear(context: Context) {
+        context.applicationContext
+            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .clear()
+            .apply()
+    }
+}
+
 class CloudAuthManager(
     private val context: Context
 ) {
@@ -129,6 +171,7 @@ class CloudAuthManager(
             userId = user.id,
             email = email
         )
+        CloudAccountSnapshot.save(context, authenticatedUser)
         CloudOnlineSession.setUser(authenticatedUser)
         return authenticatedUser
     }
@@ -141,6 +184,7 @@ class CloudAuthManager(
 
         val restoredUser = currentUser()
         if (restoredUser != null) {
+            CloudAccountSnapshot.save(context, restoredUser)
             claimPendingMembershipsSafely()
             FcmTokenRepository.registerCurrentDevice()
         }
@@ -166,8 +210,8 @@ class CloudAuthManager(
         try {
             supabase.auth.signOut()
         } finally {
-            // Always clear the app-wide displayed identity after an explicit
-            // sign-out attempt, even if the auth operation throws an exception.
+            // This method is called only for an explicit user sign-out.
+            CloudAccountSnapshot.clear(context)
             CloudOnlineSession.setUser(null)
         }
     }
@@ -183,6 +227,8 @@ object CloudOnlineSession {
     private val restoreMutex = kotlinx.coroutines.sync.Mutex()
     private val _user = kotlinx.coroutines.flow.MutableStateFlow<CloudAuthenticatedUser?>(null)
     val user: kotlinx.coroutines.flow.StateFlow<CloudAuthenticatedUser?> = _user
+    private val _savedUser = kotlinx.coroutines.flow.MutableStateFlow<CloudAuthenticatedUser?>(null)
+    val savedUser: kotlinx.coroutines.flow.StateFlow<CloudAuthenticatedUser?> = _savedUser
     private val _checking = kotlinx.coroutines.flow.MutableStateFlow(false)
     val checking: kotlinx.coroutines.flow.StateFlow<Boolean> = _checking
     private val _initialized = kotlinx.coroutines.flow.MutableStateFlow(false)
@@ -190,6 +236,7 @@ object CloudOnlineSession {
 
     fun setUser(value: CloudAuthenticatedUser?) {
         _user.value = value
+        _savedUser.value = value
     }
 
     suspend fun initialize(context: android.content.Context) {
@@ -200,6 +247,8 @@ object CloudOnlineSession {
             if (_initialized.value) return
 
             _checking.value = true
+            // Load the last-known display identity before attempting network/session restore.
+            _savedUser.value = CloudAccountSnapshot.read(context.applicationContext)
             val manager = CloudAuthManager(context.applicationContext)
             var completed = false
 
@@ -209,14 +258,21 @@ object CloudOnlineSession {
                 // restoration has not produced a user yet.
                 if (restored != null) {
                     _user.value = restored
+                    _savedUser.value = restored
                 } else {
-                    manager.currentUser()?.let { _user.value = it }
+                    manager.currentUser()?.let {
+                        _user.value = it
+                        _savedUser.value = it
+                    }
                 }
                 completed = true
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
-                manager.currentUser()?.let { _user.value = it }
+                manager.currentUser()?.let {
+                    _user.value = it
+                    _savedUser.value = it
+                }
                 android.util.Log.w(
                     "CloudOnlineSession",
                     "Initial session restore failed; retaining last known identity",
@@ -249,6 +305,7 @@ object CloudOnlineSession {
         val current = CloudAuthManager(context.applicationContext).currentUser()
         if (current != null) {
             _user.value = current
+            _savedUser.value = current
         }
         // A missing in-memory user during a transient state must not erase the
         // last-known account identity shown in the UI. API calls still require

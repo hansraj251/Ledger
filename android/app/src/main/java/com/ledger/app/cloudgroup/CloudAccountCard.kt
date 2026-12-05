@@ -48,6 +48,7 @@ fun CloudAccountCard() {
     val scope = rememberCoroutineScope()
 
     val user by CloudOnlineSession.user.collectAsState()
+    val savedUser by CloudOnlineSession.savedUser.collectAsState()
     val sessionChecking by CloudOnlineSession.checking.collectAsState()
     val sessionInitialized by CloudOnlineSession.initialized.collectAsState()
     val loading = sessionChecking || !sessionInitialized
@@ -115,6 +116,50 @@ fun CloudAccountCard() {
                         enabled = !working
                     ) {
                         Text("Sign Out")
+                    }
+                }
+
+                savedUser != null -> {
+                    Text(
+                        text = "Previously connected account",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = savedUser!!.email,
+                        style = MaterialTheme.typography.bodyLarge
+                    )
+                    Text(
+                        text = "The saved account is remembered, but its online session could not be restored. Reconnect to use Ledger Online.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Button(
+                        onClick = {
+                            scope.launch {
+                                working = true
+                                errorMessage = null
+                                try {
+                                    val manager = authManager
+                                        ?: error("Activity context is unavailable.")
+                                    manager.signInWithGoogle()
+                                } catch (error: Exception) {
+                                    errorMessage = error.message
+                                        ?: "Google sign-in failed."
+                                } finally {
+                                    working = false
+                                }
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = !working
+                    ) {
+                        if (working) {
+                            CircularProgressIndicator()
+                            Spacer(Modifier.height(4.dp))
+                        } else {
+                            Text("Reconnect with Google")
+                        }
                     }
                 }
 

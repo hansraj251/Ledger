@@ -2774,7 +2774,7 @@ item {
                 }
             }
 
-            if (navigationSelectedTab == "business" && !hideHomeDashboardCards) {
+            if (navigationSelectedTab == "business" && !hideHomeDashboardCards && staffMembers.isNotEmpty()) {
                 item(key = "business-staff-management-entry") {
                     Card(
                         modifier = Modifier

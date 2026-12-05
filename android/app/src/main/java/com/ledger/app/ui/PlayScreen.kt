@@ -415,86 +415,9 @@ fun PlayScreen(
 
     Scaffold(
         containerColor = PlayBackground,
-        topBar = {
-            if (page != "sudoku" && page != "block_puzzle" && page != "norse_online") TopAppBar(
-                title = {
-                    Text(
-                        when (page) {
-                            "game" -> "Tic Tac Toe ${game?.boardSize ?: selectedBoardSize}×${game?.boardSize ?: selectedBoardSize}"
-                            "sudoku" -> "Sudoku"
-                            "block_puzzle" -> "Block Puzzle"
-                            "join" -> "Join a Room"
-                            "random_wait" -> "Finding Opponent"
-                            "invite_wait" -> "Invite Friend"
-                            "leaderboard" -> "Leaderboard"
-                            "lobby" -> "Tic Tac Toe"
-                            "modes" -> "Choose Game Mode"
-                            else -> "Play"
-                        },
-                        color = PlayInk,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                },
-                navigationIcon = {
-                    IconButton(onClick = {
-                        when (page) {
-                            "home" -> onBack()
-                            "random_wait", "invite_wait" -> cancelCurrentWait()
-                            "join" -> page = "lobby"
-                            "game", "leaderboard" -> page = "lobby"
-                            "sudoku", "block_puzzle" -> page = "home"
-                            "lobby" -> page = "modes"
-                            "modes" -> returnHome()
-                            else -> onBack()
-                        }
-                    }) {
-                        Icon(Icons.Outlined.ArrowBack, contentDescription = "Back", tint = PlayInk)
-                    }
-                },
-                actions = {
-                    if (page != "sudoku" && page != "home") {
-                    val statusText = when {
-                        isConnectionChecking -> "Checking"
-                        isOnlineConnected == true -> "Online"
-                        isOnlineConnected == false && connectionCheckError != null -> "Retry"
-                        else -> "Not connected"
-                    }
-                    val statusColor = when {
-                        isOnlineConnected == true && !isConnectionChecking -> Color(0xFF2E7D32)
-                        statusText == "Retry" -> MaterialTheme.colorScheme.error
-                        else -> PlayMuted
-                    }
-                    Row(
-                        modifier = Modifier.padding(end = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(statusText, color = statusColor, fontSize = 11.sp, maxLines = 1)
-                        IconButton(
-                            onClick = {
-                                shouldCheckOnline = true
-                                connectionCheckTrigger++
-                            },
-                            enabled = !isConnectionChecking
-                        ) {
-                            if (isConnectionChecking) {
-                                CircularProgressIndicator(Modifier.size(17.dp), strokeWidth = 2.dp)
-                            } else {
-                                Icon(
-                                    Icons.Outlined.CloudDone,
-                                    contentDescription = "Check Ledger Online connection",
-                                    tint = statusColor,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                        }
-                    }
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = PlayBackground)
-            )
-        },
         bottomBar = {
-            LedgerBottomNavigation(
+            if (page == "home") {
+                LedgerBottomNavigation(
                 selectedTab = "play",
                 isPremium = isPremium,
                 onPartiesClick = onHomeClick,
@@ -508,13 +431,18 @@ fun PlayScreen(
                 onLedgerClick = onLedgerClick,
                 onBusinessClick = onBusinessClick,
                 onPropertyClick = onPropertyClick
-            )
+                )
+            }
         }
     ) { padding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
+                .then(
+                    if (page == "home") Modifier.verticalScroll(rememberScrollState())
+                    else Modifier
+                )
                 .padding(horizontal = if (page == "norse_online") 0.dp else if (page == "block_puzzle") 16.dp else 20.dp, vertical = if (page == "sudoku" || page == "block_puzzle" || page == "norse_online") 0.dp else 16.dp),
             verticalArrangement = Arrangement.spacedBy(if (page == "sudoku" || page == "block_puzzle" || page == "norse_online") 0.dp else 14.dp)
         ) {
@@ -678,7 +606,7 @@ fun PlayScreen(
                             }
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Text("Norse Dice Arena", color = Color(0xFFF4F0E7), fontSize = 19.sp, fontWeight = FontWeight.Bold)
-                                Text("Online Viking dice battle · Private & random matches", color = Color(0xFFAFBBC2), fontSize = 12.sp)
+                                Text("Online Viking dice battle", color = Color(0xFFAFBBC2), fontSize = 12.sp)
                                 Text("Enter the Arena  →", color = Color(0xFFE2B45B), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                             }
                         }

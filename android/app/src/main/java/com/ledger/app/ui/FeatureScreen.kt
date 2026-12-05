@@ -198,6 +198,22 @@ private val featureCatalog = listOf(
         )
     ),
     FeatureInfo(
+        id = "find",
+        icon = "🔎",
+        title = "Find",
+        subtitle = "Discover properties and other items listed by the community.",
+        details = listOf(
+            FeatureDetail("Properties", "Explore property listings and browse available residential and commercial options."),
+            FeatureDetail("Other Items", "Discover products and other items listed by users across different categories."),
+            FeatureDetail("Search and filters", "Search listings and narrow results using available filters such as category, location, type and price."),
+            FeatureDetail("Listing details", "View listing descriptions, photos, pricing and available location information."),
+            FeatureDetail("Post listings", "Add a property or list other items for interested buyers to discover."),
+            FeatureDetail("Saved listings", "Save listings and revisit them later."),
+            FeatureDetail("My Listings", "Manage and review the properties and other items you have posted."),
+            FeatureDetail("Alerts", "View marketplace notifications and listing-related alerts.")
+        )
+    ),
+    FeatureInfo(
         id = "notes",
         icon = "📝",
         title = "Notes & Tasks",

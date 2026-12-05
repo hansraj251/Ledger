@@ -92,7 +92,7 @@ fun CloudAccountCard() {
                         style = MaterialTheme.typography.bodyLarge
                     )
                     Text(
-                        text = "Online Groups account connected",
+                        text = "Online Ledger Account Connected",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.primary
                     )

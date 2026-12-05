@@ -1,5 +1,7 @@
 package com.ledger.app.ui
 
+import com.ledger.app.play.slidingescape.SlidingEscapeScreen
+
 import java.time.Instant
 
 import android.content.ClipData
@@ -11,6 +13,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -41,6 +44,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -403,6 +407,7 @@ fun PlayScreen(
             "game" -> page = "lobby"
             "leaderboard" -> page = "lobby"
             "sudoku" -> page = "home"
+            "sliding_escape" -> page = "home"
             "lobby" -> page = "modes"
             "modes" -> returnHome()
             else -> returnHome()
@@ -414,7 +419,9 @@ fun PlayScreen(
     }
 
     Scaffold(
-        containerColor = PlayBackground,
+        containerColor = if (page == "sliding_escape") Color(0xFF101722) else PlayBackground,
+        contentWindowInsets = if (page == "sliding_escape") WindowInsets(0, 0, 0, 0)
+            else ScaffoldDefaults.contentWindowInsets,
         bottomBar = {
             if (page == "home") {
                 LedgerBottomNavigation(
@@ -443,8 +450,8 @@ fun PlayScreen(
                     if (page == "home") Modifier.verticalScroll(rememberScrollState())
                     else Modifier
                 )
-                .padding(horizontal = if (page == "norse_online") 0.dp else if (page == "block_puzzle") 16.dp else 20.dp, vertical = if (page == "sudoku" || page == "block_puzzle" || page == "norse_online") 0.dp else 16.dp),
-            verticalArrangement = Arrangement.spacedBy(if (page == "sudoku" || page == "block_puzzle" || page == "norse_online") 0.dp else 14.dp)
+                .padding(horizontal = if (page == "norse_online" || page == "sliding_escape") 0.dp else if (page == "block_puzzle") 16.dp else 20.dp, vertical = if (page == "sudoku" || page == "block_puzzle" || page == "norse_online" || page == "sliding_escape") 0.dp else 16.dp),
+            verticalArrangement = Arrangement.spacedBy(if (page == "sudoku" || page == "block_puzzle" || page == "norse_online" || page == "sliding_escape") 0.dp else 14.dp)
         ) {
             when (page) {
                 "home" -> {
@@ -557,6 +564,39 @@ fun PlayScreen(
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Text("Sudoku", color = PlayInk, fontSize = 19.sp, fontWeight = FontWeight.Bold)
                                 Text("Number logic • Easy to Expert • Offline", color = PlayMuted, fontSize = 12.sp)
+                                Text("Play Puzzle  →", color = PlayBlue, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
+                    Card(
+                        modifier = Modifier.fillMaxWidth().clickable { page = "sliding_escape" },
+                        colors = CardDefaults.cardColors(containerColor = Color.White),
+                        border = BorderStroke(1.dp, Color(0xFFE7EAF0)),
+                        shape = RoundedCornerShape(20.dp)
+                    ) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(18.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(16.dp)
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = Color(0xFFF0F1F4)
+                            ) {
+                                Text(
+                                    "⇄",
+                                    Modifier.padding(horizontal = 13.dp, vertical = 12.dp),
+                                    color = Color(0xFF596579),
+                                    fontSize = 27.sp,
+                                    fontWeight = FontWeight.ExtraBold
+                                )
+                            }
+                            Column(
+                                Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text("Sliding Escape", color = PlayInk, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                                Text("Sliding block logic • Levels • Offline", color = PlayMuted, fontSize = 12.sp)
                                 Text("Play Puzzle  →", color = PlayBlue, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                             }
                         }
@@ -825,6 +865,10 @@ fun PlayScreen(
                     SudokuGameScreen(onBack = { page = "home" })
                 }
 
+                "sliding_escape" -> {
+                    SlidingEscapeScreen(onBack = { page = "home" })
+                }
+
                 "block_puzzle" -> {
                     BlockPuzzleGameScreen(
                         onBack = { page = "home" },
@@ -862,7 +906,7 @@ fun PlayScreen(
             if (busy && page != "random_wait") {
                 CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally))
             }
-            if (page != "sudoku" && page != "block_puzzle" && page != "norse_online" && isOnlineConnected == false && !isConnectionChecking) {
+            if (page != "sudoku" && page != "block_puzzle" && page != "sliding_escape" && page != "norse_online" && isOnlineConnected == false && !isConnectionChecking) {
                 Text(connectionCheckError ?: "Connect your Ledger Online account to play.",
                     color = MaterialTheme.colorScheme.error, fontSize = 13.sp)
             }

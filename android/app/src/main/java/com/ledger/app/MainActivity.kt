@@ -646,6 +646,7 @@ override fun onNewIntent(intent: Intent) {
                 var showPropertyScreen by remember { mutableStateOf(startupFooterSection == "property") }
                 var showPropertyAddScreen by remember { mutableStateOf(false) }
                 var propertyDetailId by remember { mutableStateOf<String?>(null) }
+                var propertyDetailReturnMode by remember { mutableStateOf<String?>(null) }
                 var propertyAccountMode by remember { mutableStateOf<String?>(null) }
                 var propertyEditId by remember { mutableStateOf<String?>(null) }
                 var pendingChatConversationId by remember { mutableStateOf<String?>(null) }
@@ -940,7 +941,25 @@ fun setDailyExpenseScreenVisible(visible: Boolean) {
                         showPropertyScreen ||
                         (isUpdatesRoot && effectiveDefaultForBack != "home")
                 ) {
-                    if (showStaffManagementScreen && selectedStaffId != null) {
+                    if (
+                        showPropertyScreen &&
+                        (
+                            propertyEditId != null ||
+                            propertyDetailId != null ||
+                            propertyAccountMode != null ||
+                            showPropertyAddScreen
+                        )
+                    ) {
+                        if (propertyDetailId != null) {
+                            propertyDetailId = null
+                            propertyAccountMode = propertyDetailReturnMode
+                            propertyDetailReturnMode = null
+                        } else {
+                            propertyEditId = null
+                            propertyAccountMode = null
+                            showPropertyAddScreen = false
+                        }
+                    } else if (showStaffManagementScreen && selectedStaffId != null) {
                         selectedStaffId = null
                         openStaffEditorOnOpen = false
                     } else if (showStaffManagementScreen) {
@@ -1449,6 +1468,7 @@ LaunchedEffect(showOnePartyReport, selectedReportParty?.id) {
                 } else if (showPropertyScreen) {
                     val leavePropertySection = {
                         propertyDetailId = null
+                        propertyDetailReturnMode = null
                         propertyAccountMode = null
                         showPropertyAddScreen = false
                         showPropertyScreen = false
@@ -1480,6 +1500,11 @@ LaunchedEffect(showOnePartyReport, selectedReportParty?.id) {
                         )
                         propertyAccountMode == "admin" -> PropertyAdminScreen(
                             onBack = { propertyAccountMode = null },
+                            onPropertyClick = { id ->
+                                propertyDetailReturnMode = "admin"
+                                propertyDetailId = id
+                                propertyAccountMode = null
+                            },
                             bottomBar = propertyBottomBar
                         )
                         propertyAccountMode == "notifications" -> PropertyNotificationsScreen(
@@ -1495,7 +1520,11 @@ LaunchedEffect(showOnePartyReport, selectedReportParty?.id) {
                         )
                         propertyDetailId != null -> PropertyDetailScreen(
                             propertyId = propertyDetailId!!,
-                            onBack = { propertyDetailId = null },
+                            onBack = {
+                                propertyDetailId = null
+                                propertyAccountMode = propertyDetailReturnMode
+                                propertyDetailReturnMode = null
+                            },
                             onContactClick = {
                                 val selectedPropertyId = propertyDetailId
                                 if (CloudAuthManager(applicationContext).currentUser() == null) {
@@ -1504,6 +1533,7 @@ LaunchedEffect(showOnePartyReport, selectedReportParty?.id) {
                                     lifecycleScope.launch {
                                         runCatching { PropertyRepository().openPropertyChat(selectedPropertyId) }
                                             .onSuccess { conversationId ->
+                                                android.util.Log.i("PropertyChatFlow", "RPC returned conversationId=$conversationId")
                                                 propertyDetailId = null
                                                 propertyAccountMode = null
                                                 pendingChatConversationId = conversationId

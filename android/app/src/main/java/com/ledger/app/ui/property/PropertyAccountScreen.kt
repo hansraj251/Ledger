@@ -39,6 +39,25 @@ import com.ledger.app.property.PublicPropertyListing
 import kotlinx.coroutines.launch
 import java.text.NumberFormat
 import java.util.Locale
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.material.icons.Icons
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material.icons.outlined.Sell
+import androidx.compose.material.icons.outlined.CheckCircleOutline
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Pause
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.BookmarkRemove
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import coil.compose.AsyncImage
+import androidx.compose.ui.layout.ContentScale
 
 @Composable
 fun PropertyAccountScreen(
@@ -98,9 +117,19 @@ fun PropertyAccountScreen(
 
     Scaffold(bottomBar = bottomBar) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).background(Color(0xFFF6F7FB)).padding(16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = onBack) { Text("← Back") }
-                Text(if (saved) "Saved Properties" else "My Properties", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    if (saved) "Saved Properties" else "My Properties",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(Modifier.weight(1f))
+                IconButton(onClick = onBack) {
+                    Icon(Icons.Outlined.Close, contentDescription = "Close")
+                }
             }
             Spacer(Modifier.height(12.dp))
             when {
@@ -113,42 +142,353 @@ fun PropertyAccountScreen(
                 !saved && myItems.isEmpty() -> Text("You have not added any properties yet.")
                 saved -> LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     items(savedItems, key = { it.id }) { item ->
-                        PropertyAccountCard(item.title, item.listingType, item.price, "${item.city}, ${item.state}", "Saved") { onPropertyClick(item.id) }
-                    }
-                }
-                else -> LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    items(myItems, key = { it.id }) { item ->
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            PropertyAccountCard(
-                                item.title, item.listingType, item.price,
-                                "${item.locality?.let { "$it, " }.orEmpty()}${item.city}, ${item.state}",
-                                item.status.replace('_', ' ').uppercase(), item.rejectionReason,
-                                enabled = item.status == "active"
-                            ) { onPropertyClick(item.id) }
-                            if (busyPropertyId == item.id) {
-                                CircularProgressIndicator(modifier = Modifier.align(Alignment.CenterHorizontally))
-                            } else {
-                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    if (item.status in setOf("draft", "pending_approval", "rejected", "paused", "expired", "active")) {
-                                        TextButton(onClick = { onEditClick(item.id) }) { Text("Edit") }
+                        SavedPropertyCard(
+                            item = item,
+                            repository = repository,
+                            onClick = { onPropertyClick(item.id) },
+                            removing = busyPropertyId == item.id,
+                            onUnsave = {
+                                scope.launch {
+                                    busyPropertyId = item.id
+                                    error = null
+                                    runCatching {
+                                        repository.setFavorite(item.id, false)
+                                    }.onSuccess {
+                                        savedItems = savedItems.filterNot { it.id == item.id }
+                                    }.onFailure {
+                                        error = it.message ?: "Unable to remove saved property."
                                     }
-                                    when (item.status) {
-                                        "active" -> {
-                                            TextButton(onClick = { runOwnerAction(item.id) { repository.updateOwnerStatus(item.id, "paused") } }) { Text("Pause") }
-                                            TextButton(onClick = { runOwnerAction(item.id) { repository.updateOwnerStatus(item.id, "rented") } }) { Text("Mark Rented") }
-                                            TextButton(onClick = { runOwnerAction(item.id) { repository.updateOwnerStatus(item.id, "sold") } }) { Text("Mark Sold") }
-                                        }
-                                        "rejected", "paused", "expired", "draft" -> {
-                                            TextButton(onClick = { runOwnerAction(item.id) { repository.resubmitProperty(item.id) } }) { Text("Submit for Review") }
-                                        }
-                                    }
-                                    if (item.status != "pending_approval") {
-                                        TextButton(onClick = { pendingDelete = item }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
-                                    }
+                                    busyPropertyId = null
                                 }
                             }
+                        )
+                    }
+                }
+                else -> LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    items(myItems, key = { it.id }) { item ->
+                        MyPropertyCard(
+                            item = item,
+                            repository = repository,
+                            busy = busyPropertyId == item.id,
+                            onClick = { onPropertyClick(item.id) },
+                            onEdit = { onEditClick(item.id) },
+                            onPause = { runOwnerAction(item.id) { repository.updateOwnerStatus(item.id, "paused") } },
+                            onRented = { runOwnerAction(item.id) { repository.updateOwnerStatus(item.id, "rented") } },
+                            onSold = { runOwnerAction(item.id) { repository.updateOwnerStatus(item.id, "sold") } },
+                            onResubmit = { runOwnerAction(item.id) { repository.resubmitProperty(item.id) } },
+                            onDelete = { pendingDelete = item }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MyPropertyCard(
+    item: MyPropertyRow,
+    repository: PropertyRepository,
+    busy: Boolean,
+    onClick: () -> Unit,
+    onEdit: () -> Unit,
+    onPause: () -> Unit,
+    onRented: () -> Unit,
+    onSold: () -> Unit,
+    onResubmit: () -> Unit,
+    onDelete: () -> Unit
+) {
+    var imageUrl by remember(item.id) { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(item.id) {
+        runCatching {
+            repository.getOwnerPropertyImages(item.id).firstOrNull()?.second
+        }.onSuccess {
+            imageUrl = it
+        }
+    }
+
+    val amount = remember(item.price) {
+        NumberFormat.getCurrencyInstance(Locale("en", "IN")).format(item.price)
+    }
+    val location = listOfNotNull(item.locality, item.city, item.state)
+        .filter { it.isNotBlank() }
+        .distinct()
+        .joinToString(", ")
+    val statusLabel = item.status.replace('_', ' ').uppercase()
+
+    Card(
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
+        shape = RoundedCornerShape(19.dp),
+        colors = CardDefaults.cardColors(containerColor = Color.White),
+        border = BorderStroke(1.dp, Color(0xFFE9ECF2)),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (imageUrl != null) {
+                    AsyncImage(
+                        model = imageUrl,
+                        contentDescription = "Property photo",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.size(104.dp, 112.dp).clip(RoundedCornerShape(14.dp))
+                    )
+                } else {
+                    Surface(
+                        modifier = Modifier.size(104.dp, 112.dp),
+                        shape = RoundedCornerShape(14.dp),
+                        color = Color(0xFFF0F5FF)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text("Property", color = MaterialTheme.colorScheme.primary,
+                                style = MaterialTheme.typography.labelSmall)
                         }
                     }
+                }
+
+                Column(
+                    modifier = Modifier.weight(1f).padding(start = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            if (item.listingType == "rent") "FOR RENT" else "FOR SALE",
+                            color = MaterialTheme.colorScheme.primary,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Spacer(Modifier.weight(1f))
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = when (item.status) {
+                                "active" -> Color(0xFFE7F5EC)
+                                "rejected" -> Color(0xFFFFEBEE)
+                                "sold", "rented" -> Color(0xFFECEFF1)
+                                else -> Color(0xFFFFF4DF)
+                            }
+                        ) {
+                            Text(
+                                statusLabel,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                    Text(
+                        item.title,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontWeight = FontWeight.SemiBold,
+                        style = MaterialTheme.typography.titleSmall,
+                        maxLines = 2
+                    )
+                    Text(
+                        location,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 2
+                    )
+                    Text(
+                        amount + if (item.listingType == "rent") " / month" else "",
+                        color = MaterialTheme.colorScheme.onSurface,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+
+            if (!item.rejectionReason.isNullOrBlank()) {
+                Surface(
+                    color = Color(0xFFFFF4F2),
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Text(
+                        "Rejection reason: ${item.rejectionReason}",
+                        modifier = Modifier.fillMaxWidth().padding(10.dp),
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+            }
+
+            if (busy) {
+                CircularProgressIndicator(
+                    modifier = Modifier.align(Alignment.CenterHorizontally).size(24.dp)
+                )
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (item.status in setOf("draft", "pending_approval", "rejected", "paused", "expired", "active")) {
+                        IconButton(
+                            onClick = onEdit,
+                            modifier = Modifier.size(40.dp).background(Color(0xFFEAF1FF), RoundedCornerShape(12.dp))
+                        ) {
+                            Icon(
+                                Icons.Outlined.Edit,
+                                contentDescription = "Edit property",
+                                tint = Color(0xFF2457A6)
+                            )
+                        }
+                    }
+
+                    if (item.status == "active") {
+                        IconButton(
+                            onClick = onPause,
+                            modifier = Modifier.size(40.dp).background(Color(0xFFFFF4DF), RoundedCornerShape(12.dp))
+                        ) {
+                            Icon(
+                                Icons.Outlined.Pause,
+                                contentDescription = "Pause listing",
+                                tint = Color(0xFF9A6700)
+                            )
+                        }
+                    }
+
+                    if (item.status != "pending_approval") {
+                        Spacer(Modifier.weight(1f))
+                        IconButton(
+                            onClick = onDelete,
+                            modifier = Modifier.size(40.dp).background(Color(0xFFFFEBEE), RoundedCornerShape(12.dp))
+                        ) {
+                            Icon(
+                                Icons.Outlined.DeleteOutline,
+                                contentDescription = "Delete property",
+                                tint = MaterialTheme.colorScheme.error
+                            )
+                        }
+                    }
+                }
+
+                if (item.status == "active") {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.Start
+                    ) {
+                        FilledTonalButton(
+                            onClick = if (item.listingType == "rent") onRented else onSold,
+                            enabled = !busy
+                        ) {
+                            Icon(
+                                if (item.listingType == "rent") Icons.Outlined.CheckCircleOutline
+                                else Icons.Outlined.Sell,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.size(6.dp))
+                            Text(if (item.listingType == "rent") "Mark Rented" else "Mark Sold")
+                        }
+                    }
+                } else if (item.status in setOf("rejected", "paused", "expired", "draft")) {
+                    FilledTonalButton(
+                        onClick = onResubmit,
+                        enabled = !busy,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Submit for Review")
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SavedPropertyCard(
+    item: PublicPropertyListing,
+    repository: PropertyRepository,
+    onClick: () -> Unit,
+    removing: Boolean,
+    onUnsave: () -> Unit
+) {
+    var imageUrl by remember(item.id) { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(item.id) {
+        runCatching {
+            repository.getPublicImages(item.id).firstOrNull()?.second
+        }.onSuccess {
+            imageUrl = it
+        }
+    }
+
+    val amount = remember(item.price) {
+        NumberFormat.getCurrencyInstance(Locale("en", "IN")).format(item.price)
+    }
+
+    Card(
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
+        shape = RoundedCornerShape(19.dp),
+        colors = androidx.compose.material3.CardDefaults.cardColors(containerColor = Color.White),
+        border = BorderStroke(1.dp, Color(0xFFE9ECF2)),
+        elevation = androidx.compose.material3.CardDefaults.cardElevation(defaultElevation = 1.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (imageUrl != null) {
+                AsyncImage(
+                    model = imageUrl,
+                    contentDescription = "Property photo",
+                    modifier = Modifier.size(104.dp, 112.dp).clip(RoundedCornerShape(14.dp))
+                )
+            } else {
+                Surface(
+                    modifier = Modifier.size(104.dp, 112.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    color = Color(0xFFF0F5FF)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text("Property", style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary)
+                    }
+                }
+            }
+
+            Column(
+                modifier = Modifier.weight(1f).padding(start = 12.dp, end = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    if (item.listingType == "rent") "FOR RENT" else "FOR SALE",
+                    color = MaterialTheme.colorScheme.primary,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    item.title,
+                    fontWeight = FontWeight.SemiBold,
+                    style = MaterialTheme.typography.titleSmall,
+                    maxLines = 2
+                )
+                Text(
+                    listOfNotNull(item.locality, item.city, item.state).joinToString(", "),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2
+                )
+                Text(
+                    amount + if (item.listingType == "rent") " / month" else "",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+
+            if (removing) {
+                CircularProgressIndicator(modifier = Modifier.size(22.dp))
+            } else {
+                IconButton(onClick = onUnsave) {
+                    Icon(
+                        Icons.Outlined.BookmarkRemove,
+                        contentDescription = "Remove from saved properties",
+                        tint = MaterialTheme.colorScheme.error
+                    )
                 }
             }
         }

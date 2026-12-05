@@ -570,25 +570,38 @@ fun ChatScreen(
     LaunchedEffect(initialConversationId, chatOnline) {
         val conversationId = initialConversationId?.takeIf { it.isNotBlank() }
             ?: return@LaunchedEffect
-        val cachedInbox = runCatching { repository.cachedInbox() }.getOrDefault(emptyList())
-        conversations = cachedInbox
-        var target = cachedInbox.firstOrNull { it.id == conversationId }
 
-        // If there is no local copy yet, wait for connectivity instead of failing.
+        android.util.Log.i("PropertyChatFlow", "ChatScreen received conversationId=$conversationId, chatOnline=$chatOnline")
+
+        val cachedInbox = runCatching { repository.cachedInbox() }
+            .getOrDefault(emptyList())
+
+        android.util.Log.i("PropertyChatFlow", "Cached inbox IDs=${cachedInbox.map { it.id }}")
+        var target = cachedInbox.firstOrNull { it.id == conversationId }
+        android.util.Log.i("PropertyChatFlow", "Cached inbox match=${target != null}")
+
         if (target == null && !chatOnline) return@LaunchedEffect
 
-        try {
-            if (target == null) {
+        if (chatOnline) {
+            try {
                 val latestInbox = repository.inbox()
                 conversations = latestInbox
+                android.util.Log.i("PropertyChatFlow", "Server inbox IDs=${latestInbox.map { it.id }}")
                 target = latestInbox.firstOrNull { it.id == conversationId }
-                if (target == null) error = "The requested chat is not available in your inbox."
+                android.util.Log.i("PropertyChatFlow", "Server inbox match=${target != null}")
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (e: Exception) {
+                error = e.message ?: "Unable to load the requested conversation."
             }
-            target?.let { loadMessages(it, initialDraft = initialMessageDraft) }
-        } catch (_: Exception) {
-            // A network failure must not hide the locally cached inbox.
-        } finally {
+        }
+
+        if (target != null) {
+            android.util.Log.i("PropertyChatFlow", "Opening conversation id=${target.id}")
+            loadMessages(target, initialDraft = initialMessageDraft)
             onInitialConversationHandled()
+        } else if (chatOnline) {
+            error = "The requested property chat was not found in your inbox. Please try again."
         }
     }
 

@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -16,8 +17,10 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -32,11 +35,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.background
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Icon
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.Icons
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.clickable
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.ledger.app.property.PropertyAdminListing
 import com.ledger.app.property.PropertyAdminReport
+import com.ledger.app.property.PublicPropertyListing
 import com.ledger.app.property.PropertyRepository
 import kotlinx.coroutines.launch
 import java.text.NumberFormat
@@ -45,12 +56,15 @@ import java.util.Locale
 @Composable
 fun PropertyAdminScreen(
     onBack: () -> Unit,
-    bottomBar: @Composable () -> Unit = {}
+    bottomBar: @Composable () -> Unit = {},
+    onPropertyClick: (String) -> Unit = {}
 ) {
     val repository = remember { PropertyRepository() }
     val scope = rememberCoroutineScope()
     var pending by remember { mutableStateOf<List<PropertyAdminListing>>(emptyList()) }
     var reports by remember { mutableStateOf<List<PropertyAdminReport>>(emptyList()) }
+    var reportListings by remember { mutableStateOf<Map<String, PublicPropertyListing>>(emptyMap()) }
+    var reportPhotos by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var photos by remember { mutableStateOf<Map<String, List<String>>>(emptyMap()) }
     var loading by remember { mutableStateOf(true) }
     var busyId by remember { mutableStateOf<String?>(null) }
@@ -67,6 +81,22 @@ fun PropertyAdminScreen(
                 if (!repository.isPropertyAdmin()) error("This account is not an active Property Admin.")
                 pending = repository.getAdminPendingListings()
                 reports = repository.getAdminReports()
+                val listingMap = mutableMapOf<String, PublicPropertyListing>()
+                val reportPhotoMap = mutableMapOf<String, String>()
+                reports.distinctBy { it.propertyId }.forEach { report ->
+                    runCatching {
+                        repository.getPublicListing(report.propertyId)
+                    }.getOrNull()?.let { listing ->
+                        listingMap[report.propertyId] = listing
+                    }
+                    runCatching {
+                        repository.getPublicImages(report.propertyId).firstOrNull()?.second
+                    }.getOrNull()?.let { url ->
+                        reportPhotoMap[report.propertyId] = url
+                    }
+                }
+                reportListings = listingMap
+                reportPhotos = reportPhotoMap
                 val loaded = mutableMapOf<String, List<String>>()
                 pending.forEach { listing ->
                     loaded[listing.id] = repository.getAdminPropertyImages(listing.id).map { it.second }
@@ -117,16 +147,106 @@ fun PropertyAdminScreen(
 
     Scaffold(bottomBar = bottomBar) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).background(Color(0xFFF6F7FB)).padding(16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                TextButton(onClick = onBack) { Text("← Back") }
-                Text("Property Admin", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.weight(1f))
-                TextButton(onClick = ::load) { Text("Refresh") }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    "Property Admin",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f)
+                )
+                IconButton(onClick = ::load, enabled = !loading) {
+                    Icon(
+                        imageVector = Icons.Outlined.Refresh,
+                        contentDescription = "Refresh"
+                    )
+                }
+                IconButton(onClick = onBack) {
+                    Icon(
+                        imageVector = Icons.Outlined.Close,
+                        contentDescription = "Close"
+                    )
+                }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButton(onClick = { selectedTab = "pending" }) { Text("Pending (${pending.size})") }
-                TextButton(onClick = { selectedTab = "reports" }) { Text("Reports (${reports.size})") }
+
+            Spacer(Modifier.height(12.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Surface(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clickable { selectedTab = "pending" },
+                    shape = RoundedCornerShape(14.dp),
+                    color = if (selectedTab == "pending") {
+                        MaterialTheme.colorScheme.primaryContainer
+                    } else {
+                        Color.White
+                    },
+                    border = BorderStroke(
+                        if (selectedTab == "pending") 1.5.dp else 1.dp,
+                        if (selectedTab == "pending") MaterialTheme.colorScheme.primary
+                        else Color(0xFFE0E4EB)
+                    )
+                ) {
+                    Row(
+                        modifier = Modifier.padding(vertical = 17.dp, horizontal = 8.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            "Pending: ",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            pending.size.toString(),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+
+                Surface(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clickable { selectedTab = "reports" },
+                    shape = RoundedCornerShape(14.dp),
+                    color = if (selectedTab == "reports") {
+                        MaterialTheme.colorScheme.primaryContainer
+                    } else {
+                        Color.White
+                    },
+                    border = BorderStroke(
+                        if (selectedTab == "reports") 1.5.dp else 1.dp,
+                        if (selectedTab == "reports") MaterialTheme.colorScheme.primary
+                        else Color(0xFFE0E4EB)
+                    )
+                ) {
+                    Row(
+                        modifier = Modifier.padding(vertical = 17.dp, horizontal = 8.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            "Reports: ",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            reports.size.toString(),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
             }
+
+            Spacer(Modifier.height(12.dp))
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
             when {
                 loading -> Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) { CircularProgressIndicator() }
@@ -158,16 +278,109 @@ fun PropertyAdminScreen(
                 }
                 else -> LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     items(reports, key = { it.id }) { report ->
-                        Surface(Modifier.fillMaxWidth(), color = Color.White, shape = MaterialTheme.shapes.large,
-                            border = BorderStroke(1.dp, Color(0xFFE7EAF0))) {
-                            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text("Report: ${report.reason.replace('_', ' ')}", fontWeight = FontWeight.SemiBold)
-                                Text(report.details.orEmpty())
-                                Text("Property ID: ${report.propertyId}", style = MaterialTheme.typography.bodySmall)
-                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    if (report.status == "open") TextButton(onClick = { runAction(report.id) { repository.updateAdminReport(report.id, "reviewing") } }) { Text("Reviewing") }
-                                    TextButton(onClick = { runAction(report.id) { repository.updateAdminReport(report.id, "resolved") } }) { Text("Resolve") }
-                                    TextButton(onClick = { runAction(report.id) { repository.updateAdminReport(report.id, "dismissed") } }) { Text("Dismiss") }
+                        val property = reportListings[report.propertyId]
+                        Surface(
+                            Modifier.fillMaxWidth(),
+                            color = Color.White,
+                            shape = MaterialTheme.shapes.large,
+                            border = BorderStroke(1.dp, Color(0xFFE7EAF0))
+                        ) {
+                            Column(
+                                Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { onPropertyClick(report.propertyId) },
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    reportPhotos[report.propertyId]?.let { photoUrl ->
+                                        AsyncImage(
+                                            model = photoUrl,
+                                            contentDescription = "Reported property",
+                                            modifier = Modifier
+                                                .height(84.dp)
+                                                .width(96.dp)
+                                        )
+                                    }
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Text(
+                                            property?.title ?: "Property details unavailable",
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                        if (property != null) {
+                                            Text(
+                                                listOfNotNull(property.locality, property.city, property.state)
+                                                    .filter { it.isNotBlank() }
+                                                    .joinToString(", "),
+                                                style = MaterialTheme.typography.bodySmall
+                                            )
+                                            Text(
+                                                "${property.listingType.replaceFirstChar { it.uppercase() }} • ${property.propertyType}",
+                                                style = MaterialTheme.typography.bodySmall
+                                            )
+                                        } else {
+                                            Text(
+                                                "Property ID: ${report.propertyId}",
+                                                style = MaterialTheme.typography.bodySmall
+                                            )
+                                        }
+                                        Text(
+                                            "View property details",
+                                            color = MaterialTheme.colorScheme.primary,
+                                            style = MaterialTheme.typography.labelMedium
+                                        )
+                                    }
+                                }
+
+                                HorizontalDivider()
+
+                                Text(
+                                    "Report: ${report.reason.replace('_', ' ')}",
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                if (!report.details.isNullOrBlank()) {
+                                    Text(report.details.orEmpty())
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    if (report.status == "open") {
+                                        OutlinedButton(
+                                            modifier = Modifier.weight(1f),
+                                            enabled = busyId != report.id,
+                                            onClick = {
+                                                runAction(report.id) {
+                                                    repository.updateAdminReport(report.id, "reviewing")
+                                                }
+                                            }
+                                        ) { Text("Review") }
+                                    }
+                                    OutlinedButton(
+                                        modifier = Modifier.weight(1f),
+                                        enabled = busyId != report.id,
+                                        onClick = {
+                                            runAction(report.id) {
+                                                repository.updateAdminReport(report.id, "resolved")
+                                            }
+                                        }
+                                    ) { Text("Resolve") }
+                                    OutlinedButton(
+                                        modifier = Modifier.weight(1f),
+                                        enabled = busyId != report.id,
+                                        onClick = {
+                                            runAction(report.id) {
+                                                repository.updateAdminReport(report.id, "dismissed")
+                                            }
+                                        }
+                                    ) { Text("Dismiss") }
                                 }
                             }
                         }

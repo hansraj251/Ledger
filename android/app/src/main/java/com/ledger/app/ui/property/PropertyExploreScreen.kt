@@ -63,6 +63,9 @@ import com.ledger.app.property.PublicPropertyListing
 import kotlinx.coroutines.launch
 import java.text.NumberFormat
 import java.util.Locale
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import coil.compose.AsyncImage
 
 private val PropertyBlue = Color(0xFF246BCE)
 private val PropertyText = Color(0xFF172033)
@@ -175,11 +178,33 @@ fun PropertyExploreScreen(
                         unfocusedBorderColor = Color(0xFFE1E5ED)
                     )
                 )
+                IconButton(onClick = onNotificationsClick) {
+                    Icon(
+                        Icons.Outlined.NotificationsNone,
+                        contentDescription = "Alerts",
+                        tint = PropertyText
+                    )
+                }
+                if (isAdmin) {
+                    IconButton(onClick = onAdminClick) {
+                        Icon(
+                            Icons.Outlined.AdminPanelSettings,
+                            contentDescription = "Admin",
+                            tint = PropertyText
+                        )
+                    }
+                }
                 Box {
                     IconButton(onClick = { menuExpanded = true }) {
                         Icon(Icons.Outlined.MoreVert, contentDescription = "Property menu", tint = PropertyText)
                     }
-                    DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
+                    DropdownMenu(
+                        expanded = menuExpanded,
+                        onDismissRequest = { menuExpanded = false },
+                        containerColor = Color.White,
+                        tonalElevation = 5.dp,
+                        shape = RoundedCornerShape(16.dp)
+                    ) {
                         DropdownMenuItem(
                             text = { Text("Add Property") },
                             leadingIcon = { Icon(Icons.Outlined.AddHomeWork, null) },
@@ -210,21 +235,27 @@ fun PropertyExploreScreen(
                 }
             }
             Spacer(Modifier.height(7.dp))
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                Icon(Icons.Outlined.Tune, contentDescription = null, tint = PropertyMuted)
-                TextButton(onClick = { showFilters = !showFilters }) {
-                    Text(if (showFilters) "Hide Filters" else "Filters")
-                }
-                Spacer(Modifier.weight(1f))
-                Text("${filtered.size} properties", style = MaterialTheme.typography.labelMedium, color = PropertyMuted)
-            }
             Row(
-                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(9.dp)
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 FilterChoice("All", listingType == "all") { listingType = "all" }
                 FilterChoice("Rent", listingType == "rent") { listingType = "rent" }
                 FilterChoice("Buy", listingType == "sale") { listingType = "sale" }
+                Spacer(Modifier.weight(1f))
+                TextButton(
+                    onClick = { showFilters = !showFilters },
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                ) {
+                    Icon(
+                        Icons.Outlined.Tune,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.size(4.dp))
+                    Text(if (showFilters) "Hide" else "Filter")
+                }
             }
             if (showFilters) {
                 Column(
@@ -287,7 +318,7 @@ fun PropertyExploreScreen(
                     contentPadding = PaddingValues(top = 2.dp, bottom = 18.dp)
                 ) {
                     items(filtered, key = { it.id }) { listing ->
-                        PropertyListingCard(listing = listing, onClick = { onPropertyClick(listing.id) })
+                        PropertyListingCard(listing = listing, repository = repository, onClick = { onPropertyClick(listing.id) })
                     }
                 }
             }
@@ -310,7 +341,20 @@ private fun FilterChoice(label: String, selected: Boolean, onClick: () -> Unit) 
 }
 
 @Composable
-private fun PropertyListingCard(listing: PublicPropertyListing, onClick: () -> Unit) {
+private fun PropertyListingCard(
+    listing: PublicPropertyListing,
+    repository: PropertyRepository,
+    onClick: () -> Unit
+) {
+    var imageUrl by remember(listing.id) { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(listing.id) {
+        runCatching {
+            repository.getPublicImages(listing.id).firstOrNull()?.second
+        }.onSuccess {
+            imageUrl = it
+        }
+    }
     val amount = remember(listing.price) {
         NumberFormat.getCurrencyInstance(Locale("en", "IN")).format(listing.price)
     }
@@ -325,13 +369,30 @@ private fun PropertyListingCard(listing: PublicPropertyListing, onClick: () -> U
             Modifier.fillMaxWidth().padding(horizontal = 15.dp, vertical = 15.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Surface(shape = RoundedCornerShape(14.dp), color = Color(0xFFF0F5FF)) {
-                Icon(
-                    imageVector = Icons.Outlined.AddHomeWork,
-                    contentDescription = null,
-                    modifier = Modifier.padding(13.dp).size(25.dp),
-                    tint = PropertyBlue
+            if (imageUrl != null) {
+                AsyncImage(
+                    model = imageUrl,
+                    contentDescription = "Property photo",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(104.dp, 112.dp)
+                        .clip(RoundedCornerShape(14.dp))
                 )
+            } else {
+                Surface(
+                    modifier = Modifier.size(104.dp, 112.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    color = Color(0xFFF0F5FF)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Outlined.AddHomeWork,
+                            contentDescription = null,
+                            modifier = Modifier.size(28.dp),
+                            tint = PropertyBlue
+                        )
+                    }
+                }
             }
             Column(Modifier.weight(1f).padding(start = 14.dp, end = 8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {

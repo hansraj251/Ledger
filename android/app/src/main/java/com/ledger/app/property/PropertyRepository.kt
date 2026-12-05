@@ -51,6 +51,18 @@ class PropertyRepository {
         }
     }
 
+    suspend fun getOwnerPropertyImages(propertyId: String): List<Pair<PublicPropertyImage, String>> {
+        client.auth.currentUserOrNull() ?: error("Please sign in to view your property photos.")
+        val images = client.from("property_images").select {
+            filter { eq("property_id", propertyId) }
+        }.decodeList<PublicPropertyImage>().sortedWith(
+            compareByDescending<PublicPropertyImage> { it.isCover }.thenBy { it.displayOrder }
+        )
+        return images.map { image ->
+            image to client.storage.from("property-images").createSignedUrl(image.storagePath, 60.minutes)
+        }
+    }
+
     /** Creates a private draft, uploads its photos, records metadata, then submits for review. */
     suspend fun createAndSubmit(
         context: Context,
@@ -171,6 +183,9 @@ class PropertyRepository {
     suspend fun updateOwnedProperty(
         propertyId: String,
         publisherType: String,
+        listingType: String,
+        propertyCategory: String,
+        propertyType: String,
         agencyName: String?,
         title: String,
         description: String,
@@ -191,6 +206,9 @@ class PropertyRepository {
         require(price > 0) { "Price must be greater than zero." }
         client.from("properties").update(buildJsonObject {
             put("publisher_type", publisherType)
+            put("listing_type", listingType)
+            put("property_category", propertyCategory)
+            put("property_type", propertyType)
             put("agency_name", agencyName?.trim()?.takeIf { it.isNotEmpty() }?.let { JsonPrimitive(it) } ?: JsonNull)
             put("title", title.trim())
             put("description", description.trim())
@@ -210,6 +228,10 @@ class PropertyRepository {
         }
         val saved = getOwnedProperty(propertyId)
         check(
+            saved.publisherType == publisherType &&
+                saved.listingType == listingType &&
+                saved.propertyCategory == propertyCategory &&
+                saved.propertyType == propertyType &&
             saved.title == title.trim() &&
                 saved.description == description.trim() &&
                 saved.price == price &&
@@ -425,6 +447,39 @@ class PropertyRepository {
         }) { filter { eq("id", reportId) } }
     }
 
+    suspend fun submitPropertyReport(
+        propertyId: String,
+        reason: String,
+        details: String?
+    ) {
+        val reporterId = client.auth.currentUserOrNull()?.id
+            ?: error("Please sign in to report a property.")
+
+        require(reason in setOf(
+            "fake_listing",
+            "wrong_photos",
+            "incorrect_details",
+            "spam",
+            "duplicate",
+            "other"
+        )) { "Please select a valid report reason." }
+
+        try {
+            client.from("property_reports").insert(buildJsonObject {
+                put("property_id", propertyId)
+                put("reporter_user_id", reporterId)
+                put("reason", reason)
+                put("details", details?.trim()?.takeIf { it.isNotBlank() }?.let(::JsonPrimitive) ?: JsonNull)
+            })
+        } catch (e: Exception) {
+            val errorText = e.message.orEmpty()
+            if ("23505" in errorText || "duplicate key" in errorText.lowercase()) {
+                throw IllegalStateException("You have already reported this property.")
+            }
+            throw e
+        }
+    }
+
 
     suspend fun getPropertyNotifications(): List<PropertyNotification> {
         client.auth.currentUserOrNull() ?: error("Please sign in to view notifications.")
@@ -438,6 +493,13 @@ class PropertyRepository {
         client.from("property_notifications").update(
             buildJsonObject { put("read_at", java.time.Instant.now().toString()) }
         ) {
+            filter { eq("id", notificationId) }
+        }
+    }
+
+    suspend fun deletePropertyNotification(notificationId: String) {
+        client.auth.currentUserOrNull() ?: error("Please sign in.")
+        client.from("property_notifications").delete {
             filter { eq("id", notificationId) }
         }
     }

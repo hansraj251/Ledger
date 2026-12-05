@@ -3,7 +3,13 @@ package com.ledger.app.ui.property
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material.icons.outlined.ArrowDownward
+import androidx.compose.material.icons.outlined.ArrowUpward
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -15,11 +21,17 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.AddPhotoAlternate
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -30,6 +42,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.background
 import androidx.compose.ui.text.input.KeyboardType
@@ -58,6 +73,9 @@ fun PropertyEditScreen(
     var property by remember { mutableStateOf<PropertyAdminListing?>(null) }
     var images by remember { mutableStateOf<List<Pair<PublicPropertyImage, String>>>(emptyList()) }
     var publisherType by remember { mutableStateOf("owner") }
+    var listingType by remember { mutableStateOf("rent") }
+    var category by remember { mutableStateOf("residential") }
+    var propertyType by remember { mutableStateOf("house") }
     var agencyName by remember { mutableStateOf("") }
     var title by remember { mutableStateOf("") }
     var description by remember { mutableStateOf("") }
@@ -87,6 +105,9 @@ fun PropertyEditScreen(
                 property = loaded
                 images = loadedImages
                 publisherType = loaded.publisherType
+                listingType = loaded.listingType
+                category = loaded.propertyCategory
+                propertyType = loaded.propertyType
                 agencyName = loaded.agencyName.orEmpty()
                 title = loaded.title
                 description = loaded.description
@@ -144,7 +165,9 @@ fun PropertyEditScreen(
         ) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Text("Edit Property", style = MaterialTheme.typography.headlineSmall)
-                TextButton(onClick = onBack, enabled = !busy) { Text("Back") }
+                IconButton(onClick = onBack, enabled = !busy) {
+                    Icon(Icons.Outlined.Close, contentDescription = "Close")
+                }
             }
             if (loading) {
                 CircularProgressIndicator()
@@ -158,110 +181,327 @@ fun PropertyEditScreen(
                         style = MaterialTheme.typography.bodySmall
                     )
                 }
-                Text("Publisher type")
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("owner", "agent").forEach { value ->
-                        androidx.compose.material3.FilterChip(
-                            selected = publisherType == value,
-                            onClick = { publisherType = value },
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("Publisher Type", style = MaterialTheme.typography.titleSmall)
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            FilterChip(
+                                selected = publisherType == "owner",
+                                onClick = { publisherType = "owner" },
+                                label = { Text("Owner") }
+                            )
+                            FilterChip(
+                                selected = publisherType == "agent",
+                                onClick = { publisherType = "agent" },
+                                label = { Text("Agent") }
+                            )
+                        }
+                    }
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("Listing Type", style = MaterialTheme.typography.titleSmall)
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            FilterChip(
+                                selected = listingType == "rent",
+                                onClick = { listingType = "rent" },
+                                label = { Text("Rent") }
+                            )
+                            FilterChip(
+                                selected = listingType == "sale",
+                                onClick = { listingType = "sale" },
+                                label = { Text("Sell") }
+                            )
+                        }
+                    }
+                }
+
+                if (publisherType == "agent") {
+                    EditPropertyField("Agency name (optional)", agencyName) { agencyName = it }
+                }
+
+                Text("Category", style = MaterialTheme.typography.titleSmall)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("residential", "commercial", "land").forEach { value ->
+                        FilterChip(
+                            selected = category == value,
+                            onClick = { category = value },
                             label = { Text(value.replaceFirstChar { it.uppercase() }) }
                         )
                     }
                 }
-                if (publisherType == "agent") EditPropertyField("Agency name", agencyName) { agencyName = it }
-                EditPropertyField("Title", title) { title = it }
+
+                EditPropertyField("Property type (e.g. house, flat, shop, plot)", propertyType) {
+                    propertyType = it
+                }
+                EditPropertyField("Listing title", title) { title = it }
+
                 OutlinedTextField(
                     value = description,
                     onValueChange = { description = it },
                     modifier = Modifier.fillMaxWidth(),
-                    label = { Text("Description") },
+                    shape = RoundedCornerShape(12.dp),
+                    label = { Text("Description (minimum 20 characters)") },
                     minLines = 3
                 )
-                EditPropertyField(if (current.listingType == "rent") "Monthly rent (INR)" else "Asking price (INR)", price, KeyboardType.Decimal) { price = it }
-                if (current.listingType == "rent") {
-                    EditPropertyField("Security deposit (INR)", deposit, KeyboardType.Decimal) { deposit = it }
-                    EditPropertyField("Maintenance charges (INR)", maintenance, KeyboardType.Decimal) { maintenance = it }
-                }
-                EditPropertyField("Area", area, KeyboardType.Decimal) { area = it }
-                EditPropertyField("Area unit", areaUnit) { areaUnit = it }
-                if (current.propertyCategory == "residential") {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Column(Modifier.weight(1f)) { EditPropertyField("Bedrooms", bedrooms, KeyboardType.Number) { bedrooms = it } }
-                        Column(Modifier.weight(1f)) { EditPropertyField("Bathrooms", bathrooms, KeyboardType.Number) { bathrooms = it } }
-                    }
-                    EditPropertyField("Furnishing", furnishing) { furnishing = it }
-                }
-                Text("Location", style = MaterialTheme.typography.titleMedium)
-                EditPropertyField("State", state) { state = it }
-                EditPropertyField("City", city) { city = it }
-                EditPropertyField("Locality", locality) { locality = it }
 
-                Text("Property photos (${images.size}/10)", style = MaterialTheme.typography.titleMedium)
-                if (current.status == "active") {
-                    Text("Pause this listing from My Properties to manage its photos.")
-                } else {
-                    Button(
-                        onClick = { photoPicker.launch("image/*") },
-                        enabled = !busy && images.size + selectedPhotos.size < 10
-                    ) { Text("Add Photos") }
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        EditPropertyField(
+                            if (listingType == "rent") "Monthly rent" else "Asking price",
+                            price,
+                            KeyboardType.Decimal
+                        ) { price = it }
+                    }
+                    Column(Modifier.weight(1f)) {
+                        EditPropertyField("Area (optional)", area, KeyboardType.Decimal) { area = it }
+                    }
                 }
-                selectedPhotos.forEachIndexed { index, uri ->
+
+                if (listingType == "rent") {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
+                        Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        AsyncImage(
-                            model = uri,
-                            contentDescription = "New property photo",
-                            modifier = Modifier.weight(1f).height(100.dp)
+                        Column(Modifier.weight(1f)) {
+                            EditPropertyField("Security deposit", deposit, KeyboardType.Decimal) { deposit = it }
+                        }
+                        Column(Modifier.weight(1f)) {
+                            EditPropertyField("Maintenance", maintenance, KeyboardType.Decimal) { maintenance = it }
+                        }
+                    }
+                }
+
+                Text("Area unit", style = MaterialTheme.typography.titleSmall)
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    listOf("sq_ft", "sq_yd", "marla", "kanal", "acre").forEach { value ->
+                        FilterChip(
+                            selected = areaUnit == value,
+                            onClick = { areaUnit = value },
+                            label = { Text(value, style = MaterialTheme.typography.labelSmall) }
                         )
-                        Column {
-                            Text("New photo ${index + 1}", style = MaterialTheme.typography.bodySmall)
-                            TextButton(
-                                onClick = { selectedPhotos.remove(uri) },
-                                enabled = !busy
-                            ) { Text("Remove", color = MaterialTheme.colorScheme.error) }
+                    }
+                }
+
+                if (category == "residential") {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(Modifier.weight(1f)) {
+                            EditPropertyField("Bedrooms", bedrooms, KeyboardType.Number) { bedrooms = it }
+                        }
+                        Column(Modifier.weight(1f)) {
+                            EditPropertyField("Bathrooms", bathrooms, KeyboardType.Number) { bathrooms = it }
+                        }
+                    }
+
+                    Text("Furnishing", style = MaterialTheme.typography.titleSmall)
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        listOf("unfurnished", "semi_furnished", "furnished").forEach { value ->
+                            FilterChip(
+                                selected = furnishing == value,
+                                onClick = { furnishing = value },
+                                label = {
+                                    Text(
+                                        value.replace('_', ' ').replaceFirstChar { it.uppercase() },
+                                        style = MaterialTheme.typography.labelSmall
+                                    )
+                                }
+                            )
                         }
                     }
                 }
-                if (selectedPhotos.isNotEmpty()) {
+
+                Text("Location", style = MaterialTheme.typography.titleMedium)
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        EditPropertyField("State", state) { state = it }
+                    }
+                    Column(Modifier.weight(1f)) {
+                        EditPropertyField("City", city) { city = it }
+                    }
+                }
+                EditPropertyField("Locality (optional)", locality) { locality = it }
+
+                Text("Photos (${images.size + selectedPhotos.size}/10)", style = MaterialTheme.typography.titleSmall)
+
+                if (current.status == "active") {
                     Text(
-                        "${selectedPhotos.size} new photo(s) will upload when you tap Save Changes.",
+                        "Pause this listing from My Properties to manage its photos.",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.primary
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                } else {
+                    IconButton(
+                        onClick = { photoPicker.launch("image/*") },
+                        enabled = !busy && images.size + selectedPhotos.size < 10
+                    ) {
+                        Icon(
+                            Icons.Outlined.AddPhotoAlternate,
+                            contentDescription = "Choose photos",
+                            modifier = Modifier.size(28.dp)
+                        )
+                    }
                 }
-                images.forEachIndexed { index, pair ->
-                    val image = pair.first
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        AsyncImage(model = pair.second, contentDescription = "Property photo", modifier = Modifier.fillMaxWidth().height(150.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(if (image.isCover) "Cover photo" else "Photo ${index + 1}", modifier = Modifier.weight(1f))
-                            TextButton(
-                                onClick = { perform({ repository.setOwnedImageCover(image.id ?: error("Image ID missing"), propertyId) }, "Cover photo updated.") },
-                                enabled = !busy && current.status != "active" && !image.isCover
-                            ) { Text("Set Cover") }
-                            TextButton(
-                                onClick = { perform({ repository.moveOwnedImage(image.id ?: error("Image ID missing"), propertyId, -1) }, "Photo order updated.") },
-                                enabled = !busy && current.status != "active" && index > 0
-                            ) { Text("Up") }
-                            TextButton(
-                                onClick = { perform({ repository.moveOwnedImage(image.id ?: error("Image ID missing"), propertyId, 1) }, "Photo order updated.") },
-                                enabled = !busy && current.status != "active" && index < images.lastIndex
-                            ) { Text("Down") }
-                            TextButton(
-                                onClick = { perform({ repository.removeOwnedImage(propertyId, image) }, "Photo removed.") },
-                                enabled = !busy && current.status != "active" && images.size > 1
-                            ) { Text("Remove", color = MaterialTheme.colorScheme.error) }
+
+                if (images.isNotEmpty() || selectedPhotos.isNotEmpty()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+
+                        images.forEachIndexed { index, pair ->
+                            val image = pair.first
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(
+                                    modifier = Modifier.size(104.dp)
+                                ) {
+                                    AsyncImage(
+                                        model = pair.second,
+                                        contentDescription = "Property photo",
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize()
+                                            .clip(RoundedCornerShape(10.dp))
+                                    )
+
+                                    IconButton(
+                                        onClick = {
+                                            perform(
+                                                { repository.removeOwnedImage(propertyId, image) },
+                                                "Photo removed."
+                                            )
+                                        },
+                                        enabled = !busy && current.status != "active" && images.size > 1,
+                                        modifier = Modifier.align(Alignment.TopEnd)
+                                            .offset(x = 7.dp, y = (-7).dp)
+                                    ) {
+                                        Icon(
+                                            Icons.Outlined.Close,
+                                            contentDescription = "Remove photo",
+                                            modifier = Modifier.size(21.dp),
+                                            tint = Color.Black
+                                        )
+                                    }
+                                }
+
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Text(
+                                            if (image.isCover) "Cover photo" else "Photo ${index + 1}",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            modifier = Modifier.weight(1f)
+                                        )
+
+                                        TextButton(
+                                            onClick = {
+                                                perform(
+                                                    { repository.setOwnedImageCover(image.id ?: error("Image ID missing"), propertyId) },
+                                                    "Cover photo updated."
+                                                )
+                                            },
+                                            enabled = !busy && current.status != "active" && !image.isCover
+                                        ) {
+                                            Text(
+                                                if (image.isCover) "Cover" else "Set Cover",
+                                                style = MaterialTheme.typography.labelSmall
+                                            )
+                                        }
+                                    }
+
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        IconButton(
+                                            onClick = {
+                                                perform(
+                                                    { repository.moveOwnedImage(image.id ?: error("Image ID missing"), propertyId, -1) },
+                                                    "Photo order updated."
+                                                )
+                                            },
+                                            enabled = !busy && current.status != "active" && index > 0
+                                        ) {
+                                            Icon(
+                                                Icons.Outlined.ArrowUpward,
+                                                contentDescription = "Move photo up"
+                                            )
+                                        }
+
+                                        IconButton(
+                                            onClick = {
+                                                perform(
+                                                    { repository.moveOwnedImage(image.id ?: error("Image ID missing"), propertyId, 1) },
+                                                    "Photo order updated."
+                                                )
+                                            },
+                                            enabled = !busy && current.status != "active" && index < images.lastIndex
+                                        ) {
+                                            Icon(
+                                                Icons.Outlined.ArrowDownward,
+                                                contentDescription = "Move photo down"
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        selectedPhotos.chunked(4).forEach { photoRow ->
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                photoRow.forEach { uri ->
+                                    Box(
+                                        modifier = Modifier.weight(1f).aspectRatio(1f)
+                                    ) {
+                                        AsyncImage(
+                                            model = uri,
+                                            contentDescription = "New property photo",
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize()
+                                                .clip(RoundedCornerShape(10.dp))
+                                        )
+
+                                        IconButton(
+                                            onClick = { selectedPhotos.remove(uri) },
+                                            enabled = !busy,
+                                            modifier = Modifier.align(Alignment.TopEnd)
+                                                .offset(x = 7.dp, y = (-7).dp)
+                                        ) {
+                                            Icon(
+                                                Icons.Outlined.Close,
+                                                contentDescription = "Remove photo",
+                                                modifier = Modifier.size(20.dp),
+                                                tint = Color.Black
+                                            )
+                                        }
+                                    }
+                                }
+                                repeat(4 - photoRow.size) {
+                                    Spacer(Modifier.weight(1f))
+                                }
+                            }
                         }
                     }
                 }
+
                 Button(
                     onClick = {
                         perform({
                             repository.updateOwnedProperty(
-                                propertyId, publisherType, agencyName, title, description,
+                                propertyId, publisherType, listingType, category, propertyType,
+                                agencyName, title, description,
                                 requireNotNull(price.toDoubleOrNull()) { "Enter a valid price." },
                                 deposit.toDoubleOrNull(), maintenance.toDoubleOrNull(),
                                 area.toDoubleOrNull(), areaUnit.takeIf { area.isNotBlank() },
@@ -284,11 +524,6 @@ fun PropertyEditScreen(
                         Text("Save Changes")
                     }
                 }
-                Text(
-                    "Photo limit: 10 images. Each image must be 10 MB or smaller. JPG, PNG and WebP are supported.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
             } else if (!loading && property == null) {
                 TextButton(onClick = ::load, enabled = !busy) { Text("Retry loading property") }
             }
@@ -309,6 +544,7 @@ private fun EditPropertyField(
         value = value,
         onValueChange = onValueChange,
         modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp),
         label = { Text(label) },
         singleLine = true,
         keyboardOptions = KeyboardOptions(keyboardType = keyboardType)

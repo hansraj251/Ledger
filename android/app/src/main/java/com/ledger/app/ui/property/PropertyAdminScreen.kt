@@ -44,6 +44,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.ledger.app.property.PropertyAdminListing
 import com.ledger.app.property.PropertyAdminReport
@@ -63,7 +64,7 @@ fun PropertyAdminScreen(
     val scope = rememberCoroutineScope()
     var pending by remember { mutableStateOf<List<PropertyAdminListing>>(emptyList()) }
     var reports by remember { mutableStateOf<List<PropertyAdminReport>>(emptyList()) }
-    var reportListings by remember { mutableStateOf<Map<String, PublicPropertyListing>>(emptyMap()) }
+    var reportListings by remember { mutableStateOf<Map<String, PropertyAdminListing>>(emptyMap()) }
     var reportPhotos by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var photos by remember { mutableStateOf<Map<String, List<String>>>(emptyMap()) }
     var loading by remember { mutableStateOf(true) }
@@ -81,16 +82,16 @@ fun PropertyAdminScreen(
                 if (!repository.isPropertyAdmin()) error("This account is not an active Property Admin.")
                 pending = repository.getAdminPendingListings()
                 reports = repository.getAdminReports()
-                val listingMap = mutableMapOf<String, PublicPropertyListing>()
+                val listingMap = mutableMapOf<String, PropertyAdminListing>()
                 val reportPhotoMap = mutableMapOf<String, String>()
                 reports.distinctBy { it.propertyId }.forEach { report ->
                     runCatching {
-                        repository.getPublicListing(report.propertyId)
+                        repository.getAdminReportListing(report.propertyId)
                     }.getOrNull()?.let { listing ->
                         listingMap[report.propertyId] = listing
                     }
                     runCatching {
-                        repository.getPublicImages(report.propertyId).firstOrNull()?.second
+                        repository.getAdminPropertyImages(report.propertyId).firstOrNull()?.second
                     }.getOrNull()?.let { url ->
                         reportPhotoMap[report.propertyId] = url
                     }
@@ -360,35 +361,61 @@ fun PropertyAdminScreen(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    if (report.status == "open") {
+                                    if (report.status == "on_hold") {
                                         OutlinedButton(
+                                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 3.dp, vertical = 0.dp),
                                             modifier = Modifier.weight(1f),
                                             enabled = busyId != report.id,
                                             onClick = {
                                                 runAction(report.id) {
-                                                    repository.updateAdminReport(report.id, "reviewing")
+                                                    repository.holdAdminReport(report.id, false)
                                                 }
                                             }
-                                        ) { Text("Review") }
+                                        ) { Text("Resume", fontSize = 11.sp, maxLines = 1) }
+                                    } else {
+                                        if (report.status == "open") {
+                                            OutlinedButton(
+                                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 3.dp, vertical = 0.dp),
+                                                modifier = Modifier.weight(1f),
+                                                enabled = busyId != report.id,
+                                                onClick = {
+                                                    runAction(report.id) {
+                                                        repository.updateAdminReport(report.id, "reviewing")
+                                                    }
+                                                }
+                                            ) { Text("Review", fontSize = 11.sp, maxLines = 1) }
+                                        }
+                                        OutlinedButton(
+                                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 3.dp, vertical = 0.dp),
+                                            modifier = Modifier.weight(1f),
+                                            enabled = busyId != report.id,
+                                            onClick = {
+                                                runAction(report.id) {
+                                                    repository.holdAdminReport(report.id, true)
+                                                }
+                                            }
+                                        ) { Text("Hold", fontSize = 11.sp, maxLines = 1) }
+                                        OutlinedButton(
+                                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 3.dp, vertical = 0.dp),
+                                            modifier = Modifier.weight(1f),
+                                            enabled = busyId != report.id,
+                                            onClick = {
+                                                runAction(report.id) {
+                                                    repository.updateAdminReport(report.id, "resolved")
+                                                }
+                                            }
+                                        ) { Text("Resolve", fontSize = 11.sp, maxLines = 1) }
+                                        OutlinedButton(
+                                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 3.dp, vertical = 0.dp),
+                                            modifier = Modifier.weight(1f),
+                                            enabled = busyId != report.id,
+                                            onClick = {
+                                                runAction(report.id) {
+                                                    repository.updateAdminReport(report.id, "dismissed")
+                                                }
+                                            }
+                                        ) { Text("Dismiss", fontSize = 11.sp, maxLines = 1) }
                                     }
-                                    OutlinedButton(
-                                        modifier = Modifier.weight(1f),
-                                        enabled = busyId != report.id,
-                                        onClick = {
-                                            runAction(report.id) {
-                                                repository.updateAdminReport(report.id, "resolved")
-                                            }
-                                        }
-                                    ) { Text("Resolve") }
-                                    OutlinedButton(
-                                        modifier = Modifier.weight(1f),
-                                        enabled = busyId != report.id,
-                                        onClick = {
-                                            runAction(report.id) {
-                                                repository.updateAdminReport(report.id, "dismissed")
-                                            }
-                                        }
-                                    ) { Text("Dismiss") }
                                 }
                             }
                         }

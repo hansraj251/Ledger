@@ -719,6 +719,14 @@ class PropertyRepository {
         }
     }
 
+    suspend fun getAdminReportListing(propertyId: String): PropertyAdminListing? {
+        client.auth.currentUserOrNull()?.id
+            ?: error("Please sign in.")
+        return client.from("property_admin_listings").select {
+            filter { eq("id", propertyId) }
+        }.decodeList<PropertyAdminListing>().firstOrNull()
+    }
+
     suspend fun getAdminPropertyImages(propertyId: String): List<Pair<PublicPropertyImage, String>> {
         val userId = client.auth.currentUserOrNull()?.id ?: error("Please sign in.")
         return cached(adminImageCache, "$userId|$propertyId", SIGNED_IMAGE_CACHE_TTL_MS) {
@@ -750,9 +758,29 @@ class PropertyRepository {
         val userId = client.auth.currentUserOrNull()?.id ?: error("Please sign in.")
         return cached(adminReportsCache, userId, ADMIN_CACHE_TTL_MS) {
             client.from("property_reports").select().decodeList<PropertyAdminReport>()
-                .filter { it.status == "open" || it.status == "reviewing" }
+                .filter {
+                    it.status == "open" ||
+                    it.status == "reviewing" ||
+                    it.status == "on_hold"
+                }
                 .sortedBy { it.createdAt.orEmpty() }
         }
+    }
+
+    suspend fun holdAdminReport(reportId: String, hold: Boolean) {
+        val reviewerId = client.auth.currentUserOrNull()?.id
+            ?: error("Please sign in.")
+
+        val updated = client.postgrest.rpc(
+            "property_admin_set_report_hold",
+            buildJsonObject {
+                put("p_report_id", reportId)
+                put("p_action", if (hold) "hold" else "resume")
+            }
+        ).decodeAs<PropertyAdminReport>()
+
+        invalidatePropertyCaches(updated.propertyId)
+        invalidateUserCaches(reviewerId)
     }
 
     suspend fun updateAdminReport(reportId: String, status: String) {

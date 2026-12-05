@@ -382,9 +382,17 @@ fun LedgerBottomNavigation(
         }
     }
 
-    // Settings is a contextual footer action, not a regular section.
+    // Settings appears only when Feature is selected,
+    // and always immediately before Feature in the saved footer order.
     val destinations = if (selectedTab == "feature") {
-        sectionDestinations + "settings"
+        sectionDestinations.toMutableList().apply {
+            val featureIndex = indexOf("feature")
+            if (featureIndex >= 0) {
+                add(featureIndex, "settings")
+            } else {
+                add("settings")
+            }
+        }
     } else {
         sectionDestinations
     }
@@ -623,21 +631,32 @@ fun LedgerBottomNavigation(
                         modifier = Modifier
                             .fillMaxWidth()
                             .background(Color.White)
-                            .padding(horizontal = 18.dp, vertical = 16.dp),
+                            .padding(horizontal = 14.dp, vertical = 7.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        androidx.compose.material3.IconButton(onClick = { showFooterSettings = false }) {
-                            Icon(Icons.Outlined.ArrowBack, contentDescription = "Back", tint = Color(0xFF172033))
+                        androidx.compose.material3.IconButton(
+                            onClick = { showFooterSettings = false },
+                            modifier = Modifier.size(38.dp)
+                        ) {
+                            Icon(
+                                Icons.Outlined.ArrowBack,
+                                contentDescription = "Back",
+                                modifier = Modifier.size(20.dp),
+                                tint = Color(0xFF172033)
+                            )
                         }
                         Text(
                             "Footer Settings",
                             modifier = Modifier.weight(1f),
                             fontWeight = FontWeight.Bold,
-                            fontSize = 20.sp,
+                            fontSize = 18.sp,
                             color = Color(0xFF172033)
                         )
-                        TextButton(onClick = { showFooterSettings = false }) {
-                            Text("Done", color = selectedColor, fontWeight = FontWeight.SemiBold)
+                        TextButton(
+                            onClick = { showFooterSettings = false },
+                            modifier = Modifier.height(36.dp)
+                        ) {
+                            Text("Done", color = selectedColor, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                         }
                     }
 
@@ -645,31 +664,31 @@ fun LedgerBottomNavigation(
                         modifier = Modifier
                             .fillMaxSize()
                             .verticalScroll(rememberScrollState())
-                            .padding(horizontal = 18.dp, vertical = 18.dp),
-                        verticalArrangement = Arrangement.spacedBy(16.dp)
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Card(
                             modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(18.dp),
+                            shape = RoundedCornerShape(16.dp),
                             colors = CardDefaults.cardColors(containerColor = Color.White),
                             border = BorderStroke(1.dp, Color(0xFFE6EAF0)),
-                            elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+                            elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
                         ) {
-                            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                Text("Default Opening Section", fontWeight = FontWeight.SemiBold, color = Color(0xFF172033), fontSize = 16.sp)
+                            Column(Modifier.fillMaxWidth().padding(13.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                                Text("Default Opening Section", fontWeight = FontWeight.SemiBold, color = Color(0xFF172033), fontSize = 15.sp)
                                 Surface(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clickable { showDefaultSectionMenu = true },
-                                    shape = RoundedCornerShape(13.dp),
+                                    shape = RoundedCornerShape(11.dp),
                                     border = BorderStroke(1.dp, Color(0xFFDCE3ED)),
                                     color = Color(0xFFFAFBFD)
                                 ) {
                                     Row(
-                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 14.dp),
+                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Text(sectionLabel(defaultOpeningSection), modifier = Modifier.weight(1f), color = Color(0xFF172033), fontWeight = FontWeight.Medium)
+                                        Text(sectionLabel(defaultOpeningSection), modifier = Modifier.weight(1f), color = Color(0xFF172033), fontWeight = FontWeight.Medium, fontSize = 14.sp)
                                         Text("▾", color = Color(0xFF697386), fontSize = 20.sp)
                                     }
                                 }
@@ -678,31 +697,31 @@ fun LedgerBottomNavigation(
 
                         Card(
                             modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(18.dp),
+                            shape = RoundedCornerShape(16.dp),
                             colors = CardDefaults.cardColors(containerColor = Color.White),
                             border = BorderStroke(1.dp, Color(0xFFE6EAF0)),
-                            elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+                            elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
                         ) {
-                            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Column(Modifier.fillMaxWidth().padding(13.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text("Footer Sections", modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold, color = Color(0xFF172033), fontSize = 16.sp)
+                                    Text("Footer Sections", modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold, color = Color(0xFF172033), fontSize = 15.sp)
                                     TextButton(onClick = {
                                         footerOrder = defaultFooterOrder
                                         preferences.edit().putString("footer_order", defaultFooterOrder.joinToString(",")).apply()
                                     }) {
-                                        Text("Reset order", color = selectedColor)
+                                        Text("Reset order", color = selectedColor, fontSize = 12.sp)
                                     }
                                 }
                                 footerOrder.forEachIndexed { index, section ->
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .background(Color(0xFFFAFBFD), RoundedCornerShape(12.dp))
-                                            .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                                            .background(Color(0xFFFAFBFD), RoundedCornerShape(10.dp))
+                                            .padding(start = 10.dp, end = 2.dp, top = 2.dp, bottom = 2.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Column(Modifier.weight(1f).padding(vertical = 7.dp)) {
-                                            Text(sectionLabel(section), fontWeight = FontWeight.Medium, color = Color(0xFF172033))
+                                        Column(Modifier.weight(1f).padding(vertical = 5.dp)) {
+                                            Text(sectionLabel(section), fontWeight = FontWeight.Medium, color = Color(0xFF172033), fontSize = 14.sp)
                                         }
                                         if (section != "home" && section != "feature") {
                                             androidx.compose.material3.Switch(
@@ -727,6 +746,7 @@ fun LedgerBottomNavigation(
                                             )
                                         }
                                         androidx.compose.material3.IconButton(
+                                            modifier = Modifier.size(36.dp),
                                             onClick = {
                                                 if (index > 0) {
                                                     val list = footerOrder.toMutableList()
@@ -739,6 +759,7 @@ fun LedgerBottomNavigation(
                                             enabled = index > 0
                                         ) { Text("↑", color = if (index > 0) Color(0xFF172033) else Color(0xFFB8BEC8), fontSize = 20.sp, fontWeight = FontWeight.Bold) }
                                         androidx.compose.material3.IconButton(
+                                            modifier = Modifier.size(36.dp),
                                             onClick = {
                                                 if (index < footerOrder.lastIndex) {
                                                     val list = footerOrder.toMutableList()

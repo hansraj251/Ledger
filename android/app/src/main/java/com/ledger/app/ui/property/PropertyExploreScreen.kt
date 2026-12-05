@@ -1,5 +1,6 @@
 package com.ledger.app.ui.property
 
+import android.util.Log
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -17,6 +18,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -82,10 +85,16 @@ fun PropertyExploreScreen(
     bottomBar: @Composable () -> Unit = {}
 ) {
     val repository = remember { PropertyRepository() }
-    val scope = rememberCoroutineScope()
     var listings by remember { mutableStateOf<List<PublicPropertyListing>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
+    var loadingMore by remember { mutableStateOf(false) }
+    var hasMore by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
+    var loadMoreError by remember { mutableStateOf<String?>(null) }
+    var loadMoreRetryCounter by remember { mutableStateOf(0) }
+    var refreshCounter by remember { mutableStateOf(0) }
+    var requestGeneration by remember { mutableStateOf(0) }
+
     var search by remember { mutableStateOf("") }
     var listingType by remember { mutableStateOf("all") }
     var category by remember { mutableStateOf("all") }
@@ -96,50 +105,120 @@ fun PropertyExploreScreen(
     var maxPrice by remember { mutableStateOf("") }
     var bedroomsFilter by remember { mutableStateOf("") }
     var sortOrder by remember { mutableStateOf("newest") }
+
     var showFilters by remember { mutableStateOf(false) }
     var isAdmin by remember { mutableStateOf(false) }
     var menuExpanded by remember { mutableStateOf(false) }
 
-    fun refresh() {
-        scope.launch {
-            loading = true
-            error = null
-            runCatching { repository.getPublicListings() }
-                .onSuccess { listings = it }
-                .onFailure { error = it.message ?: "Unable to load properties." }
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val pageSize = 10
+
+    LaunchedEffect(Unit) {
+        runCatching { repository.isPropertyAdmin() }
+            .onSuccess { isAdmin = it }
+    }
+
+    LaunchedEffect(
+        search, listingType, category, stateFilter, cityFilter,
+        propertyTypeFilter, minPrice, maxPrice, bedroomsFilter,
+        sortOrder, refreshCounter
+    ) {
+        val currentGeneration = ++requestGeneration
+
+        if (search.isNotBlank()) kotlinx.coroutines.delay(350)
+
+        loading = true
+        error = null
+        loadMoreError = null
+        loadingMore = false
+        listings = emptyList()
+        hasMore = true
+        listState.requestScrollToItem(0)
+
+        val result = runCatching {
+            kotlinx.coroutines.withTimeoutOrNull(15_000L) {
+                repository.getPublicListingsPage(
+                offset = 0,
+                pageSize = pageSize,
+                search = search.trim(),
+                listingType = listingType,
+                category = category,
+                state = stateFilter.trim(),
+                city = cityFilter.trim(),
+                propertyType = propertyTypeFilter.trim(),
+                minPrice = minPrice.toDoubleOrNull(),
+                maxPrice = maxPrice.toDoubleOrNull(),
+                minBedrooms = bedroomsFilter.toIntOrNull(),
+                sortOrder = sortOrder
+            )
+            } ?: error("Property request timed out after 15 seconds.")
+        }.onSuccess {
+        }.onFailure {
+        }
+
+        if (requestGeneration == currentGeneration) {
+            result.onSuccess { page ->
+                listings = page
+                hasMore = page.size == pageSize
+            }.onFailure {
+                error = it.message ?: "Unable to load properties."
+            }
             loading = false
         }
     }
 
-    LaunchedEffect(Unit) {
-        refresh()
-        runCatching { repository.isPropertyAdmin() }.onSuccess { isAdmin = it }
-    }
+    LaunchedEffect(
+        listState, search, listingType, category, stateFilter, cityFilter,
+        propertyTypeFilter, minPrice, maxPrice, bedroomsFilter, sortOrder,
+        loadMoreRetryCounter
+    ) {
+        androidx.compose.runtime.snapshotFlow {
+            Triple(
+                listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1,
+                listings.size,
+                loading
+            )
+        }.collect { (lastVisibleIndex, currentSize, isLoading) ->
+            if (
+                !isLoading &&
+                !loadingMore &&
+                hasMore &&
+                currentSize > 0 &&
+                lastVisibleIndex >= currentSize - 3
+            ) {
+                val pageGeneration = requestGeneration
+                loadingMore = true
+                loadMoreError = null
 
-    val filtered = listings.filter { item ->
-        val query = search.trim()
-        val matchesQuery = query.isBlank() || listOfNotNull(
-            item.title, item.propertyType, item.city, item.state, item.locality, item.description
-        ).any { it.contains(query, ignoreCase = true) }
-        val matchesType = listingType == "all" || item.listingType == listingType
-        val matchesCategory = category == "all" || item.propertyCategory == category
-        val matchesState = stateFilter.isBlank() || item.state.contains(stateFilter.trim(), true)
-        val matchesCity = cityFilter.isBlank() || item.city.contains(cityFilter.trim(), true)
-        val matchesPropertyType = propertyTypeFilter.isBlank() ||
-            item.propertyType.contains(propertyTypeFilter.trim(), true)
-        val min = minPrice.toDoubleOrNull()
-        val max = maxPrice.toDoubleOrNull()
-        val matchesMin = min == null || item.price >= min
-        val matchesMax = max == null || item.price <= max
-        val beds = bedroomsFilter.toIntOrNull()
-        val matchesBeds = beds == null || (item.bedrooms ?: 0) >= beds
-        matchesQuery && matchesType && matchesCategory && matchesState && matchesCity &&
-            matchesPropertyType && matchesMin && matchesMax && matchesBeds
-    }.let { rows ->
-        when (sortOrder) {
-            "price_low" -> rows.sortedBy { it.price }
-            "price_high" -> rows.sortedByDescending { it.price }
-            else -> rows.sortedByDescending { it.createdAt }
+                val result = runCatching {
+                    repository.getPublicListingsPage(
+                        offset = currentSize,
+                        pageSize = pageSize,
+                        search = search.trim(),
+                        listingType = listingType,
+                        category = category,
+                        state = stateFilter.trim(),
+                        city = cityFilter.trim(),
+                        propertyType = propertyTypeFilter.trim(),
+                        minPrice = minPrice.toDoubleOrNull(),
+                        maxPrice = maxPrice.toDoubleOrNull(),
+                        minBedrooms = bedroomsFilter.toIntOrNull(),
+                        sortOrder = sortOrder
+                    )
+                }
+
+                if (requestGeneration == pageGeneration) {
+                    result.onSuccess { page ->
+                        val existingIds = listings.mapTo(mutableSetOf()) { it.id }
+                        listings = listings + page.filter { existingIds.add(it.id) }
+                        hasMore = page.size == pageSize
+                    }.onFailure {
+                        loadMoreError = it.message ?: "Unable to load more properties."
+                    }
+
+                    loadingMore = false
+                }
+            }
         }
     }
 
@@ -307,18 +386,56 @@ fun PropertyExploreScreen(
                 error != null -> Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text("Could not load properties", fontWeight = FontWeight.SemiBold)
                     Text(error.orEmpty(), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-                    TextButton(onClick = ::refresh) { Text("Retry") }
+                    TextButton(onClick = { refreshCounter++ }) { Text("Retry") }
                 }
-                filtered.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text(if (listings.isEmpty()) "No approved properties listed yet." else "No matching properties found.")
+                listings.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text("No matching properties found.")
                 }
                 else -> LazyColumn(
+                    state = listState,
                     modifier = Modifier.fillMaxSize(),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                     contentPadding = PaddingValues(top = 2.dp, bottom = 18.dp)
                 ) {
-                    items(filtered, key = { it.id }) { listing ->
-                        PropertyListingCard(listing = listing, repository = repository, onClick = { onPropertyClick(listing.id) })
+                    items(listings, key = { it.id }) { listing ->
+                        PropertyListingCard(
+                            listing = listing,
+                            repository = repository,
+                            onClick = { onPropertyClick(listing.id) }
+                        )
+                    }
+
+                    if (loadingMore) {
+                        item {
+                            Box(
+                                Modifier.fillMaxWidth().padding(16.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                CircularProgressIndicator()
+                            }
+                        }
+                    }
+
+                    if (loadMoreError != null) {
+                        item {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(12.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Text(
+                                    loadMoreError.orEmpty(),
+                                    color = MaterialTheme.colorScheme.error,
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                                TextButton(
+                                    onClick = { loadMoreRetryCounter++ }
+                                ) {
+                                    Text("Retry")
+                                }
+                            }
+                        }
                     }
                 }
             }

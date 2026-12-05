@@ -5,6 +5,7 @@ import android.net.Uri
 import com.ledger.app.cloudgroup.CloudSupabaseClient
 import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.postgrest.from
+import io.github.jan.supabase.postgrest.query.Order
 import io.github.jan.supabase.postgrest.postgrest
 import io.github.jan.supabase.postgrest.query.filter.*
 import io.github.jan.supabase.postgrest.rpc
@@ -16,6 +17,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import java.util.UUID
+import kotlinx.coroutines.CancellationException
 import kotlin.time.Duration.Companion.minutes
 
 @Serializable
@@ -32,34 +34,293 @@ data class PublicPropertyImage(
 class PropertyRepository {
     private val client = CloudSupabaseClient.client
 
+    private companion object {
+        private const val PUBLIC_LISTING_CACHE_TTL_MS = 60_000L
+        private const val ACCOUNT_CACHE_TTL_MS = 30_000L
+        private const val ADMIN_CACHE_TTL_MS = 30_000L
+        private const val NOTIFICATION_CACHE_TTL_MS = 20_000L
+        // Signed URLs are issued for 60 minutes; stop reusing them after 50 minutes.
+        private const val SIGNED_IMAGE_CACHE_TTL_MS = 50 * 60_000L
+        private const val PUBLIC_LISTING_CACHE_MAX_PAGES = 80
+
+        private data class CacheEntry<T>(val value: T, val cachedAt: Long)
+
+        private val publicDetailCache = LinkedHashMap<String, CacheEntry<PublicPropertyListing?>>(64, 0.75f, true)
+        private val publicImageCache = LinkedHashMap<String, CacheEntry<List<Pair<PublicPropertyImage, String>>>>(64, 0.75f, true)
+        private val ownerImageCache = LinkedHashMap<String, CacheEntry<List<Pair<PublicPropertyImage, String>>>>(64, 0.75f, true)
+        private val ownedPropertyCache = LinkedHashMap<String, CacheEntry<PropertyAdminListing>>(64, 0.75f, true)
+        private val favoriteCache = LinkedHashMap<String, CacheEntry<Boolean>>(128, 0.75f, true)
+        private val savedPropertiesCache = LinkedHashMap<String, CacheEntry<List<PublicPropertyListing>>>(16, 0.75f, true)
+        private val myPropertiesCache = LinkedHashMap<String, CacheEntry<List<MyPropertyRow>>>(16, 0.75f, true)
+        private val adminPendingCache = LinkedHashMap<String, CacheEntry<List<PropertyAdminListing>>>(8, 0.75f, true)
+        private val adminImageCache = LinkedHashMap<String, CacheEntry<List<Pair<PublicPropertyImage, String>>>>(64, 0.75f, true)
+        private val adminReportsCache = LinkedHashMap<String, CacheEntry<List<PropertyAdminReport>>>(8, 0.75f, true)
+        private val notificationCache = LinkedHashMap<String, CacheEntry<List<PropertyNotification>>>(16, 0.75f, true)
+
+        private data class PublicListingPageCacheKey(
+            val offset: Int,
+            val pageSize: Int,
+            val search: String,
+            val listingType: String,
+            val category: String,
+            val state: String,
+            val city: String,
+            val propertyType: String,
+            val minPrice: Double?,
+            val maxPrice: Double?,
+            val minBedrooms: Int?,
+            val sortOrder: String
+        )
+
+        private data class CachedPublicListingPage(
+            val listings: List<PublicPropertyListing>,
+            val cachedAt: Long
+        )
+
+        private val publicListingPageCache =
+            LinkedHashMap<PublicListingPageCacheKey, CachedPublicListingPage>(16, 0.75f, true)
+
+        private var publicListingCacheGeneration = 0L
+
+        private fun invalidatePublicListingCache() {
+            synchronized(publicListingPageCache) {
+                publicListingCacheGeneration++
+                publicListingPageCache.clear()
+            }
+        }
+    }
+
+    /** Returns fresh cached data immediately; if refresh fails, retains the last successful value. */
+    private suspend fun <K, V> cached(
+        cache: MutableMap<K, CacheEntry<V>>,
+        key: K,
+        ttlMs: Long,
+        fetch: suspend () -> V
+    ): V {
+        val now = System.currentTimeMillis()
+        val existing = synchronized(cache) { cache[key] }
+        if (existing != null && now - existing.cachedAt < ttlMs) return existing.value
+
+        return try {
+            val fresh = fetch()
+            synchronized(cache) {
+                cache[key] = CacheEntry(fresh, System.currentTimeMillis())
+                while (cache.size > 128) {
+                    val iterator = cache.entries.iterator()
+                    if (iterator.hasNext()) { iterator.next(); iterator.remove() } else break
+                }
+            }
+            fresh
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            if (existing != null) existing.value else throw error
+        }
+    }
+
+    private fun invalidateUserCaches(userId: String) {
+        synchronized(savedPropertiesCache) { savedPropertiesCache.remove(userId) }
+        synchronized(myPropertiesCache) { myPropertiesCache.remove(userId) }
+        synchronized(adminPendingCache) { adminPendingCache.remove(userId) }
+        synchronized(adminReportsCache) { adminReportsCache.remove(userId) }
+        synchronized(notificationCache) { notificationCache.remove(userId) }
+        synchronized(favoriteCache) { favoriteCache.keys.removeAll { it.startsWith("$userId|") } }
+    }
+
+    private fun invalidatePropertyCaches(propertyId: String) {
+        synchronized(publicDetailCache) { publicDetailCache.remove(propertyId) }
+        synchronized(publicImageCache) { publicImageCache.remove(propertyId) }
+        synchronized(ownerImageCache) { ownerImageCache.keys.removeAll { it.endsWith("|$propertyId") } }
+        synchronized(adminImageCache) { adminImageCache.keys.removeAll { it.endsWith("|$propertyId") } }
+        synchronized(ownedPropertyCache) { ownedPropertyCache.keys.removeAll { it.endsWith("|$propertyId") } }
+        synchronized(favoriteCache) { favoriteCache.keys.removeAll { it.endsWith("|$propertyId") } }
+        synchronized(savedPropertiesCache) { savedPropertiesCache.clear() }
+        synchronized(adminPendingCache) { adminPendingCache.clear() }
+        invalidatePublicListingCache()
+    }
+
     suspend fun getPublicListings(): List<PublicPropertyListing> =
         client.from("property_public_listings").select().decodeList<PublicPropertyListing>()
 
-    suspend fun getPublicListing(propertyId: String): PublicPropertyListing? =
+    suspend fun getPublicListingsPage(
+        offset: Int,
+        pageSize: Int = 10,
+        search: String = "",
+        listingType: String = "all",
+        category: String = "all",
+        state: String = "",
+        city: String = "",
+        propertyType: String = "",
+        minPrice: Double? = null,
+        maxPrice: Double? = null,
+        minBedrooms: Int? = null,
+        sortOrder: String = "newest"
+    ): List<PublicPropertyListing> {
+
+        require(offset >= 0) { "Invalid pagination offset." }
+        require(pageSize in 1..50) { "Invalid page size." }
+
+        val cacheKey = PublicListingPageCacheKey(
+            offset = offset,
+            pageSize = pageSize,
+            search = search.trim().lowercase(),
+            listingType = listingType,
+            category = category,
+            state = state.trim().lowercase(),
+            city = city.trim().lowercase(),
+            propertyType = propertyType.trim().lowercase(),
+            minPrice = minPrice,
+            maxPrice = maxPrice,
+            minBedrooms = minBedrooms,
+            sortOrder = sortOrder
+        )
+
+        val now = System.currentTimeMillis()
+        val cachedPage = synchronized(publicListingPageCache) {
+            val cached = publicListingPageCache[cacheKey]
+            if (cached != null && now - cached.cachedAt < PUBLIC_LISTING_CACHE_TTL_MS) {
+                cached.listings
+            } else {
+                null
+            }
+        }
+
+        if (cachedPage != null) return cachedPage
+        val stalePage = synchronized(publicListingPageCache) { publicListingPageCache[cacheKey]?.listings }
+
+        val cacheGeneration = synchronized(publicListingPageCache) {
+            publicListingCacheGeneration
+        }
+
+        val fetchedPage = try {
+            client.from("property_public_listings").select {
+            filter {
+                if (listingType != "all") {
+                    eq("listing_type", listingType)
+                }
+
+                if (category != "all") {
+                    eq("property_category", category)
+                }
+
+                if (state.isNotBlank()) {
+                    ilike("state", "%${state.trim()}%")
+                }
+
+                if (city.isNotBlank()) {
+                    ilike("city", "%${city.trim()}%")
+                }
+
+                if (propertyType.isNotBlank()) {
+                    ilike("property_type", "%${propertyType.trim()}%")
+                }
+
+                if (minPrice != null) {
+                    gte("price", minPrice)
+                }
+
+                if (maxPrice != null) {
+                    lte("price", maxPrice)
+                }
+
+                if (minBedrooms != null) {
+                    gte("bedrooms", minBedrooms)
+                }
+
+                if (search.isNotBlank()) {
+                    val pattern = "%${search.trim()}%"
+                    or {
+                        ilike("title", pattern)
+                        ilike("property_type", pattern)
+                        ilike("city", pattern)
+                        ilike("state", pattern)
+                        ilike("locality", pattern)
+                        ilike("description", pattern)
+                    }
+                }
+            }
+
+            when (sortOrder) {
+                "price_low" -> {
+                    order("price", Order.ASCENDING)
+                    order("id", Order.ASCENDING)
+                }
+
+                "price_high" -> {
+                    order("price", Order.DESCENDING)
+                    order("id", Order.DESCENDING)
+                }
+
+                else -> {
+                    order("created_at", Order.DESCENDING)
+                    order("id", Order.DESCENDING)
+                }
+            }
+
+            range(
+                offset.toLong(),
+                (offset + pageSize - 1).toLong()
+            )
+            }.decodeList<PublicPropertyListing>()
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            stalePage?.let { return it } ?: throw error
+        }
+
+        synchronized(publicListingPageCache) {
+            if (publicListingCacheGeneration == cacheGeneration) {
+                publicListingPageCache[cacheKey] =
+                    CachedPublicListingPage(fetchedPage, System.currentTimeMillis())
+
+                while (publicListingPageCache.size > PUBLIC_LISTING_CACHE_MAX_PAGES) {
+                    val iterator = publicListingPageCache.entries.iterator()
+                    if (iterator.hasNext()) {
+                        iterator.next()
+                        iterator.remove()
+                    } else {
+                        break
+                    }
+                }
+            }
+        }
+
+        return fetchedPage
+    }
+
+    suspend fun getPublicListing(propertyId: String): PublicPropertyListing? = cached(
+        publicDetailCache, propertyId, PUBLIC_LISTING_CACHE_TTL_MS
+    ) {
         client.from("property_public_listings").select {
             filter { eq("id", propertyId) }
         }.decodeList<PublicPropertyListing>().firstOrNull()
+    }
 
-    suspend fun getPublicImages(propertyId: String): List<Pair<PublicPropertyImage, String>> {
+    suspend fun getPublicImages(propertyId: String): List<Pair<PublicPropertyImage, String>> = cached(
+        publicImageCache, propertyId, SIGNED_IMAGE_CACHE_TTL_MS
+    ) {
         val images = client.from("property_public_images").select {
             filter { eq("property_id", propertyId) }
         }.decodeList<PublicPropertyImage>().sortedWith(
             compareByDescending<PublicPropertyImage> { it.isCover }.thenBy { it.displayOrder }
         )
-        return images.map { image ->
+        images.map { image ->
             image to client.storage.from("property-images").createSignedUrl(image.storagePath, 60.minutes)
         }
     }
 
     suspend fun getOwnerPropertyImages(propertyId: String): List<Pair<PublicPropertyImage, String>> {
-        client.auth.currentUserOrNull() ?: error("Please sign in to view your property photos.")
-        val images = client.from("property_images").select {
-            filter { eq("property_id", propertyId) }
-        }.decodeList<PublicPropertyImage>().sortedWith(
-            compareByDescending<PublicPropertyImage> { it.isCover }.thenBy { it.displayOrder }
-        )
-        return images.map { image ->
-            image to client.storage.from("property-images").createSignedUrl(image.storagePath, 60.minutes)
+        val userId = client.auth.currentUserOrNull()?.id
+            ?: error("Please sign in to view your property photos.")
+        return cached(ownerImageCache, "$userId|$propertyId", SIGNED_IMAGE_CACHE_TTL_MS) {
+            val images = client.from("property_images").select {
+                filter { eq("property_id", propertyId) }
+            }.decodeList<PublicPropertyImage>().sortedWith(
+                compareByDescending<PublicPropertyImage> { it.isCover }.thenBy { it.displayOrder }
+            )
+            images.map { image ->
+                image to client.storage.from("property-images").createSignedUrl(image.storagePath, 60.minutes)
+            }
         }
     }
 
@@ -153,17 +414,22 @@ class PropertyRepository {
             "property_submit_for_review",
             buildJsonObject { put("p_property_id", propertyId) }
         )
+        invalidatePropertyCaches(propertyId)
+        invalidateUserCaches(userId)
         return propertyId
     }
 
 
 
     suspend fun getOwnedProperty(propertyId: String): PropertyAdminListing {
-        client.auth.currentUserOrNull() ?: error("Please sign in to edit your property.")
-        return client.from("property_my_listings").select {
-            filter { eq("id", propertyId) }
-        }.decodeList<PropertyAdminListing>().firstOrNull()
-            ?: error("Property not found or you do not have permission to edit it.")
+        val userId = client.auth.currentUserOrNull()?.id
+            ?: error("Please sign in to edit your property.")
+        return cached(ownedPropertyCache, "$userId|$propertyId", ACCOUNT_CACHE_TTL_MS) {
+            client.from("property_my_listings").select {
+                filter { eq("id", propertyId) }
+            }.decodeList<PropertyAdminListing>().firstOrNull()
+                ?: error("Property not found or you do not have permission to edit it.")
+        }
     }
 
     private suspend fun getOwnedImageMetadata(propertyId: String): List<PublicPropertyImage> {
@@ -175,10 +441,14 @@ class PropertyRepository {
         )
     }
 
-    suspend fun getOwnedImages(propertyId: String): List<Pair<PublicPropertyImage, String>> =
-        getOwnedImageMetadata(propertyId).map { image ->
-            image to client.storage.from("property-images").createSignedUrl(image.storagePath, 60.minutes)
+    suspend fun getOwnedImages(propertyId: String): List<Pair<PublicPropertyImage, String>> {
+        val userId = client.auth.currentUserOrNull()?.id ?: error("Please sign in.")
+        return cached(ownerImageCache, "$userId|$propertyId", SIGNED_IMAGE_CACHE_TTL_MS) {
+            getOwnedImageMetadata(propertyId).map { image ->
+                image to client.storage.from("property-images").createSignedUrl(image.storagePath, 60.minutes)
+            }
         }
+    }
 
     suspend fun updateOwnedProperty(
         propertyId: String,
@@ -240,6 +510,9 @@ class PropertyRepository {
         ) {
             "The property update was not confirmed by the server. Check listing status and permissions, then retry."
         }
+        invalidatePropertyCaches(propertyId)
+        val ownerId = client.auth.currentUserOrNull()?.id
+        if (ownerId != null) invalidateUserCaches(ownerId)
     }
 
     suspend fun addOwnedImages(context: Context, propertyId: String, photos: List<Uri>) {
@@ -279,6 +552,7 @@ class PropertyRepository {
             }
             nextOrder++
         }
+        invalidatePropertyCaches(propertyId)
     }
 
     suspend fun removeOwnedImage(propertyId: String, image: PublicPropertyImage) {
@@ -300,6 +574,7 @@ class PropertyRepository {
         client.from("property_images").delete {
             filter { eq("id", image.id ?: error("Image ID missing")) }
         }
+        invalidatePropertyCaches(propertyId)
     }
 
     suspend fun setOwnedImageCover(imageId: String, propertyId: String) {
@@ -315,6 +590,7 @@ class PropertyRepository {
         check(updated.count { it.isCover } == 1 && updated.any { it.id == imageId && it.isCover }) {
             "Cover photo change could not be verified. Please reload and try again."
         }
+        invalidatePropertyCaches(propertyId)
     }
 
     suspend fun moveOwnedImage(imageId: String, propertyId: String, direction: Int) {
@@ -333,13 +609,16 @@ class PropertyRepository {
                 filter { eq("id", image.id ?: error("Image ID missing")) }
             }
         }
+        invalidatePropertyCaches(propertyId)
     }
 
     suspend fun isFavorite(propertyId: String): Boolean {
         val userId = client.auth.currentUserOrNull()?.id ?: return false
-        return client.from("property_favorites").select {
-            filter { eq("user_id", userId); eq("property_id", propertyId) }
-        }.decodeList<PropertyFavoriteRow>().isNotEmpty()
+        return cached(favoriteCache, "$userId|$propertyId", ACCOUNT_CACHE_TTL_MS) {
+            client.from("property_favorites").select {
+                filter { eq("user_id", userId); eq("property_id", propertyId) }
+            }.decodeList<PropertyFavoriteRow>().isNotEmpty()
+        }
     }
 
     suspend fun setFavorite(propertyId: String, saved: Boolean) {
@@ -354,22 +633,30 @@ class PropertyRepository {
                 filter { eq("user_id", userId); eq("property_id", propertyId) }
             }
         }
+        synchronized(favoriteCache) { favoriteCache.remove("$userId|$propertyId") }
+        invalidateUserCaches(userId)
     }
 
     suspend fun getSavedProperties(): List<PublicPropertyListing> {
         val userId = client.auth.currentUserOrNull()?.id ?: error("Please sign in to view saved properties.")
-        val ids = client.from("property_favorites").select {
-            filter { eq("user_id", userId) }
-        }.decodeList<PropertyFavoriteRow>().map { it.propertyId }
-        if (ids.isEmpty()) return emptyList()
-        val listings = getPublicListings().associateBy { it.id }
-        return ids.mapNotNull { listings[it] }
+        return cached(savedPropertiesCache, userId, ACCOUNT_CACHE_TTL_MS) {
+            val ids = client.from("property_favorites").select {
+                filter { eq("user_id", userId) }
+            }.decodeList<PropertyFavoriteRow>().map { it.propertyId }
+            if (ids.isEmpty()) emptyList() else {
+                val listings = getPublicListings().associateBy { it.id }
+                ids.mapNotNull { listings[it] }
+            }
+        }
     }
 
     suspend fun getMyProperties(): List<MyPropertyRow> {
-        client.auth.currentUserOrNull() ?: error("Please sign in to view your properties.")
-        return client.from("property_my_listings").select().decodeList<MyPropertyRow>()
-            .sortedByDescending { it.createdAt.orEmpty() }
+        val userId = client.auth.currentUserOrNull()?.id
+            ?: error("Please sign in to view your properties.")
+        return cached(myPropertiesCache, userId, ACCOUNT_CACHE_TTL_MS) {
+            client.from("property_my_listings").select().decodeList<MyPropertyRow>()
+                .sortedByDescending { it.createdAt.orEmpty() }
+        }
     }
 
     /** Owner-controlled lifecycle transitions; database trigger enforces allowed statuses. */
@@ -378,12 +665,16 @@ class PropertyRepository {
         client.from("properties").update(buildJsonObject { put("status", status) }) {
             filter { eq("id", propertyId) }
         }
+        invalidatePropertyCaches(propertyId)
+        client.auth.currentUserOrNull()?.id?.let(::invalidateUserCaches)
     }
 
     suspend fun deleteOwnedProperty(propertyId: String) {
         client.from("properties").delete {
             filter { eq("id", propertyId) }
         }
+        invalidatePropertyCaches(propertyId)
+        client.auth.currentUserOrNull()?.id?.let(::invalidateUserCaches)
     }
 
     suspend fun resubmitProperty(propertyId: String) {
@@ -391,6 +682,8 @@ class PropertyRepository {
             "property_submit_for_review",
             buildJsonObject { put("p_property_id", propertyId) }
         )
+        invalidatePropertyCaches(propertyId)
+        client.auth.currentUserOrNull()?.id?.let(::invalidateUserCaches)
     }
 
     suspend fun openPropertyChat(propertyId: String): String {
@@ -405,19 +698,26 @@ class PropertyRepository {
     suspend fun isPropertyAdmin(): Boolean =
         client.postgrest.rpc("is_property_admin").decodeAs<Boolean>()
 
-    suspend fun getAdminPendingListings(): List<PropertyAdminListing> =
-        client.from("property_admin_listings").select {
-            filter { eq("status", "pending_approval") }
-        }.decodeList<PropertyAdminListing>().sortedBy { it.createdAt.orEmpty() }
+    suspend fun getAdminPendingListings(): List<PropertyAdminListing> {
+        val userId = client.auth.currentUserOrNull()?.id ?: error("Please sign in.")
+        return cached(adminPendingCache, userId, ADMIN_CACHE_TTL_MS) {
+            client.from("property_admin_listings").select {
+                filter { eq("status", "pending_approval") }
+            }.decodeList<PropertyAdminListing>().sortedBy { it.createdAt.orEmpty() }
+        }
+    }
 
     suspend fun getAdminPropertyImages(propertyId: String): List<Pair<PublicPropertyImage, String>> {
-        val images = client.from("property_images").select {
-            filter { eq("property_id", propertyId) }
-        }.decodeList<PublicPropertyImage>().sortedWith(
-            compareByDescending<PublicPropertyImage> { it.isCover }.thenBy { it.displayOrder }
-        )
-        return images.map { image ->
-            image to client.storage.from("property-images").createSignedUrl(image.storagePath, 60.minutes)
+        val userId = client.auth.currentUserOrNull()?.id ?: error("Please sign in.")
+        return cached(adminImageCache, "$userId|$propertyId", SIGNED_IMAGE_CACHE_TTL_MS) {
+            val images = client.from("property_images").select {
+                filter { eq("property_id", propertyId) }
+            }.decodeList<PublicPropertyImage>().sortedWith(
+                compareByDescending<PublicPropertyImage> { it.isCover }.thenBy { it.displayOrder }
+            )
+            images.map { image ->
+                image to client.storage.from("property-images").createSignedUrl(image.storagePath, 60.minutes)
+            }
         }
     }
 
@@ -430,12 +730,18 @@ class PropertyRepository {
                 put("p_rejection_reason", rejectionReason?.let { JsonPrimitive(it) } ?: JsonNull)
             }
         )
+        invalidatePropertyCaches(propertyId)
+        client.auth.currentUserOrNull()?.id?.let(::invalidateUserCaches)
     }
 
-    suspend fun getAdminReports(): List<PropertyAdminReport> =
-        client.from("property_reports").select().decodeList<PropertyAdminReport>()
-            .filter { it.status == "open" || it.status == "reviewing" }
-            .sortedBy { it.createdAt.orEmpty() }
+    suspend fun getAdminReports(): List<PropertyAdminReport> {
+        val userId = client.auth.currentUserOrNull()?.id ?: error("Please sign in.")
+        return cached(adminReportsCache, userId, ADMIN_CACHE_TTL_MS) {
+            client.from("property_reports").select().decodeList<PropertyAdminReport>()
+                .filter { it.status == "open" || it.status == "reviewing" }
+                .sortedBy { it.createdAt.orEmpty() }
+        }
+    }
 
     suspend fun updateAdminReport(reportId: String, status: String) {
         require(status in setOf("reviewing", "resolved", "dismissed"))
@@ -445,6 +751,7 @@ class PropertyRepository {
             put("reviewed_by", reviewerId)
             put("reviewed_at", java.time.Instant.now().toString())
         }) { filter { eq("id", reportId) } }
+        invalidateUserCaches(reviewerId)
     }
 
     suspend fun submitPropertyReport(
@@ -478,14 +785,18 @@ class PropertyRepository {
             }
             throw e
         }
+        synchronized(adminReportsCache) { adminReportsCache.clear() }
     }
 
 
     suspend fun getPropertyNotifications(): List<PropertyNotification> {
-        client.auth.currentUserOrNull() ?: error("Please sign in to view notifications.")
-        return client.from("property_notifications").select()
-            .decodeList<PropertyNotification>()
-            .sortedByDescending { it.createdAt }
+        val userId = client.auth.currentUserOrNull()?.id
+            ?: error("Please sign in to view notifications.")
+        return cached(notificationCache, userId, NOTIFICATION_CACHE_TTL_MS) {
+            client.from("property_notifications").select()
+                .decodeList<PropertyNotification>()
+                .sortedByDescending { it.createdAt }
+        }
     }
 
     suspend fun markPropertyNotificationRead(notificationId: String) {
@@ -495,12 +806,18 @@ class PropertyRepository {
         ) {
             filter { eq("id", notificationId) }
         }
+        client.auth.currentUserOrNull()?.id?.let { userId ->
+            synchronized(notificationCache) { notificationCache.remove(userId) }
+        }
     }
 
     suspend fun deletePropertyNotification(notificationId: String) {
         client.auth.currentUserOrNull() ?: error("Please sign in.")
         client.from("property_notifications").delete {
             filter { eq("id", notificationId) }
+        }
+        client.auth.currentUserOrNull()?.id?.let { userId ->
+            synchronized(notificationCache) { notificationCache.remove(userId) }
         }
     }
 }

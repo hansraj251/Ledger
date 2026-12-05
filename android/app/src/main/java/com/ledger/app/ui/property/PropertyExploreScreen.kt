@@ -25,6 +25,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AddHomeWork
+import androidx.compose.material.icons.outlined.Category
+import androidx.compose.material.icons.outlined.ListAlt
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.NotificationsNone
 import androidx.compose.material.icons.outlined.AdminPanelSettings
@@ -298,7 +300,7 @@ fun PropertyExploreScreen(
                         )
                         DropdownMenuItem(
                             text = { Text("Add Anything") },
-                            leadingIcon = { Icon(Icons.Outlined.AddHomeWork, null) },
+                            leadingIcon = { Icon(Icons.Outlined.Category, null) },
                             onClick = { menuExpanded = false; onAddAnythingClick() }
                         )
                         DropdownMenuItem(
@@ -308,6 +310,7 @@ fun PropertyExploreScreen(
                         )
                         DropdownMenuItem(
                             text = { Text("My Listings") },
+                            leadingIcon = { Icon(Icons.Outlined.ListAlt, null) },
                             onClick = { menuExpanded = false; onMyPropertiesClick() }
                         )
                         DropdownMenuItem(

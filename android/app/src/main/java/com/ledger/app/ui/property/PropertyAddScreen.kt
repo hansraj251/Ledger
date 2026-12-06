@@ -301,13 +301,13 @@ fun PropertyAddScreen(
             if (category == "residential") {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Column(Modifier.weight(1f)) {
-                        AddPropertyField("Bedrooms (0–50)", bedrooms, KeyboardType.Number) {
+                        AddPropertyField("Bedrooms", bedrooms, KeyboardType.Number) {
                             bedrooms = it.filter(Char::isDigit)
                             error = null
                         }
                     }
                     Column(Modifier.weight(1f)) {
-                        AddPropertyField("Bathrooms (0–50)", bathrooms, KeyboardType.Number) {
+                        AddPropertyField("Bathrooms", bathrooms, KeyboardType.Number) {
                             bathrooms = it.filter(Char::isDigit)
                             error = null
                         }

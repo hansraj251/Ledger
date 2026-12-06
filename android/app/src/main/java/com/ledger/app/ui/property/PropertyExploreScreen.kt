@@ -77,6 +77,7 @@ import androidx.compose.ui.unit.dp
 import com.ledger.app.property.PropertyRepository
 import com.ledger.app.property.PublicPropertyListing
 import com.ledger.app.service.ServiceRepository
+import com.ledger.app.service.ServiceMarketplaceImageLoader
 import com.ledger.app.service.ServiceListing
 import com.ledger.app.service.requestServiceDeviceLocation
 import kotlinx.coroutines.launch
@@ -936,6 +937,7 @@ private fun ServiceListingCard(
         ) {
             if (photo != null) {
                 AsyncImage(
+                    imageLoader = ServiceMarketplaceImageLoader.get(context),
                     model = ImageRequest.Builder(context)
                         .data(photo!!.url)
                         .memoryCacheKey(photo!!.cacheKey)

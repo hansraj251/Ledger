@@ -448,7 +448,104 @@ onSalesClick: () -> Unit = {},
     }
     var onlinePartiesError by remember { mutableStateOf<String?>(null) }
     var onlinePartyActionBusy by remember { mutableStateOf(false) }
+    var onlinePartyInvitationActionIds by remember {
+        mutableStateOf<Set<String>>(emptySet())
+    }
     var onlinePartyRefreshTrigger by remember { mutableStateOf(0) }
+
+    fun runOnlinePartyInvitationAction(
+        connection: OnlinePartyConnection,
+        newStatus: String,
+        fallback: String,
+        action: suspend () -> Unit
+    ) {
+        val connectionId = connection.id
+        if (connectionId in onlinePartyInvitationActionIds) return
+
+        onlinePartyInvitationActionIds =
+            onlinePartyInvitationActionIds + connectionId
+        onlinePartiesError = null
+
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) { action() }
+
+                // Update the visible card immediately after the server confirms
+                // the status transition. Do not wait for the full dashboard refresh.
+                val updatedConnections = onlinePartyConnections.map { item ->
+                    if (item.id == connectionId) item.copy(status = newStatus)
+                    else item
+                }
+
+                onlinePartyConnections = updatedConnections
+
+                onlinePartyUserId
+                    ?.takeIf { it.isNotBlank() }
+                    ?.let { userId ->
+                        withContext(Dispatchers.IO) {
+                            onlinePartyRepository.cacheConnections(
+                                userId,
+                                updatedConnections
+                            )
+                        }
+                    }
+
+                onlinePartyRefreshTrigger++
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+
+                val details = generateSequence<Throwable>(e) { it.cause }
+                    .joinToString(" ") { it.message.orEmpty() }
+
+                val invitationAlreadyResolved =
+                    details.contains("no longer pending", ignoreCase = true) ||
+                    details.contains("only a pending invitation", ignoreCase = true)
+
+                // The server may already have changed the status (including
+                // when the response was delayed). Reconcile from its latest list.
+                val latestConnections = runCatching {
+                    withContext(Dispatchers.IO) {
+                        onlinePartyRepository.loadConnections()
+                    }
+                }.getOrNull()
+
+                if (latestConnections != null) {
+                    onlinePartyConnections = latestConnections
+
+                    onlinePartyUserId
+                        ?.takeIf { it.isNotBlank() }
+                        ?.let { userId ->
+                            withContext(Dispatchers.IO) {
+                                onlinePartyRepository.cacheConnections(
+                                    userId,
+                                    latestConnections
+                                )
+                            }
+                        }
+                } else if (invitationAlreadyResolved) {
+                    // Do not leave a stale pending card clickable if the
+                    // reconciliation request is temporarily unavailable.
+                    onlinePartyConnections =
+                        onlinePartyConnections.filterNot { it.id == connectionId }
+                }
+
+                if (invitationAlreadyResolved) {
+                    onlinePartiesError = null
+                } else {
+                    onlinePartiesError = if (e.isConnectivityError()) {
+                        "Connection lost. The invitation status is being refreshed."
+                    } else {
+                        e.message ?: fallback
+                    }
+                }
+
+                onlinePartyRefreshTrigger++
+            } finally {
+                onlinePartyInvitationActionIds =
+                    onlinePartyInvitationActionIds - connectionId
+            }
+        }
+    }
     // Resolve the cache key from the restored session as soon as it becomes available.
     // Updates mode must not suppress the local snapshot: render it first, then refresh.
     val approvalInboxCacheUserId = cloudUser?.userId ?: cachedOnlinePartyUserId
@@ -3806,26 +3903,21 @@ item {
 
                                             if (connection.status == "pending" && !incoming) {
                                                 IconButton(
-                                                    enabled = !onlinePartyActionBusy,
+                                                    enabled = !onlinePartyActionBusy &&
+                                                        connection.id !in onlinePartyInvitationActionIds,
                                                     onClick = {
-                                                        scope.launch {
-                                                            onlinePartyActionBusy = true
-                                                            try {
-                                                                withContext(Dispatchers.IO) {
-                                                                    onlinePartyRepository.cancelInvitation(connection.id)
-                                                                }
-                                                                onlinePartyRefreshTrigger++
-                                                            } catch (error: Exception) {
-                                                                onlinePartiesError = error.message
-                                                                    ?: "Unable to cancel invitation."
-                                                            } finally {
-                                                                onlinePartyActionBusy = false
-                                                            }
+                                                        runOnlinePartyInvitationAction(
+                                                            connection = connection,
+                                                            newStatus = "cancelled",
+                                                            fallback = "Unable to cancel invitation."
+                                                        ) {
+                                                            onlinePartyRepository.cancelInvitation(connection.id)
                                                         }
                                                     },
                                                     modifier = Modifier.size(40.dp)
                                                 ) {
-                                                    if (onlinePartyActionBusy) {
+                                                    if (onlinePartyActionBusy ||
+                                                        connection.id in onlinePartyInvitationActionIds) {
                                                         CircularProgressIndicator(
                                                             modifier = Modifier.size(16.dp),
                                                             strokeWidth = 2.dp
@@ -3901,43 +3993,34 @@ item {
                                 ) {
                                     OutlinedButton(
                                         modifier = Modifier.weight(1f),
-                                        enabled = !onlinePartyActionBusy,
+                                        enabled = !onlinePartyActionBusy &&
+                                            connection.id !in onlinePartyInvitationActionIds,
                                         onClick = {
-                                            scope.launch {
-                                                onlinePartyActionBusy = true
-                                                try {
-                                                    withContext(Dispatchers.IO) {
-                                                        onlinePartyRepository.respondInvitation(connection.id, false)
-                                                    }
-                                                    onlinePartyRefreshTrigger++
-                                                } catch (error: Exception) {
-                                                    onlinePartiesError = error.message ?: "Unable to reject invitation."
-                                                } finally {
-                                                    onlinePartyActionBusy = false
-                                                }
+                                            runOnlinePartyInvitationAction(
+                                                connection = connection,
+                                                newStatus = "rejected",
+                                                fallback = "Unable to reject invitation."
+                                            ) {
+                                                onlinePartyRepository.respondInvitation(connection.id, false)
                                             }
                                         }
                                     ) { Text("Reject") }
                                     Button(
                                         modifier = Modifier.weight(1f),
-                                        enabled = !onlinePartyActionBusy,
+                                        enabled = !onlinePartyActionBusy &&
+                                            connection.id !in onlinePartyInvitationActionIds,
                                         onClick = {
-                                            scope.launch {
-                                                onlinePartyActionBusy = true
-                                                try {
-                                                    withContext(Dispatchers.IO) {
-                                                        onlinePartyRepository.respondInvitation(connection.id, true)
-                                                    }
-                                                    onlinePartyRefreshTrigger++
-                                                } catch (error: Exception) {
-                                                    onlinePartiesError = error.message ?: "Unable to accept invitation."
-                                                } finally {
-                                                    onlinePartyActionBusy = false
-                                                }
+                                            runOnlinePartyInvitationAction(
+                                                connection = connection,
+                                                newStatus = "accepted",
+                                                fallback = "Unable to accept invitation."
+                                            ) {
+                                                onlinePartyRepository.respondInvitation(connection.id, true)
                                             }
                                         }
                                     ) {
-                                        if (onlinePartyActionBusy) {
+                                        if (onlinePartyActionBusy ||
+                                            connection.id in onlinePartyInvitationActionIds) {
                                             CircularProgressIndicator(
                                                 modifier = Modifier.size(15.dp),
                                                 strokeWidth = 2.dp

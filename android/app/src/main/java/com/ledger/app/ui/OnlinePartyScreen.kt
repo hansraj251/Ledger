@@ -291,8 +291,15 @@ fun OnlinePartyScreen(
                 inviteEmail = ""
                 onBack()
             } catch (retryError: Exception) {
-                handleOnlinePartyError(retryError, "Could not send the invitation.") {
-                    retrySendInvitation()
+                if (isAlreadyAddedOnlinePartyError(retryError)) {
+                    error = "Already added."
+                    errorIsNetwork = false
+                    errorIsFriendly = true
+                    retryAction = null
+                } else {
+                    handleOnlinePartyError(retryError, "Could not send the invitation.") {
+                        retrySendInvitation()
+                    }
                 }
             } finally {
                 busy = false
@@ -1180,8 +1187,15 @@ fun OnlinePartyScreen(
                                 inviteEmail = ""
                                 onBack()
                             } catch (e: Exception) {
-                                handleOnlinePartyError(e, "Could not send the invitation.") {
-                                    retrySendInvitation()
+                                if (isAlreadyAddedOnlinePartyError(e)) {
+                                    error = "Already added."
+                                    errorIsNetwork = false
+                                    errorIsFriendly = true
+                                    retryAction = null
+                                } else {
+                                    handleOnlinePartyError(e, "Could not send the invitation.") {
+                                        retrySendInvitation()
+                                    }
                                 }
                             } finally { busy = false }
                         }
@@ -2623,3 +2637,21 @@ private fun settlementApprovalErrorMessage(error: Throwable): String {
         else -> error.message ?: "Could not process the approval. Please try again."
     }
 }
+
+private fun isAlreadyAddedOnlinePartyError(error: Throwable): Boolean {
+    val messages = generateSequence(error) { it.cause }
+        .mapNotNull { it.message }
+        .joinToString(" ")
+        .lowercase()
+
+    return listOf(
+        "already added",
+        "already connected",
+        "already exists",
+        "connection already exists",
+        "active or pending online party connection",
+        "pending invitation already exists",
+        "duplicate key value violates unique constraint"
+    ).any { it in messages }
+}
+

@@ -20,3 +20,15 @@ entrypoint = "./functions/chat-expiry-cleanup/index.ts"
 enabled = true
 verify_jwt = false
 entrypoint = "./functions/cleanup-chat-expired/index.ts"
+
+
+[functions.service-delete-business]
+enabled = true
+verify_jwt = false
+entrypoint = "./functions/service-delete-business/index.ts"
+
+
+[functions.service-images-cleanup]
+enabled = true
+verify_jwt = false
+entrypoint = "./functions/service-images-cleanup/index.ts"

@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import com.ledger.app.cloudgroup.CloudSupabaseClient
 import io.github.jan.supabase.auth.auth
+import io.github.jan.supabase.functions.functions
 import io.github.jan.supabase.postgrest.from
 import io.github.jan.supabase.postgrest.postgrest
 import io.github.jan.supabase.postgrest.query.Order
@@ -97,39 +98,40 @@ class ServiceRepository {
         businessName: String,
         description: String,
         businessType: String?,
-        website: String?,
-        state: String,
-        city: String,
-        locality: String?,
-        pincode: String?,
-        latitude: Double?,
-        longitude: Double?
+        website: String?
     ): String {
         val userId = requireSignedIn()
-        require(businessName.trim().length in 2..120) { "Business name must be 2–120 characters." }
-        require(description.trim().length in 20..3000) { "Business description must be 20–3000 characters." }
-        require(state.trim().length in 2..80 && city.trim().length in 2..100) { "Enter a valid state and city." }
-        require(pincode.isNullOrBlank() || pincode.trim().matches(Regex("^[0-9]{6}$"))) { "PIN code must contain exactly 6 digits." }
-        require(website.isNullOrBlank() || website.trim().matches(Regex("(?i)^https?://[^\\s]+$"))) { "Website must start with http:// or https://." }
-        require((latitude == null) == (longitude == null)) { "Location coordinates are incomplete." }
+
+        require(businessName.trim().length in 2..120) {
+            "Business name must be 2–120 characters."
+        }
+        require(description.trim().length in 20..3000) {
+            "Business description must be 20–3000 characters."
+        }
+        require(
+            website.isNullOrBlank() ||
+                website.trim().matches(Regex("(?i)^https?://[^\\s]+$"))
+        ) {
+            "Website must start with http:// or https://."
+        }
+
         val id = UUID.randomUUID().toString()
+
         client.from("service_businesses").insert(buildJsonObject {
             put("id", id)
             put("owner_user_id", userId)
             put("business_name", businessName.trim())
             put("business_description", description.trim())
-            put("business_type", businessType?.trim()?.takeIf(String::isNotEmpty)?.let(::JsonPrimitive) ?: JsonNull)
-            put("website_url", website?.trim()?.takeIf(String::isNotEmpty)?.let(::JsonPrimitive) ?: JsonNull)
-            put("country", "India")
-            put("state", state.trim())
-            put("city", city.trim())
-            put("locality", locality?.trim()?.takeIf(String::isNotEmpty)?.let(::JsonPrimitive) ?: JsonNull)
-            put("pincode", pincode?.trim()?.takeIf(String::isNotEmpty)?.let(::JsonPrimitive) ?: JsonNull)
-            put("latitude", latitude?.let(::JsonPrimitive) ?: JsonNull)
-            put("longitude", longitude?.let(::JsonPrimitive) ?: JsonNull)
-            put("status", "draft")
+            put(
+                "business_type",
+                businessType?.trim()?.takeIf(String::isNotEmpty)?.let(::JsonPrimitive) ?: JsonNull
+            )
+            put(
+                "website_url",
+                website?.trim()?.takeIf(String::isNotEmpty)?.let(::JsonPrimitive) ?: JsonNull
+            )
         })
-        client.postgrest.rpc("service_business_submit_for_review", buildJsonObject { put("p_id", id) })
+
         return id
     }
 
@@ -319,46 +321,37 @@ class ServiceRepository {
         businessName: String,
         description: String,
         businessType: String?,
-        website: String?,
-        state: String,
-        city: String,
-        locality: String?,
-        pincode: String?,
-        latitude: Double?,
-        longitude: Double?
+        website: String?
     ) {
         requireSignedIn()
-        require((latitude == null) == (longitude == null)) { "Location coordinates are incomplete." }
-        require(businessName.trim().length in 2..120) { "Business name must be 2–120 characters." }
-        require(description.trim().length in 20..3000) { "Business description must be 20–3000 characters." }
-        require(state.trim().length in 2..80 && city.trim().length in 2..100) { "Enter a valid state and city." }
-        require(pincode.isNullOrBlank() || pincode.trim().matches(Regex("^[0-9]{6}$"))) {
-            "PIN code must contain exactly 6 digits."
+
+        require(businessName.trim().length in 2..120) {
+            "Business name must be 2–120 characters."
         }
-        require(website.isNullOrBlank() || website.trim().matches(Regex("(?i)^https?://[^\\s]+$"))) {
+        require(description.trim().length in 20..3000) {
+            "Business description must be 20–3000 characters."
+        }
+        require(
+            website.isNullOrBlank() ||
+                website.trim().matches(Regex("(?i)^https?://[^\\s]+$"))
+        ) {
             "Website must start with http:// or https://."
         }
+
         client.from("service_businesses").update(buildJsonObject {
             put("business_name", businessName.trim())
             put("business_description", description.trim())
-            put("business_type", businessType?.trim()?.takeIf(String::isNotEmpty)?.let(::JsonPrimitive) ?: JsonNull)
-            put("website_url", website?.trim()?.takeIf(String::isNotEmpty)?.let(::JsonPrimitive) ?: JsonNull)
-            put("state", state.trim())
-            put("city", city.trim())
-            put("locality", locality?.trim()?.takeIf(String::isNotEmpty)?.let(::JsonPrimitive) ?: JsonNull)
-            put("pincode", pincode?.trim()?.takeIf(String::isNotEmpty)?.let(::JsonPrimitive) ?: JsonNull)
-            put("latitude", latitude?.let(::JsonPrimitive) ?: JsonNull)
-            put("longitude", longitude?.let(::JsonPrimitive) ?: JsonNull)
+            put(
+                "business_type",
+                businessType?.trim()?.takeIf(String::isNotEmpty)?.let(::JsonPrimitive) ?: JsonNull
+            )
+            put(
+                "website_url",
+                website?.trim()?.takeIf(String::isNotEmpty)?.let(::JsonPrimitive) ?: JsonNull
+            )
         }) {
             filter { eq("id", businessId) }
         }
-    }
-
-    suspend fun resubmitBusiness(businessId: String) {
-        client.postgrest.rpc(
-            "service_business_submit_for_review",
-            buildJsonObject { put("p_id", businessId) }
-        )
     }
 
     suspend fun updateServiceDetails(
@@ -417,10 +410,13 @@ class ServiceRepository {
 
     suspend fun deleteBusiness(businessId: String) {
         requireSignedIn()
-        client.postgrest.rpc(
-            "service_owner_delete_business",
-            buildJsonObject { put("p_id", businessId) }
-        ).decodeAs<Boolean>()
+        val response = client.functions.invoke(
+            "service-delete-business",
+            buildJsonObject { put("business_id", businessId) }
+        )
+        check(response.status.value in 200..299) {
+            "Business deletion request failed with HTTP ${response.status.value}."
+        }
     }
 
     suspend fun deleteService(serviceId: String) {
@@ -433,14 +429,6 @@ class ServiceRepository {
 
     suspend fun isServiceAdmin(): Boolean =
         client.postgrest.rpc("is_service_admin").decodeAs<Boolean>()
-
-    suspend fun getAdminBusinesses(): List<ServiceBusiness> {
-        requireSignedIn()
-        return client.from("service_admin_businesses").select {
-            filter { eq("status", "pending_approval") }
-            order("created_at", Order.ASCENDING)
-        }.decodeList()
-    }
 
     suspend fun getAdminListings(): List<ServiceListing> {
         requireSignedIn()
@@ -457,14 +445,6 @@ class ServiceRepository {
             compareByDescending<ServiceImage> { it.isCover }.thenBy { it.displayOrder }
         )
         return images.map { it to client.storage.from("service-images").createSignedUrl(it.storagePath, 60.minutes) }
-    }
-
-    suspend fun reviewBusiness(id: String, approve: Boolean, reason: String? = null) {
-        client.postgrest.rpc("service_admin_review_business", buildJsonObject {
-            put("p_id", id)
-            put("p_decision", if (approve) "approve" else "reject")
-            put("p_reason", reason?.let(::JsonPrimitive) ?: JsonNull)
-        })
     }
 
     suspend fun reviewService(id: String, approve: Boolean, reason: String? = null) {

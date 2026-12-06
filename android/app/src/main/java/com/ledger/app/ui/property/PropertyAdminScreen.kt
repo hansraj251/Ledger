@@ -77,7 +77,6 @@ fun PropertyAdminScreen(
     var rejectTarget by remember { mutableStateOf<PropertyAdminListing?>(null) }
     var rejectionReason by remember { mutableStateOf("") }
     var selectedTab by remember { mutableStateOf("pending") }
-    var pendingServiceBusinesses by remember { mutableStateOf<List<ServiceBusiness>>(emptyList()) }
     var pendingServices by remember { mutableStateOf<List<ServiceListing>>(emptyList()) }
     var servicePhotos by remember { mutableStateOf<Map<String, List<String>>>(emptyMap()) }
     var serviceRejectTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
@@ -91,7 +90,6 @@ fun PropertyAdminScreen(
                 if (!repository.isPropertyAdmin()) error("This account is not an active Property Admin.")
                 isServicesAdmin = runCatching { serviceRepository.isServiceAdmin() }.getOrDefault(false)
                 if (isServicesAdmin) {
-                    pendingServiceBusinesses = serviceRepository.getAdminBusinesses()
                     pendingServices = serviceRepository.getAdminListings()
                     servicePhotos = pendingServices.associate { item ->
                         item.id to runCatching {
@@ -99,7 +97,6 @@ fun PropertyAdminScreen(
                         }.getOrDefault(emptyList())
                     }
                 } else {
-                    pendingServiceBusinesses = emptyList()
                     pendingServices = emptyList()
                     servicePhotos = emptyMap()
                 }
@@ -184,12 +181,11 @@ fun PropertyAdminScreen(
             },
             confirmButton = {
                 TextButton(enabled = reason.trim().length >= 5, onClick = {
-                    val (id, kind) = target
+                    val (id, _) = target
                     val note = reason.trim()
                     serviceRejectTarget = null
                     runAction(id) {
-                        if (kind == "business") serviceRepository.reviewBusiness(id, false, note)
-                        else serviceRepository.reviewService(id, false, note)
+                        serviceRepository.reviewService(id, false, note)
                     }
                 }) { Text("Reject", color = MaterialTheme.colorScheme.error) }
             },
@@ -310,7 +306,7 @@ fun PropertyAdminScreen(
                     )
                 ) {
                     Row(Modifier.padding(13.dp), horizontalArrangement = Arrangement.Center) {
-                        Text("Services • Businesses ${pendingServiceBusinesses.size} • Listings ${pendingServices.size}",
+                        Text("Service Listings • ${pendingServices.size}",
                             fontWeight = FontWeight.SemiBold)
                     }
                 }
@@ -325,30 +321,9 @@ fun PropertyAdminScreen(
                 )
                 selectedTab == "pending" && pending.isEmpty() -> Text("No properties are awaiting approval.")
                 selectedTab == "reports" && reports.isEmpty() -> Text("No open property reports.")
-                selectedTab == "services" && pendingServiceBusinesses.isEmpty() && pendingServices.isEmpty() ->
-                    Text("No service businesses or listings are awaiting approval.")
+                selectedTab == "services" && pendingServices.isEmpty() ->
+                    Text("No service listings are awaiting approval.")
                 selectedTab == "services" -> LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    if (pendingServiceBusinesses.isNotEmpty()) {
-                        item { Text("Business Profiles", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) }
-                        items(pendingServiceBusinesses, key = { "business-${it.id}" }) { business ->
-                            Surface(Modifier.fillMaxWidth(), color = Color.White, shape = MaterialTheme.shapes.large,
-                                border = BorderStroke(1.dp, Color(0xFFE7EAF0))) {
-                                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                                    Text(business.businessName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                                    Text(listOfNotNull(business.locality, business.city, business.state).joinToString(", "))
-                                    Text(business.businessType.orEmpty(), style = MaterialTheme.typography.bodySmall)
-                                    Text(business.businessDescription, style = MaterialTheme.typography.bodySmall)
-                                    if (busyId == business.id) CircularProgressIndicator()
-                                    else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        Button(onClick = { runAction(business.id) { serviceRepository.reviewBusiness(business.id, true) } }) { Text("Approve") }
-                                        TextButton(onClick = { serviceRejectTarget = business.id to "business" }) {
-                                            Text("Reject", color = MaterialTheme.colorScheme.error)
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
                     if (pendingServices.isNotEmpty()) {
                         item { Text("Service Listings", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) }
                         items(pendingServices, key = { "service-${it.id}" }) { item ->

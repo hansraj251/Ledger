@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AddBusiness
 import androidx.compose.material.icons.outlined.Close
@@ -28,6 +29,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.ledger.app.service.ServiceBusiness
@@ -64,8 +66,6 @@ fun ServiceAddScreen(
     var servicePhotoItems by remember { mutableStateOf<List<Pair<com.ledger.app.service.ServiceImage, String>>>(emptyList()) }
     var photoManagerLoading by remember { mutableStateOf(false) }
     var photoManagerError by remember { mutableStateOf<String?>(null) }
-    var editingBusinessLatitude by remember { mutableStateOf<Double?>(null) }
-    var editingBusinessLongitude by remember { mutableStateOf<Double?>(null) }
     var editingServiceLatitude by remember { mutableStateOf<Double?>(null) }
     var editingServiceLongitude by remember { mutableStateOf<Double?>(null) }
     var businessName by remember { mutableStateOf("") }
@@ -105,10 +105,10 @@ fun ServiceAddScreen(
             }.onFailure { error = it.message ?: "Unable to load service setup." }
             if (categorySlug.isBlank()) categorySlug = categories.firstOrNull()?.slug.orEmpty()
             if (businesses.none {
-                    it.id == selectedBusiness && it.status == "approved" && it.deletedAt == null
+                    it.id == selectedBusiness && it.deletedAt == null
                 }) {
                 selectedBusiness = businesses.firstOrNull {
-                    it.status == "approved" && it.deletedAt == null
+                    it.deletedAt == null
                 }?.id.orEmpty()
             }
             loading = false
@@ -145,19 +145,12 @@ fun ServiceAddScreen(
         ) {
             fetchCurrentServiceLocation(context) { loc ->
                 if (loc != null) {
-                    when {
-                        editingBusiness != null -> {
-                            editingBusinessLatitude = loc.latitude
-                            editingBusinessLongitude = loc.longitude
-                        }
-                        editingService != null -> {
-                            editingServiceLatitude = loc.latitude
-                            editingServiceLongitude = loc.longitude
-                        }
-                        else -> {
-                            latitude = loc.latitude
-                            longitude = loc.longitude
-                        }
+                    if (editingService != null) {
+                        editingServiceLatitude = loc.latitude
+                        editingServiceLongitude = loc.longitude
+                    } else {
+                        latitude = loc.latitude
+                        longitude = loc.longitude
                     }
                     locationStatus = "Location selected"
                 } else locationStatus = "Could not get location. Try outdoors and retry."
@@ -170,98 +163,82 @@ fun ServiceAddScreen(
         var eDescription by remember(target.id) { mutableStateOf(target.businessDescription) }
         var eType by remember(target.id) { mutableStateOf(target.businessType.orEmpty()) }
         var eWebsite by remember(target.id) { mutableStateOf(target.websiteUrl.orEmpty()) }
-        var eState by remember(target.id) { mutableStateOf(target.state) }
-        var eCity by remember(target.id) { mutableStateOf(target.city) }
-        var eLocality by remember(target.id) { mutableStateOf(target.locality.orEmpty()) }
-        var ePincode by remember(target.id) { mutableStateOf(target.pincode.orEmpty()) }
-        LaunchedEffect(target.id) {
-            editingBusinessLatitude = target.latitude
-            editingBusinessLongitude = target.longitude
-        }
+
         AlertDialog(
             onDismissRequest = { if (!busy) editingBusiness = null },
+            shape = RoundedCornerShape(24.dp),
+            containerColor = androidx.compose.ui.graphics.Color.White,
             title = { Text("Edit Business Profile", fontWeight = FontWeight.Bold) },
             text = {
                 Column(
-                    Modifier.fillMaxWidth().heightIn(max = 440.dp).verticalScroll(rememberScrollState()),
+                    Modifier.fillMaxWidth().heightIn(max = 440.dp)
+                        .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text("Changes to an approved business will be sent for admin review.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    OutlinedTextField(eName, { eName = it }, Modifier.fillMaxWidth(),
-                        label = { Text("Business name") }, singleLine = true)
-                    OutlinedTextField(eDescription, { eDescription = it }, Modifier.fillMaxWidth(),
-                        label = { Text("Business description") }, minLines = 3)
-                    OutlinedTextField(eType, { eType = it }, Modifier.fillMaxWidth(),
-                        label = { Text("Business type") }, singleLine = true)
-                    OutlinedTextField(eWebsite, { eWebsite = it }, Modifier.fillMaxWidth(),
-                        label = { Text("Website URL") }, singleLine = true)
-                    OutlinedTextField(eState, {
-                        eState = it
-                        if (it != target.state) {
-                            editingBusinessLatitude = null
-                            editingBusinessLongitude = null
-                        }
-                    }, Modifier.fillMaxWidth(), label = { Text("State") }, singleLine = true)
-                    OutlinedTextField(eCity, {
-                        eCity = it
-                        if (it != target.city) {
-                            editingBusinessLatitude = null
-                            editingBusinessLongitude = null
-                        }
-                    }, Modifier.fillMaxWidth(), label = { Text("City") }, singleLine = true)
-                    OutlinedTextField(eLocality, {
-                        eLocality = it
-                        if (it != target.locality.orEmpty()) {
-                            editingBusinessLatitude = null
-                            editingBusinessLongitude = null
-                        }
-                    }, Modifier.fillMaxWidth(), label = { Text("Locality") }, singleLine = true)
-                    OutlinedTextField(ePincode, { ePincode = it.filter(Char::isDigit).take(6) },
-                        Modifier.fillMaxWidth(), label = { Text("PIN code") }, singleLine = true)
-                    OutlinedButton(onClick = {
-                        permissionLauncher.launch(arrayOf(
-                            Manifest.permission.ACCESS_FINE_LOCATION,
-                            Manifest.permission.ACCESS_COARSE_LOCATION
-                        ))
-                    }, modifier = Modifier.fillMaxWidth()) {
-                        Icon(Icons.Outlined.LocationOn, null)
-                        Spacer(Modifier.width(6.dp))
-                        Text(if (editingBusinessLatitude == null) "Update business GPS location" else "GPS location selected")
-                    }
+                    OutlinedTextField(
+                        eName, { eName = it },
+                        Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp),
+                        label = { Text("Business name") },
+                        singleLine = true
+                    )
+                    OutlinedTextField(
+                        eDescription, { eDescription = it },
+                        Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp),
+                        label = { Text("Business description") },
+                        minLines = 3
+                    )
+                    OutlinedTextField(
+                        eType, { eType = it },
+                        Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp),
+                        label = { Text("Business type (optional)") },
+                        singleLine = true
+                    )
+                    OutlinedTextField(
+                        eWebsite, { eWebsite = it },
+                        Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp),
+                        label = { Text("Website URL (optional)") },
+                        singleLine = true
+                    )
                 }
             },
             confirmButton = {
                 Button(
-                    enabled = !busy && eName.trim().length >= 2 && eDescription.trim().length >= 20 &&
-                        eState.trim().length >= 2 && eCity.trim().length >= 2 &&
-                        ((eState == target.state && eCity == target.city &&
-                            eLocality == target.locality.orEmpty()) || editingBusinessLatitude != null),
+                    enabled = !busy &&
+                        eName.trim().length >= 2 &&
+                        eDescription.trim().length >= 20,
                     onClick = {
                         scope.launch {
                             busy = true
                             error = null
                             runCatching {
                                 repository.updateBusinessDetails(
-                                    target.id, eName, eDescription, eType, eWebsite,
-                                    eState, eCity, eLocality, ePincode.ifBlank { null },
-                                    editingBusinessLatitude, editingBusinessLongitude
+                                    target.id, eName, eDescription, eType, eWebsite
                                 )
                             }.onSuccess {
-                                info = if (target.status == "approved")
-                                    "Business updated and sent for admin approval."
-                                else "Business details updated."
+                                info = "Business profile updated."
                                 editingBusiness = null
                                 reload()
-                            }.onFailure { error = it.message ?: "Unable to update business." }
+                            }.onFailure {
+                                error = it.message ?: "Unable to update business."
+                            }
                             busy = false
                         }
                     }
-                ) { Text(if (busy) "Saving…" else "Save changes") }
+                ) {
+                    Text(if (busy) "Saving…" else "Save changes")
+                }
             },
             dismissButton = {
-                TextButton(onClick = { editingBusiness = null }, enabled = !busy) { Text("Cancel") }
+                TextButton(
+                    onClick = { editingBusiness = null },
+                    enabled = !busy
+                ) {
+                    Text("Cancel")
+                }
             }
         )
     }
@@ -415,8 +392,8 @@ fun ServiceAddScreen(
     deletingBusiness?.let { target ->
         AlertDialog(
             onDismissRequest = { deletingBusiness = null },
-            title = { Text("Remove business profile?") },
-            text = { Text("“${target.businessName}” and all its service listings will be archived and removed from the public marketplace. Existing records and photos will be retained.") },
+            title = { Text("Permanently delete business?") },
+            text = { Text("Permanently delete “${target.businessName}”, all its service listings and their photos? This action cannot be undone.") },
             confirmButton = {
                 TextButton(onClick = {
                     scope.launch {
@@ -425,12 +402,12 @@ fun ServiceAddScreen(
                             .onSuccess {
                                 deletingBusiness = null
                                 if (selectedBusiness == target.id) selectedBusiness = ""
-                                info = "Business and its service listings have been removed from the marketplace."
+                                info = "Business and all its service listings have been permanently deleted."
                                 reload()
                             }.onFailure { error = it.message ?: "Unable to remove business." }
                         busy = false
                     }
-                }, enabled = !busy) { Text("Remove", color = MaterialTheme.colorScheme.error) }
+                }, enabled = !busy) { Text("Delete permanently", color = MaterialTheme.colorScheme.error) }
             },
             dismissButton = { TextButton(onClick = { deletingBusiness = null }) { Text("Cancel") } }
         )
@@ -559,32 +536,23 @@ fun ServiceAddScreen(
                 }
                 IconButton(onClick = onBack) { Icon(Icons.Outlined.Close, "Close") }
             }
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
-            ) {
-                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Icon(Icons.Outlined.AddBusiness, null, modifier = Modifier.size(30.dp),
-                        tint = MaterialTheme.colorScheme.onPrimaryContainer)
-                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Text("Start with your business profile", fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer)
-                        Text("Submit your business for review. Once approved, you can publish individual services.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer)
-                    }
-                }
-            }
 
             if (loading) {
                 Box(Modifier.fillMaxWidth().padding(28.dp), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator()
                 }
             } else {
-                if (businesses.isEmpty() || showBusinessForm) {
-                    Card(shape = RoundedCornerShape(16.dp)) {
+                if (businesses.none { it.deletedAt == null } || showBusinessForm) {
+                    Card(
+                        shape = RoundedCornerShape(20.dp),
+                        colors = CardDefaults.cardColors(
+                            containerColor = androidx.compose.ui.graphics.Color.White
+                        ),
+                        border = androidx.compose.foundation.BorderStroke(
+                            1.dp, androidx.compose.ui.graphics.Color(0xFFE8EAF0)
+                        ),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+                    ) {
                         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text("Business Profile", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
@@ -593,42 +561,22 @@ fun ServiceAddScreen(
                             }
                             Text("Business information", style = MaterialTheme.typography.labelLarge,
                                 color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
-                            OutlinedTextField(businessName, { businessName = it }, Modifier.fillMaxWidth(), label = { Text("Business name") }, singleLine = true)
-                            OutlinedTextField(businessDescription, { businessDescription = it }, Modifier.fillMaxWidth(), label = { Text("Business description (min. 20 characters)") }, minLines = 3)
-                            OutlinedTextField(businessType, { businessType = it }, Modifier.fillMaxWidth(), label = { Text("Business type (optional)") }, singleLine = true)
-                            OutlinedTextField(website, { website = it }, Modifier.fillMaxWidth(), label = { Text("Website URL (optional)") }, singleLine = true)
-                            HorizontalDivider()
-                            Text("Business address", style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
-                            OutlinedTextField(state, { state = it }, Modifier.fillMaxWidth(), label = { Text("State") }, singleLine = true)
-                            OutlinedTextField(city, { city = it }, Modifier.fillMaxWidth(), label = { Text("City") }, singleLine = true)
-                            OutlinedTextField(locality, { locality = it }, Modifier.fillMaxWidth(), label = { Text("Locality (optional)") }, singleLine = true)
-                            OutlinedTextField(pincode, { pincode = it.filter(Char::isDigit).take(6) }, Modifier.fillMaxWidth(), label = { Text("PIN code") }, singleLine = true)
-                            Text("Business location", style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
-                            OutlinedButton(onClick = {
-                                permissionLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
-                            }, modifier = Modifier.fillMaxWidth()) {
-                                Icon(Icons.Outlined.LocationOn, null)
-                                Spacer(Modifier.width(6.dp))
-                                Text(if (latitude == null) "Use current business location" else "Business location selected")
-                            }
-                            Text(locationStatus, style = MaterialTheme.typography.bodySmall)
+                            OutlinedTextField(businessName, { businessName = it }, Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), label = { Text("Business name") }, singleLine = true)
+                            OutlinedTextField(businessDescription, { businessDescription = it }, Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), label = { Text("Business description (min. 20 characters)") }, minLines = 3)
+                            OutlinedTextField(businessType, { businessType = it }, Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), label = { Text("Business type (optional)") }, singleLine = true)
+                            OutlinedTextField(website, { website = it }, Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), label = { Text("Website URL (optional)") }, singleLine = true)
                             Button(
                                 enabled = !busy && businessName.trim().length >= 2 &&
-                                    businessDescription.trim().length >= 20 &&
-                                    state.trim().length >= 2 && city.trim().length >= 2,
+                                    businessDescription.trim().length >= 20,
                                 onClick = {
                                     scope.launch {
                                         busy = true; error = null; info = null
                                         runCatching {
                                             repository.createBusinessAndSubmit(
-                                                businessName, businessDescription, businessType, website,
-                                                state, city, locality, pincode.ifBlank { null },
-                                                latitude, longitude
+                                                businessName, businessDescription, businessType, website
                                             )
                                         }.onSuccess {
-                                            info = "Business profile submitted for admin approval. You can add services after approval."
+                                            info = "Business profile created. You can now add service listings."
                                             showBusinessForm = false
                                             reload()
                                         }.onFailure { error = it.message ?: "Unable to submit business." }
@@ -636,12 +584,12 @@ fun ServiceAddScreen(
                                     }
                                 },
                                 modifier = Modifier.fillMaxWidth()
-                            ) { if (busy) CircularProgressIndicator(Modifier.size(18.dp)) else Text("Submit Business for Approval") }
+                            ) { if (busy) CircularProgressIndicator(Modifier.size(18.dp)) else Text("Create Business Profile") }
                         }
                     }
                 }
 
-                if (businesses.isNotEmpty() && !showBusinessForm) {
+                if (businesses.any { it.deletedAt == null } && !showBusinessForm) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("Your Businesses", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                         TextButton(onClick = { showBusinessForm = true }) {
@@ -649,7 +597,7 @@ fun ServiceAddScreen(
                             Text("Add Business")
                         }
                     }
-                    businesses.forEach { business ->
+                    businesses.filter { it.deletedAt == null }.forEach { business ->
                         Card(
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(16.dp),
@@ -669,47 +617,20 @@ fun ServiceAddScreen(
                                     Spacer(Modifier.width(9.dp))
                                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                         Text(business.businessName, fontWeight = FontWeight.SemiBold)
-                                        Text("${business.city}, ${business.state}",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
-                                    ServiceStatusPill(
-                                        status = if (business.deletedAt != null) "deleted" else business.status
-                                    )
-                                }
-                                if (!business.rejectionReason.isNullOrBlank()) {
-                                    Text("Review note: ${business.rejectionReason}",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.error)
                                 }
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     verticalAlignment = Alignment.CenterVertically) {
-                                    if (business.status == "approved" && business.deletedAt == null) {
-                                        FilledTonalButton(
-                                            onClick = { selectedBusiness = business.id },
-                                            modifier = Modifier.weight(1f)
-                                        ) {
-                                            Text(if (selectedBusiness == business.id) "Selected for service" else "Select business")
-                                        }
-                                    } else if (business.status in listOf("rejected", "paused") &&
-                                        business.deletedAt == null) {
-                                        TextButton(onClick = {
-                                            scope.launch {
-                                                busy = true
-                                                runCatching { repository.resubmitBusiness(business.id) }
-                                                    .onSuccess { info = "Business resubmitted for approval."; reload() }
-                                                    .onFailure { error = it.message ?: "Unable to resubmit business." }
-                                                busy = false
-                                            }
-                                        }) { Text("Resubmit") }
+                                    FilledTonalButton(
+                                        onClick = { selectedBusiness = business.id },
+                                        modifier = Modifier.weight(1f),
+                                        enabled = business.deletedAt == null && !busy
+                                    ) {
+                                        Text(if (selectedBusiness == business.id) "Selected for service" else "Select business")
                                     }
                                     Spacer(Modifier.weight(1f))
                                     IconButton(
-                                        onClick = {
-                                            editingBusinessLatitude = business.latitude
-                                            editingBusinessLongitude = business.longitude
-                                            editingBusiness = business
-                                        },
+                                        onClick = { editingBusiness = business },
                                         enabled = business.deletedAt == null && !busy
                                     ) { Icon(Icons.Outlined.Edit, "Edit business") }
                                     IconButton(
@@ -721,7 +642,7 @@ fun ServiceAddScreen(
                             }
                         }
                     }
-                    if (myServices.isNotEmpty()) {
+                    if (myServices.any { it.deletedAt == null }) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text("Your Service Listings", style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
@@ -729,10 +650,13 @@ fun ServiceAddScreen(
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        myServices.forEach { service ->
+                        myServices.filter { it.deletedAt == null }.forEach { service ->
                             Card(
                                 Modifier.fillMaxWidth(),
                                 shape = RoundedCornerShape(16.dp),
+                                colors = CardDefaults.cardColors(
+                                    containerColor = androidx.compose.ui.graphics.Color.White
+                                ),
                                 border = androidx.compose.foundation.BorderStroke(
                                     1.dp, MaterialTheme.colorScheme.outlineVariant
                                 )
@@ -760,7 +684,7 @@ fun ServiceAddScreen(
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         if (service.deletedAt == null &&
                                             service.status in listOf("rejected", "paused", "expired") &&
-                                            businesses.any { it.id == service.businessId && it.status == "approved" && it.deletedAt == null }) {
+                                            businesses.any { it.id == service.businessId && it.deletedAt == null }) {
                                             TextButton(onClick = {
                                                 scope.launch {
                                                     busy = true
@@ -808,8 +732,8 @@ fun ServiceAddScreen(
                         }
                     }
 
-                    if (businesses.none { it.status == "approved" && it.deletedAt == null }) {
-                        Text("No approved business profile is available yet. Service submission will unlock after approval.",
+                    if (businesses.none { it.deletedAt == null }) {
+                        Text("Create a Business Profile before adding a service listing.",
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     } else {
                         Card(

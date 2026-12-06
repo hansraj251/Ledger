@@ -108,11 +108,19 @@ async function sendFcm(
     return {
       success: false,
       invalidToken: response.status === 404 || errorCode === "UNREGISTERED",
+      httpStatus: response.status,
+      messageName: result?.name ?? null,
       error: JSON.stringify(result),
     };
   }
 
-  return { success: true, invalidToken: false, error: null };
+  return {
+    success: true,
+    invalidToken: false,
+    httpStatus: response.status,
+    messageName: result?.name ?? null,
+    error: null,
+  };
 }
 
 async function deliverToUser(
@@ -160,6 +168,13 @@ async function deliverToUser(
           String(value),
         ]),
       ),
+    );
+
+    console.log(
+      `[FCM] table=${tableName} eventId=${event.id} deviceId=${device.id} ` +
+      `tokenSuffix=${device.fcm_token.slice(-8)} httpStatus=${result.httpStatus} ` +
+      `success=${result.success} messageName=${result.messageName ?? "none"} ` +
+      `error=${result.error ?? "none"}`,
     );
 
     if (result.invalidToken) {

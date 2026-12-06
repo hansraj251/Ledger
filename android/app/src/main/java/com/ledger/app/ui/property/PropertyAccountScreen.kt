@@ -85,7 +85,7 @@ fun PropertyAccountScreen(
             runCatching {
                 if (saved) savedItems = repository.getSavedProperties()
                 else myItems = repository.getMyProperties()
-            }.onFailure { error = it.message ?: "Unable to load properties." }
+            }.onFailure { error = it.toPropertyErrorMessage("Unable to load properties.") }
             loading = false
         }
     }
@@ -239,10 +239,10 @@ fun PropertyAccountScreen(
             Spacer(Modifier.height(12.dp))
             when {
                 loading -> Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) { CircularProgressIndicator() }
-                error != null -> Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
-                    Text(error.orEmpty(), color = MaterialTheme.colorScheme.error)
-                    TextButton(onClick = ::load) { Text("Retry") }
-                }
+                error != null -> PropertyErrorState(
+                    message = error.orEmpty(),
+                    onRetry = ::load
+                )
                 saved && savedItems.isEmpty() -> Text("You have not saved any listings yet.")
                 !saved && myItems.isEmpty() -> Text("You have not added any listings yet.")
                 saved -> LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {

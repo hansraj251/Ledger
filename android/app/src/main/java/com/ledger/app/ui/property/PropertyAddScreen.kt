@@ -300,8 +300,18 @@ fun PropertyAddScreen(
             }
             if (category == "residential") {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Column(Modifier.weight(1f)) { AddPropertyField("Bedrooms", bedrooms, KeyboardType.Number) { bedrooms = it } }
-                    Column(Modifier.weight(1f)) { AddPropertyField("Bathrooms", bathrooms, KeyboardType.Number) { bathrooms = it } }
+                    Column(Modifier.weight(1f)) {
+                        AddPropertyField("Bedrooms (0–50)", bedrooms, KeyboardType.Number) {
+                            bedrooms = it.filter(Char::isDigit)
+                            error = null
+                        }
+                    }
+                    Column(Modifier.weight(1f)) {
+                        AddPropertyField("Bathrooms (0–50)", bathrooms, KeyboardType.Number) {
+                            bathrooms = it.filter(Char::isDigit)
+                            error = null
+                        }
+                    }
                 }
                 Text("Furnishing", style = MaterialTheme.typography.titleSmall)
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -383,7 +393,14 @@ fun PropertyAddScreen(
             error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             Button(
                 onClick = {
-                    error = null
+                    error = when {
+                        bedrooms.toIntOrNull()?.let { it !in 0..50 } == true ->
+                            "Bedrooms must be between 0 and 50."
+                        bathrooms.toIntOrNull()?.let { it !in 0..50 } == true ->
+                            "Bathrooms must be between 0 and 50."
+                        else -> null
+                    }
+                    if (error != null) return@Button
                     scope.launch {
                         busy = true
                         runCatching {

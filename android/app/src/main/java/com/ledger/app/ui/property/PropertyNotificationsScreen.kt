@@ -56,7 +56,7 @@ fun PropertyNotificationsScreen(
             error = null
             runCatching { repository.getPropertyNotifications() }
                 .onSuccess { notifications = it }
-                .onFailure { error = it.message ?: "Unable to load notifications." }
+                .onFailure { error = it.toPropertyErrorMessage("Unable to load notifications.") }
             loading = false
         }
     }
@@ -94,10 +94,10 @@ fun PropertyNotificationsScreen(
             when {
                 loading -> CircularProgressIndicator()
 
-                error != null -> Column {
-                    Text(error.orEmpty(), color = MaterialTheme.colorScheme.error)
-                    TextButton(onClick = ::load) { Text("Retry") }
-                }
+                error != null -> PropertyErrorState(
+                    message = error.orEmpty(),
+                    onRetry = ::load
+                )
 
                 notifications.isEmpty() -> Text("No notifications yet.")
 

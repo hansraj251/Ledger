@@ -103,7 +103,7 @@ fun PropertyAdminScreen(
                     loaded[listing.id] = repository.getAdminPropertyImages(listing.id).map { it.second }
                 }
                 photos = loaded
-            }.onFailure { error = it.message ?: "Unable to load admin dashboard." }
+            }.onFailure { error = it.toPropertyErrorMessage("Unable to load admin dashboard.") }
             loading = false
         }
     }
@@ -248,9 +248,12 @@ fun PropertyAdminScreen(
             }
 
             Spacer(Modifier.height(12.dp))
-            error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
             when {
                 loading -> Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) { CircularProgressIndicator() }
+                error != null -> PropertyErrorState(
+                    message = error.orEmpty(),
+                    onRetry = ::load
+                )
                 selectedTab == "pending" && pending.isEmpty() -> Text("No properties are awaiting approval.")
                 selectedTab == "reports" && reports.isEmpty() -> Text("No open property reports.")
                 selectedTab == "pending" -> LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {

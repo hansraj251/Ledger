@@ -583,7 +583,7 @@ fun ServiceAddScreen(
                                             runCatching { repository.removeServicePhoto(target.id, image) }
                                                 .onSuccess {
                                                     servicePhotoItems = repository.refreshMyServiceImages(context, target.id)
-                                                    info = "Photo removed. Service sent for admin re-approval."
+                                                    info = "Photo removed successfully."
                                                     reload()
                                                 }
                                                 .onFailure { photoManagerError = it.message ?: "Unable to remove photo." }

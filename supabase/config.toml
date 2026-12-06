@@ -15,3 +15,8 @@ entrypoint = "./functions/send-group-notifications/index.ts"
 enabled = true
 verify_jwt = false
 entrypoint = "./functions/chat-expiry-cleanup/index.ts"
+
+[functions.cleanup-chat-expired]
+enabled = true
+verify_jwt = false
+entrypoint = "./functions/cleanup-chat-expired/index.ts"

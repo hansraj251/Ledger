@@ -446,29 +446,45 @@ fun PropertyExploreScreen(
                             { propertyTypeFilter = it },
                             Modifier.fillMaxWidth(),
                             singleLine = true,
+                            shape = RoundedCornerShape(12.dp),
                             label = { Text("Item category") }
                         )
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(stateFilter, { stateFilter = it }, Modifier.weight(1f),
-                            singleLine = true, label = { Text("State") })
+                            singleLine = true, shape = RoundedCornerShape(12.dp), label = { Text("State") })
                         OutlinedTextField(cityFilter, { cityFilter = it }, Modifier.weight(1f),
-                            singleLine = true, label = { Text("City") })
+                            singleLine = true, shape = RoundedCornerShape(12.dp), label = { Text("City") })
                     }
                     if (listingKind != "item") {
-                        OutlinedTextField(propertyTypeFilter, { propertyTypeFilter = it },
-                            Modifier.fillMaxWidth(), singleLine = true,
-                            label = { Text("Property type") })
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedTextField(
+                                propertyTypeFilter,
+                                { propertyTypeFilter = it },
+                                Modifier.weight(1f),
+                                singleLine = true,
+                                shape = RoundedCornerShape(12.dp),
+                                label = { Text("Property type") }
+                            )
+                            OutlinedTextField(
+                                bedroomsFilter,
+                                { bedroomsFilter = it.filter(Char::isDigit).take(2) },
+                                Modifier.weight(1f),
+                                singleLine = true,
+                                shape = RoundedCornerShape(12.dp),
+                                label = { Text("Min Bedrooms") },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                            )
+                        }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(minPrice, { minPrice = it.filter { c -> c.isDigit() || c == '.' } },
-                            Modifier.weight(1f), singleLine = true, label = { Text("Min price (INR)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+                            Modifier.weight(1f), singleLine = true, shape = RoundedCornerShape(12.dp), label = { Text("Min price (INR)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
                         OutlinedTextField(maxPrice, { maxPrice = it.filter { c -> c.isDigit() || c == '.' } },
-                            Modifier.weight(1f), singleLine = true, label = { Text("Max price (INR)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
-                    }
-                    if (listingKind != "item") {
-                        OutlinedTextField(bedroomsFilter, { bedroomsFilter = it.filter(Char::isDigit).take(2) },
-                            Modifier.fillMaxWidth(), singleLine = true, label = { Text("Minimum bedrooms") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                            Modifier.weight(1f), singleLine = true, shape = RoundedCornerShape(12.dp), label = { Text("Max price (INR)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
                     }
                     Text("Sort by", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {

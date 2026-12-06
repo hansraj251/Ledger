@@ -490,6 +490,12 @@ class PropertyRepository {
         require(title.trim().length in 5..120) { "Title must be between 5 and 120 characters." }
         require(description.trim().length in 20..5000) { "Description must be between 20 and 5000 characters." }
         require(price > 0) { "Price must be greater than zero." }
+        require(bedrooms == null || bedrooms in 0..50) {
+            "Bedrooms must be between 0 and 50."
+        }
+        require(bathrooms == null || bathrooms in 0..50) {
+            "Bathrooms must be between 0 and 50."
+        }
         client.from("properties").update(buildJsonObject {
             put("publisher_type", publisherType)
             put("listing_kind", listingKind)

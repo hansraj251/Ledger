@@ -1,0 +1,488 @@
+package com.ledger.app.service
+
+import android.content.Context
+import android.net.Uri
+import com.ledger.app.cloudgroup.CloudSupabaseClient
+import io.github.jan.supabase.auth.auth
+import io.github.jan.supabase.postgrest.from
+import io.github.jan.supabase.postgrest.postgrest
+import io.github.jan.supabase.postgrest.query.Order
+import io.github.jan.supabase.postgrest.query.filter.*
+import io.github.jan.supabase.storage.storage
+import io.ktor.http.ContentType
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import java.util.UUID
+import kotlin.time.Duration.Companion.minutes
+
+class ServiceRepository {
+    private val client = CloudSupabaseClient.client
+
+    suspend fun getCategories(): List<ServiceCategory> =
+        client.from("service_categories").select {
+            filter { eq("is_active", true) }
+            order("sort_order", Order.ASCENDING)
+        }.decodeList()
+
+    suspend fun getMyBusinesses(): List<ServiceBusiness> {
+        requireSignedIn()
+        return client.from("service_my_businesses").select()
+            .decodeList<ServiceBusiness>().sortedByDescending { it.createdAt.orEmpty() }
+    }
+
+    suspend fun getPublicListings(
+        search: String = "",
+        state: String = "",
+        city: String = "",
+        category: String? = null,
+        limit: Int = 40
+    ): List<ServiceListing> {
+        return client.from("service_public_listings").select {
+            filter {
+                if (search.isNotBlank()) or {
+                    ilike("service_name", "%${search.trim()}%")
+                    ilike("description", "%${search.trim()}%")
+                    ilike("business_name", "%${search.trim()}%")
+                }
+                if (state.isNotBlank()) ilike("state", "%${state.trim()}%")
+                if (city.isNotBlank()) ilike("city", "%${city.trim()}%")
+                if (!category.isNullOrBlank()) eq("category_slug", category)
+            }
+            order("created_at", Order.DESCENDING)
+            limit(limit.toLong())
+        }.decodeList<ServiceListing>()
+    }
+
+    suspend fun getPublicListing(serviceId: String): ServiceListing? =
+        client.from("service_public_listings").select {
+            filter { eq("id", serviceId) }
+            limit(1)
+        }.decodeList<ServiceListing>().firstOrNull()
+
+    suspend fun getNearbyListings(
+        latitude: Double,
+        longitude: Double,
+        radiusKm: Double = 25.0,
+        category: String? = null
+    ): List<ServiceListing> =
+        client.postgrest.rpc(
+            "service_search_nearby",
+            buildJsonObject {
+                put("p_latitude", latitude)
+                put("p_longitude", longitude)
+                put("p_radius_km", radiusKm)
+                put("p_category_slug", category?.let(::JsonPrimitive) ?: JsonNull)
+            }
+        ).decodeList<NearbyServiceListing>().map { it.toServiceListing() }
+
+    suspend fun getPublicImages(serviceId: String): List<Pair<ServiceImage, String>> {
+        val images = client.from("service_public_images").select {
+            filter { eq("service_id", serviceId) }
+            order("display_order", Order.ASCENDING)
+        }.decodeList<ServiceImage>().sortedWith(
+            compareByDescending<ServiceImage> { it.isCover }.thenBy { it.displayOrder }
+        )
+        return images.map { it to client.storage.from("service-images").createSignedUrl(it.storagePath, 60.minutes) }
+    }
+
+    suspend fun getMyListings(): List<ServiceListing> {
+        requireSignedIn()
+        return client.from("service_my_listings").select()
+            .decodeList<ServiceListing>().sortedByDescending { it.createdAt.orEmpty() }
+    }
+
+    suspend fun createBusinessAndSubmit(
+        businessName: String,
+        description: String,
+        businessType: String?,
+        website: String?,
+        state: String,
+        city: String,
+        locality: String?,
+        pincode: String?,
+        latitude: Double?,
+        longitude: Double?
+    ): String {
+        val userId = requireSignedIn()
+        require(businessName.trim().length in 2..120) { "Business name must be 2–120 characters." }
+        require(description.trim().length in 20..3000) { "Business description must be 20–3000 characters." }
+        require(state.trim().length in 2..80 && city.trim().length in 2..100) { "Enter a valid state and city." }
+        require(pincode.isNullOrBlank() || pincode.trim().matches(Regex("^[0-9]{6}$"))) { "PIN code must contain exactly 6 digits." }
+        require(website.isNullOrBlank() || website.trim().matches(Regex("(?i)^https?://[^\\s]+$"))) { "Website must start with http:// or https://." }
+        require((latitude == null) == (longitude == null)) { "Location coordinates are incomplete." }
+        val id = UUID.randomUUID().toString()
+        client.from("service_businesses").insert(buildJsonObject {
+            put("id", id)
+            put("owner_user_id", userId)
+            put("business_name", businessName.trim())
+            put("business_description", description.trim())
+            put("business_type", businessType?.trim()?.takeIf(String::isNotEmpty)?.let(::JsonPrimitive) ?: JsonNull)
+            put("website_url", website?.trim()?.takeIf(String::isNotEmpty)?.let(::JsonPrimitive) ?: JsonNull)
+            put("country", "India")
+            put("state", state.trim())
+            put("city", city.trim())
+            put("locality", locality?.trim()?.takeIf(String::isNotEmpty)?.let(::JsonPrimitive) ?: JsonNull)
+            put("pincode", pincode?.trim()?.takeIf(String::isNotEmpty)?.let(::JsonPrimitive) ?: JsonNull)
+            put("latitude", latitude?.let(::JsonPrimitive) ?: JsonNull)
+            put("longitude", longitude?.let(::JsonPrimitive) ?: JsonNull)
+            put("status", "draft")
+        })
+        client.postgrest.rpc("service_business_submit_for_review", buildJsonObject { put("p_id", id) })
+        return id
+    }
+
+    suspend fun createServiceAndSubmit(
+        context: Context,
+        businessId: String,
+        categorySlug: String,
+        serviceName: String,
+        description: String,
+        pricingType: String,
+        price: Double?,
+        priceUnit: String?,
+        serviceMode: String,
+        state: String,
+        city: String,
+        locality: String?,
+        serviceRadiusKm: Double?,
+        latitude: Double?,
+        longitude: Double?,
+        photos: List<Uri>
+    ): String {
+        val userId = requireSignedIn()
+        require(photos.isNotEmpty()) { "At least one service photo is required." }
+        require(photos.size <= 10) { "You can upload up to 10 service photos." }
+        require(serviceName.trim().length in 3..120) { "Service name must be 3–120 characters." }
+        require(description.trim().length in 20..5000) { "Description must be 20–5000 characters." }
+        require(state.trim().length in 2..80 && city.trim().length in 2..100) { "Enter a valid state and city." }
+        require(pricingType == "quote" || (price != null && price >= 0.0)) { "Enter a valid service price." }
+        require(pricingType != "per_unit" || !priceUnit.isNullOrBlank()) { "Enter the price unit." }
+        require(serviceMode == "online" || (latitude != null && longitude != null)) {
+            "Select the business/service location for in-person services."
+        }
+        require(serviceMode !in listOf("at_customer", "both") || (serviceRadiusKm != null && serviceRadiusKm > 0)) {
+            "Enter the customer-visit service radius."
+        }
+
+        val serviceId = UUID.randomUUID().toString()
+        client.from("service_listings").insert(buildJsonObject {
+            put("id", serviceId)
+            put("business_id", businessId)
+            put("owner_user_id", userId)
+            put("category_slug", categorySlug)
+            put("service_name", serviceName.trim())
+            put("description", description.trim())
+            put("pricing_type", pricingType)
+            put("price", price?.let(::JsonPrimitive) ?: JsonNull)
+            put("price_unit", priceUnit?.trim()?.takeIf(String::isNotEmpty)?.let(::JsonPrimitive) ?: JsonNull)
+            put("currency_code", "INR")
+            put("service_mode", serviceMode)
+            put("country", "India")
+            put("state", state.trim())
+            put("city", city.trim())
+            put("locality", locality?.trim()?.takeIf(String::isNotEmpty)?.let(::JsonPrimitive) ?: JsonNull)
+            put("service_radius_km", serviceRadiusKm?.let(::JsonPrimitive) ?: JsonNull)
+            put("latitude", latitude?.let(::JsonPrimitive) ?: JsonNull)
+            put("longitude", longitude?.let(::JsonPrimitive) ?: JsonNull)
+            put("status", "draft")
+        })
+
+        photos.forEachIndexed { index, uri ->
+            val mime = context.contentResolver.getType(uri) ?: "image/jpeg"
+            val extension = when (mime.lowercase()) {
+                "image/png" -> "png"
+                "image/webp" -> "webp"
+                "image/jpeg", "image/jpg" -> "jpg"
+                else -> error("Only JPG, PNG and WebP photos are supported.")
+            }
+            val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                ?: error("Could not read selected service photo.")
+            require(bytes.isNotEmpty() && bytes.size <= 10 * 1024 * 1024) {
+                "Each service photo must be 10 MB or smaller."
+            }
+            val path = "$serviceId/${UUID.randomUUID()}.$extension"
+            client.storage.from("service-images").upload(path, bytes) {
+                upsert = false
+                contentType = ContentType.parse(mime)
+            }
+            try {
+                client.from("service_images").insert(buildJsonObject {
+                    put("service_id", serviceId)
+                    put("storage_path", path)
+                    put("display_order", index)
+                    put("is_cover", index == 0)
+                })
+            } catch (error: Throwable) {
+                runCatching { client.storage.from("service-images").delete(listOf(path)) }
+                throw error
+            }
+        }
+
+        client.postgrest.rpc("service_submit_for_review", buildJsonObject { put("p_id", serviceId) })
+        return serviceId
+    }
+
+    suspend fun resubmitService(serviceId: String) {
+        client.postgrest.rpc(
+            "service_submit_for_review",
+            buildJsonObject { put("p_id", serviceId) }
+        )
+    }
+
+
+
+    suspend fun getMyServiceImages(serviceId: String): List<Pair<ServiceImage, String>> {
+        requireSignedIn()
+        val images = client.from("service_images").select {
+            filter { eq("service_id", serviceId) }
+            order("display_order", Order.ASCENDING)
+        }.decodeList<ServiceImage>().sortedWith(
+            compareByDescending<ServiceImage> { it.isCover }.thenBy { it.displayOrder }
+        )
+        return images.map { image ->
+            image to client.storage.from("service-images")
+                .createSignedUrl(image.storagePath, 60.minutes)
+        }
+    }
+
+    suspend fun addServicePhotos(context: Context, serviceId: String, photos: List<Uri>) {
+        requireSignedIn()
+        require(photos.isNotEmpty()) { "Select at least one photo." }
+        val existing = client.from("service_images").select {
+            filter { eq("service_id", serviceId) }
+        }.decodeList<ServiceImage>()
+        require(existing.size + photos.size <= 10) { "A service can have up to 10 photos." }
+        var nextOrder = (existing.maxOfOrNull { it.displayOrder } ?: -1) + 1
+        photos.forEach { uri ->
+            val mime = context.contentResolver.getType(uri) ?: "image/jpeg"
+            val extension = when (mime.lowercase()) {
+                "image/png" -> "png"
+                "image/webp" -> "webp"
+                "image/jpeg", "image/jpg" -> "jpg"
+                else -> error("Only JPG, PNG and WebP photos are supported.")
+            }
+            val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                ?: error("Could not read selected service photo.")
+            require(bytes.isNotEmpty() && bytes.size <= 10 * 1024 * 1024) {
+                "Each service photo must be 10 MB or smaller."
+            }
+            val path = "$serviceId/${UUID.randomUUID()}.$extension"
+            client.storage.from("service-images").upload(path, bytes) {
+                upsert = false
+                contentType = ContentType.parse(mime)
+            }
+            try {
+                client.from("service_images").insert(buildJsonObject {
+                    put("service_id", serviceId)
+                    put("storage_path", path)
+                    put("display_order", nextOrder++)
+                    put("is_cover", existing.isEmpty() && nextOrder == 1)
+                })
+            } catch (error: Throwable) {
+                runCatching { client.storage.from("service-images").delete(listOf(path)) }
+                throw error
+            }
+        }
+    }
+
+    suspend fun removeServicePhoto(serviceId: String, image: ServiceImage) {
+        requireSignedIn()
+        val imageId = image.id ?: error("Service photo ID is missing.")
+        val current = client.from("service_images").select {
+            filter { eq("service_id", serviceId) }
+        }.decodeList<ServiceImage>()
+        require(current.size > 1) { "A service must keep at least one photo." }
+        require(current.any { it.id == imageId && it.storagePath == image.storagePath }) {
+            "This photo does not belong to the selected service."
+        }
+        if (image.isCover) {
+            val replacement = current.first { it.id != imageId }
+            client.from("service_images").update(buildJsonObject { put("is_cover", false) }) {
+                filter { eq("id", imageId); eq("service_id", serviceId) }
+            }
+            client.from("service_images").update(buildJsonObject { put("is_cover", true) }) {
+                filter { eq("id", replacement.id ?: error("Replacement photo ID is missing")) }
+            }
+        }
+        client.from("service_images").delete {
+            filter { eq("id", imageId); eq("service_id", serviceId) }
+        }
+        // Metadata removal requeues an active listing before Storage deletion,
+        // so the existing owner-only Storage delete policy remains authoritative.
+        client.storage.from("service-images").delete(listOf(image.storagePath))
+    }
+
+    suspend fun updateBusinessDetails(
+        businessId: String,
+        businessName: String,
+        description: String,
+        businessType: String?,
+        website: String?,
+        state: String,
+        city: String,
+        locality: String?,
+        pincode: String?,
+        latitude: Double?,
+        longitude: Double?
+    ) {
+        requireSignedIn()
+        require((latitude == null) == (longitude == null)) { "Location coordinates are incomplete." }
+        require(businessName.trim().length in 2..120) { "Business name must be 2–120 characters." }
+        require(description.trim().length in 20..3000) { "Business description must be 20–3000 characters." }
+        require(state.trim().length in 2..80 && city.trim().length in 2..100) { "Enter a valid state and city." }
+        require(pincode.isNullOrBlank() || pincode.trim().matches(Regex("^[0-9]{6}$"))) {
+            "PIN code must contain exactly 6 digits."
+        }
+        require(website.isNullOrBlank() || website.trim().matches(Regex("(?i)^https?://[^\\s]+$"))) {
+            "Website must start with http:// or https://."
+        }
+        client.from("service_businesses").update(buildJsonObject {
+            put("business_name", businessName.trim())
+            put("business_description", description.trim())
+            put("business_type", businessType?.trim()?.takeIf(String::isNotEmpty)?.let(::JsonPrimitive) ?: JsonNull)
+            put("website_url", website?.trim()?.takeIf(String::isNotEmpty)?.let(::JsonPrimitive) ?: JsonNull)
+            put("state", state.trim())
+            put("city", city.trim())
+            put("locality", locality?.trim()?.takeIf(String::isNotEmpty)?.let(::JsonPrimitive) ?: JsonNull)
+            put("pincode", pincode?.trim()?.takeIf(String::isNotEmpty)?.let(::JsonPrimitive) ?: JsonNull)
+            put("latitude", latitude?.let(::JsonPrimitive) ?: JsonNull)
+            put("longitude", longitude?.let(::JsonPrimitive) ?: JsonNull)
+        }) {
+            filter { eq("id", businessId) }
+        }
+    }
+
+    suspend fun resubmitBusiness(businessId: String) {
+        client.postgrest.rpc(
+            "service_business_submit_for_review",
+            buildJsonObject { put("p_id", businessId) }
+        )
+    }
+
+    suspend fun updateServiceDetails(
+        serviceId: String,
+        categorySlug: String,
+        serviceName: String,
+        description: String,
+        pricingType: String,
+        price: Double?,
+        priceUnit: String?,
+        serviceMode: String,
+        state: String,
+        city: String,
+        locality: String?,
+        serviceRadiusKm: Double?,
+        latitude: Double?,
+        longitude: Double?
+    ) {
+        requireSignedIn()
+        require((latitude == null) == (longitude == null)) { "Location coordinates are incomplete." }
+        require(serviceMode == "online" || (latitude != null && longitude != null)) {
+            "Select the service location for in-person services."
+        }
+        require(serviceName.trim().length in 3..120) { "Service name must be 3–120 characters." }
+        require(description.trim().length in 20..5000) { "Description must be 20–5000 characters." }
+        require(pricingType in setOf("fixed", "starting_from", "per_unit", "quote")) {
+            "Select a valid pricing type."
+        }
+        require(pricingType == "quote" || (price != null && price >= 0.0)) { "Enter a valid service price." }
+        require(pricingType != "per_unit" || !priceUnit.isNullOrBlank()) { "Enter the price unit." }
+        require(serviceMode in setOf("at_business", "at_customer", "both", "online")) {
+            "Select a valid service mode."
+        }
+        require(state.trim().length in 2..80 && city.trim().length in 2..100) { "Enter a valid state and city." }
+        require(serviceMode !in listOf("at_customer", "both") || (serviceRadiusKm != null && serviceRadiusKm > 0)) {
+            "Enter the customer-visit service radius."
+        }
+        client.from("service_listings").update(buildJsonObject {
+            put("category_slug", categorySlug)
+            put("service_name", serviceName.trim())
+            put("description", description.trim())
+            put("pricing_type", pricingType)
+            put("price", price?.let(::JsonPrimitive) ?: JsonNull)
+            put("price_unit", priceUnit?.trim()?.takeIf(String::isNotEmpty)?.let(::JsonPrimitive) ?: JsonNull)
+            put("service_mode", serviceMode)
+            put("state", state.trim())
+            put("city", city.trim())
+            put("locality", locality?.trim()?.takeIf(String::isNotEmpty)?.let(::JsonPrimitive) ?: JsonNull)
+            put("service_radius_km", serviceRadiusKm?.let(::JsonPrimitive) ?: JsonNull)
+            put("latitude", latitude?.let(::JsonPrimitive) ?: JsonNull)
+            put("longitude", longitude?.let(::JsonPrimitive) ?: JsonNull)
+        }) {
+            filter { eq("id", serviceId) }
+        }
+    }
+
+    suspend fun deleteBusiness(businessId: String) {
+        requireSignedIn()
+        client.postgrest.rpc(
+            "service_owner_delete_business",
+            buildJsonObject { put("p_id", businessId) }
+        ).decodeAs<Boolean>()
+    }
+
+    suspend fun deleteService(serviceId: String) {
+        requireSignedIn()
+        client.postgrest.rpc(
+            "service_owner_delete_listing",
+            buildJsonObject { put("p_id", serviceId) }
+        ).decodeAs<Boolean>()
+    }
+
+    suspend fun isServiceAdmin(): Boolean =
+        client.postgrest.rpc("is_service_admin").decodeAs<Boolean>()
+
+    suspend fun getAdminBusinesses(): List<ServiceBusiness> {
+        requireSignedIn()
+        return client.from("service_admin_businesses").select {
+            filter { eq("status", "pending_approval") }
+            order("created_at", Order.ASCENDING)
+        }.decodeList()
+    }
+
+    suspend fun getAdminListings(): List<ServiceListing> {
+        requireSignedIn()
+        return client.from("service_admin_listings").select {
+            filter { eq("status", "pending_approval") }
+            order("created_at", Order.ASCENDING)
+        }.decodeList()
+    }
+
+    suspend fun getAdminImages(serviceId: String): List<Pair<ServiceImage, String>> {
+        val images = client.from("service_images").select {
+            filter { eq("service_id", serviceId) }
+        }.decodeList<ServiceImage>().sortedWith(
+            compareByDescending<ServiceImage> { it.isCover }.thenBy { it.displayOrder }
+        )
+        return images.map { it to client.storage.from("service-images").createSignedUrl(it.storagePath, 60.minutes) }
+    }
+
+    suspend fun reviewBusiness(id: String, approve: Boolean, reason: String? = null) {
+        client.postgrest.rpc("service_admin_review_business", buildJsonObject {
+            put("p_id", id)
+            put("p_decision", if (approve) "approve" else "reject")
+            put("p_reason", reason?.let(::JsonPrimitive) ?: JsonNull)
+        })
+    }
+
+    suspend fun reviewService(id: String, approve: Boolean, reason: String? = null) {
+        client.postgrest.rpc("service_admin_review_listing", buildJsonObject {
+            put("p_id", id)
+            put("p_decision", if (approve) "approve" else "reject")
+            put("p_reason", reason?.let(::JsonPrimitive) ?: JsonNull)
+        })
+    }
+
+    suspend fun openServiceChat(serviceId: String): String {
+        requireSignedIn()
+        return client.postgrest.rpc(
+            "service_open_chat",
+            buildJsonObject { put("p_service_id", serviceId) }
+        ).decodeAs<String>()
+    }
+
+    private fun requireSignedIn(): String =
+        client.auth.currentUserOrNull()?.id ?: error("Please sign in to Ledger Online.")
+}

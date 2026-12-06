@@ -8,6 +8,9 @@ import com.ledger.app.ui.property.PropertyAccountScreen
 import com.ledger.app.ui.property.PropertyAdminScreen
 import com.ledger.app.ui.property.PropertyEditScreen
 import com.ledger.app.ui.property.PropertyNotificationsScreen
+import com.ledger.app.ui.property.ServiceAddScreen
+import com.ledger.app.ui.property.ServiceDetailScreen
+import com.ledger.app.service.ServiceRepository
 import com.ledger.app.property.PropertyRepository
 
 import coil.Coil
@@ -647,6 +650,8 @@ override fun onNewIntent(intent: Intent) {
                 var showPropertyScreen by remember { mutableStateOf(startupFooterSection == "property") }
                 var showPropertyAddScreen by remember { mutableStateOf(false) }
                 var showAddAnythingScreen by remember { mutableStateOf(false) }
+                var showServiceAddScreen by remember { mutableStateOf(false) }
+                var serviceDetailId by remember { mutableStateOf<String?>(null) }
                 var propertyDetailId by remember { mutableStateOf<String?>(null) }
                 var propertyDetailReturnMode by remember { mutableStateOf<String?>(null) }
                 var propertyAccountMode by remember { mutableStateOf<String?>(null) }
@@ -724,6 +729,8 @@ fun setDailyExpenseScreenVisible(visible: Boolean) {
                     propertyEditId = null
                     showPropertyAddScreen = false
                     showAddAnythingScreen = false
+                    showServiceAddScreen = false
+                    serviceDetailId = null
                     setDailyExpenseScreenVisible(false)
                     showAttendanceScreen = false
                     showStaffAttendanceScreen = false
@@ -932,10 +939,14 @@ fun setDailyExpenseScreenVisible(visible: Boolean) {
                             propertyDetailId != null ||
                             propertyAccountMode != null ||
                             showPropertyAddScreen ||
-                            showAddAnythingScreen
+                            showAddAnythingScreen ||
+                            showServiceAddScreen ||
+                            serviceDetailId != null
                         )
                     ) {
-                        if (propertyDetailId != null) {
+                        if (serviceDetailId != null) {
+                            serviceDetailId = null
+                        } else if (propertyDetailId != null) {
                             propertyDetailId = null
                             propertyAccountMode = propertyDetailReturnMode
                             propertyDetailReturnMode = null
@@ -944,6 +955,7 @@ fun setDailyExpenseScreenVisible(visible: Boolean) {
                             propertyAccountMode = null
                             showPropertyAddScreen = false
                             showAddAnythingScreen = false
+                            showServiceAddScreen = false
                         }
                     } else if (showStaffManagementScreen && selectedStaffId != null) {
                         selectedStaffId = null
@@ -1445,6 +1457,8 @@ LaunchedEffect(showOnePartyReport, selectedReportParty?.id) {
                         propertyAccountMode = null
                         showPropertyAddScreen = false
                         showAddAnythingScreen = false
+                        showServiceAddScreen = false
+                        serviceDetailId = null
                         showPropertyScreen = false
                     }
                     val isPropertyMainPage =
@@ -1452,7 +1466,9 @@ LaunchedEffect(showOnePartyReport, selectedReportParty?.id) {
                         propertyAccountMode == null &&
                         propertyEditId == null &&
                         !showPropertyAddScreen &&
-                        !showAddAnythingScreen
+                        !showAddAnythingScreen &&
+                        !showServiceAddScreen &&
+                        serviceDetailId == null
 
                     val propertyBottomBar: @Composable () -> Unit = {
                         if (isPropertyMainPage) {
@@ -1499,6 +1515,37 @@ LaunchedEffect(showOnePartyReport, selectedReportParty?.id) {
                             onBack = { propertyAccountMode = null },
                             onPropertyClick = { propertyDetailId = it; propertyAccountMode = null },
                             onEditClick = { propertyEditId = it; propertyAccountMode = null },
+                            bottomBar = propertyBottomBar
+                        )
+                        showServiceAddScreen -> ServiceAddScreen(
+                            onBack = { showServiceAddScreen = false },
+                            onSubmitted = {
+                                showServiceAddScreen = false
+                                Toast.makeText(this, "Service submitted for admin approval.", Toast.LENGTH_LONG).show()
+                            },
+                            bottomBar = propertyBottomBar
+                        )
+                        serviceDetailId != null -> ServiceDetailScreen(
+                            serviceId = serviceDetailId!!,
+                            onBack = { serviceDetailId = null },
+                            onEnquire = {
+                                val selectedServiceId = serviceDetailId
+                                if (CloudAuthManager(applicationContext).currentUser() == null) {
+                                    Toast.makeText(this, "Sign in to Ledger Online to enquire about a service.", Toast.LENGTH_SHORT).show()
+                                } else if (!selectedServiceId.isNullOrBlank()) {
+                                    lifecycleScope.launch {
+                                        runCatching { ServiceRepository().openServiceChat(selectedServiceId) }
+                                            .onSuccess { conversationId ->
+                                                serviceDetailId = null
+                                                pendingChatConversationId = conversationId
+                                                openChatSection()
+                                            }
+                                            .onFailure { error ->
+                                                Toast.makeText(this@MainActivity, error.message ?: "Unable to open service enquiry chat.", Toast.LENGTH_LONG).show()
+                                            }
+                                    }
+                                }
+                            },
                             bottomBar = propertyBottomBar
                         )
                         propertyDetailId != null -> PropertyDetailScreen(
@@ -1555,6 +1602,7 @@ LaunchedEffect(showOnePartyReport, selectedReportParty?.id) {
                         )
                         else -> PropertyExploreScreen(
                             onPropertyClick = { propertyDetailId = it },
+                            onServiceClick = { serviceDetailId = it },
                             onSavedClick = {
                                 if (CloudAuthManager(applicationContext).currentUser() == null) Toast.makeText(this, "Sign in to Ledger Online to view saved properties.", Toast.LENGTH_SHORT).show()
                                 else propertyAccountMode = "saved"
@@ -1580,6 +1628,13 @@ LaunchedEffect(showOnePartyReport, selectedReportParty?.id) {
                                     Toast.makeText(this, "Sign in to Ledger Online before adding an item.", Toast.LENGTH_SHORT).show()
                                 } else {
                                     showAddAnythingScreen = true
+                                }
+                            },
+                            onAddServicesClick = {
+                                if (CloudAuthManager(applicationContext).currentUser() == null) {
+                                    Toast.makeText(this, "Sign in to Ledger Online before adding services.", Toast.LENGTH_SHORT).show()
+                                } else {
+                                    showServiceAddScreen = true
                                 }
                             },
                             bottomBar = propertyBottomBar

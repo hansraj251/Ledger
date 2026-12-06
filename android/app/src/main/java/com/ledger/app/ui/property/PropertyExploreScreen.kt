@@ -1,6 +1,12 @@
 package com.ledger.app.ui.property
 
 import android.util.Log
+import android.Manifest
+import android.content.Context
+import android.location.Location
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -43,6 +49,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -50,6 +57,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -68,6 +76,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.ledger.app.property.PropertyRepository
 import com.ledger.app.property.PublicPropertyListing
+import com.ledger.app.service.ServiceRepository
+import com.ledger.app.service.ServiceListing
+import com.ledger.app.service.requestServiceDeviceLocation
 import kotlinx.coroutines.launch
 import java.text.NumberFormat
 import java.util.Locale
@@ -84,6 +95,8 @@ fun PropertyExploreScreen(
     onPropertyClick: (String) -> Unit = {},
     onAddPropertyClick: () -> Unit = {},
     onAddAnythingClick: () -> Unit = {},
+    onAddServicesClick: () -> Unit = {},
+    onServiceClick: (String) -> Unit = {},
     onSavedClick: () -> Unit = {},
     onMyPropertiesClick: () -> Unit = {},
     onAdminClick: () -> Unit = {},
@@ -91,7 +104,16 @@ fun PropertyExploreScreen(
     bottomBar: @Composable () -> Unit = {}
 ) {
     val repository = remember { PropertyRepository() }
+    val serviceRepository = remember { ServiceRepository() }
     var listings by remember { mutableStateOf<List<PublicPropertyListing>>(emptyList()) }
+    var serviceListings by remember { mutableStateOf<List<ServiceListing>>(emptyList()) }
+    var serviceLoading by remember { mutableStateOf(false) }
+    var serviceError by remember { mutableStateOf<String?>(null) }
+    var nearbyLatitude by remember { mutableStateOf<Double?>(null) }
+    var nearbyLongitude by remember { mutableStateOf<Double?>(null) }
+    var nearbyEnabled by remember { mutableStateOf(false) }
+    var nearbyRadius by remember { mutableStateOf(25f) }
+    val context = LocalContext.current
     var loading by remember { mutableStateOf(true) }
     var loadingMore by remember { mutableStateOf(false) }
     var hasMore by remember { mutableStateOf(true) }
@@ -120,6 +142,26 @@ fun PropertyExploreScreen(
 
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     val pageSize = 10
+    val nearbyPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { result ->
+        if (result[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+            result[Manifest.permission.ACCESS_COARSE_LOCATION] == true
+        ) {
+            requestServiceDeviceLocation(context) { location ->
+                if (location != null) {
+                    nearbyLatitude = location.latitude
+                    nearbyLongitude = location.longitude
+                    nearbyEnabled = true
+                    refreshCounter++
+                } else {
+                    serviceError = "Could not obtain your current location. Try again outdoors."
+                }
+            }
+        } else {
+            serviceError = "Location permission was not granted."
+        }
+    }
 
     LaunchedEffect(Unit) {
         runCatching { repository.isPropertyAdmin() }
@@ -143,36 +185,72 @@ fun PropertyExploreScreen(
         hasMore = true
         listState.requestScrollToItem(0)
 
-        val result = runCatching {
-            kotlinx.coroutines.withTimeoutOrNull(15_000L) {
-                repository.getPublicListingsPage(
-                offset = 0,
-                pageSize = pageSize,
-                search = search.trim(),
-                listingType = listingType,
-                listingKind = listingKind,
-                category = category,
-                state = stateFilter.trim(),
-                city = cityFilter.trim(),
-                propertyType = propertyTypeFilter.trim(),
-                minPrice = minPrice.toDoubleOrNull(),
-                maxPrice = maxPrice.toDoubleOrNull(),
-                minBedrooms = bedroomsFilter.toIntOrNull(),
-                sortOrder = sortOrder
-            )
-            } ?: error("Property request timed out after 15 seconds.")
-        }.onSuccess {
-        }.onFailure {
-        }
-
-        if (requestGeneration == currentGeneration) {
-            result.onSuccess { page ->
-                listings = page
-                hasMore = page.size == pageSize
-            }.onFailure {
-                error = it.message ?: "Unable to load properties."
-            }
+        if (listingKind == "services") {
+            listings = emptyList()
+            hasMore = false
             loading = false
+        } else {
+            val result = runCatching {
+                kotlinx.coroutines.withTimeoutOrNull(15_000L) {
+                    repository.getPublicListingsPage(
+                        offset = 0,
+                        pageSize = pageSize,
+                        search = search.trim(),
+                        listingType = listingType,
+                        listingKind = listingKind,
+                        category = category,
+                        state = stateFilter.trim(),
+                        city = cityFilter.trim(),
+                        propertyType = propertyTypeFilter.trim(),
+                        minPrice = minPrice.toDoubleOrNull(),
+                        maxPrice = maxPrice.toDoubleOrNull(),
+                        minBedrooms = bedroomsFilter.toIntOrNull(),
+                        sortOrder = sortOrder
+                    )
+                } ?: error("Property request timed out after 15 seconds.")
+            }
+            if (requestGeneration == currentGeneration) {
+                result.onSuccess { page ->
+                    listings = page
+                    hasMore = page.size == pageSize
+                }.onFailure {
+                    error = it.message ?: "Unable to load properties."
+                }
+                loading = false
+            }
+        }
+    }
+
+    LaunchedEffect(search, listingKind, stateFilter, cityFilter, refreshCounter, nearbyEnabled, nearbyLatitude, nearbyLongitude, nearbyRadius) {
+        if (listingKind == "all" || listingKind == "services") {
+            serviceLoading = true
+            serviceError = null
+            runCatching {
+                if (nearbyEnabled && nearbyLatitude != null && nearbyLongitude != null) {
+                    serviceRepository.getNearbyListings(
+                        nearbyLatitude!!, nearbyLongitude!!, nearbyRadius.toDouble()
+                    ).filter { item ->
+                        (search.isBlank() || item.serviceName.contains(search, true) ||
+                            item.description.contains(search, true) ||
+                            item.businessName.orEmpty().contains(search, true)) &&
+                            (stateFilter.isBlank() || item.state.contains(stateFilter, true)) &&
+                            (cityFilter.isBlank() || item.city.contains(cityFilter, true))
+                    }
+                } else {
+                    serviceRepository.getPublicListings(
+                        search = search.trim(),
+                        state = stateFilter.trim(),
+                        city = cityFilter.trim(),
+                        limit = 60
+                    )
+                }
+            }.onSuccess { serviceListings = it }
+                .onFailure { serviceError = it.message ?: "Unable to load services." }
+            serviceLoading = false
+        } else {
+            serviceListings = emptyList()
+            serviceLoading = false
+            serviceError = null
         }
     }
 
@@ -189,6 +267,7 @@ fun PropertyExploreScreen(
             )
         }.collect { (lastVisibleIndex, currentSize, isLoading) ->
             if (
+                listingKind != "services" &&
                 !isLoading &&
                 !loadingMore &&
                 hasMore &&
@@ -244,6 +323,10 @@ fun PropertyExploreScreen(
         maxPrice = ""
         bedroomsFilter = ""
         sortOrder = "newest"
+        nearbyEnabled = false
+        nearbyLatitude = null
+        nearbyLongitude = null
+        nearbyRadius = 25f
     }
 
     Scaffold(bottomBar = bottomBar) { scaffoldPadding ->
@@ -258,7 +341,7 @@ fun PropertyExploreScreen(
                     onValueChange = { search = it },
                     modifier = Modifier.weight(1f),
                     singleLine = true,
-                    placeholder = { Text(if (listingKind == "item") "Search anything" else "Search listings") },
+                    placeholder = { Text(when (listingKind) { "item" -> "Search anything"; "services" -> "Search services"; else -> "Search listings" }) },
                     leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
                     shape = RoundedCornerShape(16.dp),
                     colors = OutlinedTextFieldDefaults.colors(
@@ -304,6 +387,11 @@ fun PropertyExploreScreen(
                             text = { Text("Add Anything") },
                             leadingIcon = { Icon(Icons.Outlined.Category, null) },
                             onClick = { menuExpanded = false; onAddAnythingClick() }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Add Services") },
+                            leadingIcon = { Icon(Icons.Outlined.Category, null) },
+                            onClick = { menuExpanded = false; onAddServicesClick() }
                         )
                         DropdownMenuItem(
                             text = { Text("Saved") },
@@ -355,6 +443,7 @@ fun PropertyExploreScreen(
                                 when (listingKind) {
                                     "property" -> "Properties"
                                     "item" -> "Other Items"
+                                    "services" -> "Services"
                                     else -> "All"
                                 },
                                 color = PropertyText,
@@ -404,6 +493,17 @@ fun PropertyExploreScreen(
                                 bedroomsFilter = ""
                             }
                         )
+                        DropdownMenuItem(
+                            text = { Text("Services") },
+                            onClick = {
+                                listingKindMenuExpanded = false
+                                listingKind = "services"
+                                listingType = "all"
+                                category = "all"
+                                propertyTypeFilter = ""
+                                bedroomsFilter = ""
+                            }
+                        )
                     }
                 }
 
@@ -434,7 +534,50 @@ fun PropertyExploreScreen(
                     ).padding(12.dp),
                     verticalArrangement = Arrangement.spacedBy(7.dp)
                 ) {
-                    if (listingKind != "item") {
+                    if (listingKind == "services") {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("Nearby services", fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    if (nearbyEnabled) "Showing services within ${nearbyRadius.toInt()} km"
+                                    else "Use your location to find nearby providers",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = PropertyMuted
+                                )
+                            }
+                            TextButton(onClick = {
+                                nearbyPermissionLauncher.launch(
+                                    arrayOf(
+                                        Manifest.permission.ACCESS_FINE_LOCATION,
+                                        Manifest.permission.ACCESS_COARSE_LOCATION
+                                    )
+                                )
+                            }) { Text(if (nearbyEnabled) "Refresh location" else "Use location") }
+                        }
+                        if (nearbyEnabled) {
+                            Slider(
+                                value = nearbyRadius,
+                                onValueChange = { nearbyRadius = it },
+                                valueRange = 1f..100f,
+                                onValueChangeFinished = { refreshCounter++ }
+                            )
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text("1 km", style = MaterialTheme.typography.labelSmall)
+                                Text("${nearbyRadius.toInt()} km", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                                Text("100 km", style = MaterialTheme.typography.labelSmall)
+                            }
+                            TextButton(onClick = {
+                                nearbyEnabled = false
+                                nearbyLatitude = null
+                                nearbyLongitude = null
+                                refreshCounter++
+                            }) { Text("Turn off nearby search") }
+                        }
+                        HorizontalDivider()
+                    }
+                    if (listingKind == "services") {
+                        Text("Services are filtered by search, state and city.", style = MaterialTheme.typography.bodySmall, color = PropertyMuted)
+                    } else if (listingKind != "item") {
                         Text("Category", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             FilterChoice("All", category == "all") { category = "all" }
@@ -458,7 +601,7 @@ fun PropertyExploreScreen(
                         OutlinedTextField(cityFilter, { cityFilter = it }, Modifier.weight(1f),
                             singleLine = true, shape = RoundedCornerShape(12.dp), label = { Text("City") })
                     }
-                    if (listingKind != "item") {
+                    if (listingKind != "item" && listingKind != "services") {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -482,17 +625,19 @@ fun PropertyExploreScreen(
                             )
                         }
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (listingKind != "services") Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(minPrice, { minPrice = it.filter { c -> c.isDigit() || c == '.' } },
                             Modifier.weight(1f), singleLine = true, shape = RoundedCornerShape(12.dp), label = { Text("Min price (INR)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
                         OutlinedTextField(maxPrice, { maxPrice = it.filter { c -> c.isDigit() || c == '.' } },
                             Modifier.weight(1f), singleLine = true, shape = RoundedCornerShape(12.dp), label = { Text("Max price (INR)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
                     }
-                    Text("Sort by", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        FilterChoice("Newest", sortOrder == "newest") { sortOrder = "newest" }
-                        FilterChoice("Price ↑", sortOrder == "price_low") { sortOrder = "price_low" }
-                        FilterChoice("Price ↓", sortOrder == "price_high") { sortOrder = "price_high" }
+                    if (listingKind != "services") {
+                        Text("Sort by", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            FilterChoice("Newest", sortOrder == "newest") { sortOrder = "newest" }
+                            FilterChoice("Price ↑", sortOrder == "price_low") { sortOrder = "price_low" }
+                            FilterChoice("Price ↓", sortOrder == "price_high") { sortOrder = "price_high" }
+                        }
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                         TextButton(onClick = ::clearFilters) { Text("Clear all") }
@@ -501,10 +646,10 @@ fun PropertyExploreScreen(
             }
             Spacer(Modifier.height(6.dp))
             when {
-                loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                (loading || (listingKind == "services" && serviceLoading)) -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator()
                 }
-                error != null -> Column(
+                error != null || (listingKind == "services" && serviceError != null) -> Column(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 32.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -524,7 +669,7 @@ fun PropertyExploreScreen(
                         }
                     }
                     Text(
-                        "You're offline or connection is unavailable",
+                        if (listingKind == "services") serviceError ?: error.orEmpty() else "You're offline or connection is unavailable",
                         fontWeight = FontWeight.SemiBold,
                         color = PropertyText
                     )
@@ -540,8 +685,12 @@ fun PropertyExploreScreen(
                         Text("Retry")
                     }
                 }
-                listings.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text(if (listingKind == "item") "No matching items found." else "No matching listings found.")
+                listings.isEmpty() && serviceListings.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text(when (listingKind) {
+                        "item" -> "No matching items found."
+                        "services" -> "No matching services found."
+                        else -> "No matching listings found."
+                    })
                 }
                 else -> LazyColumn(
                     state = listState,
@@ -549,11 +698,23 @@ fun PropertyExploreScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                     contentPadding = PaddingValues(top = 2.dp, bottom = 18.dp)
                 ) {
-                    items(listings, key = { it.id }) { listing ->
-                        PropertyListingCard(
-                            listing = listing,
-                            repository = repository,
-                            onClick = { onPropertyClick(listing.id) }
+                    if (listingKind != "services") {
+                        items(listings, key = { "property-${it.id}" }) { listing ->
+                            PropertyListingCard(
+                                listing = listing,
+                                repository = repository,
+                                onClick = { onPropertyClick(listing.id) }
+                            )
+                        }
+                    }
+                    if (listingKind == "all" && serviceListings.isNotEmpty()) {
+                        item { Text("Services", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = PropertyText) }
+                    }
+                    items(serviceListings, key = { "service-${it.id}" }) { service ->
+                        ServiceListingCard(
+                            listing = service,
+                            repository = serviceRepository,
+                            onClick = { onServiceClick(service.id) }
                         )
                     }
 
@@ -711,6 +872,77 @@ private fun PropertyListingCard(
                 }
             }
             Icon(Icons.AutoMirrored.Outlined.ArrowForward, contentDescription = "Open property",
+                tint = Color(0xFF8792A5), modifier = Modifier.size(21.dp))
+        }
+    }
+}
+
+
+@Composable
+private fun ServiceListingCard(
+    listing: ServiceListing,
+    repository: ServiceRepository,
+    onClick: () -> Unit
+) {
+    var imageUrl by remember(listing.id) { mutableStateOf<String?>(null) }
+    LaunchedEffect(listing.id) {
+        runCatching { repository.getPublicImages(listing.id).firstOrNull()?.second }
+            .onSuccess { imageUrl = it }
+    }
+    val priceText = when (listing.pricingType) {
+        "quote" -> "Contact for price"
+        "starting_from" -> "Starting from " + (listing.price?.let {
+            NumberFormat.getCurrencyInstance(Locale("en", "IN")).format(it)
+        } ?: "Contact for price")
+        "per_unit" -> (listing.price?.let {
+            NumberFormat.getCurrencyInstance(Locale("en", "IN")).format(it)
+        } ?: "Contact for price") + " / " + listing.priceUnit.orEmpty()
+        else -> listing.price?.let {
+            NumberFormat.getCurrencyInstance(Locale("en", "IN")).format(it)
+        } ?: "Contact for price"
+    }
+    Card(
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
+        shape = RoundedCornerShape(19.dp),
+        colors = CardDefaults.cardColors(containerColor = Color.White),
+        border = BorderStroke(1.dp, Color(0xFFE9ECF2)),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 15.dp, vertical = 15.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (imageUrl != null) {
+                AsyncImage(
+                    model = imageUrl,
+                    contentDescription = "Service photo",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.size(104.dp, 112.dp).clip(RoundedCornerShape(14.dp))
+                )
+            } else {
+                Surface(Modifier.size(104.dp, 112.dp), shape = RoundedCornerShape(14.dp),
+                    color = Color(0xFFF0F5FF)) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(Icons.Outlined.Category, null, tint = PropertyBlue, modifier = Modifier.size(28.dp))
+                    }
+                }
+            }
+            Column(Modifier.weight(1f).padding(start = 14.dp, end = 8.dp)) {
+                Text("SERVICE • ${listing.categoryName ?: listing.categorySlug.replace('_', ' ')}",
+                    color = PropertyBlue, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold,
+                    maxLines = 1)
+                Spacer(Modifier.height(3.dp))
+                Text(listing.serviceName, color = PropertyText, fontWeight = FontWeight.SemiBold,
+                    style = MaterialTheme.typography.titleMedium, maxLines = 2)
+                Text(listing.businessName.orEmpty(), color = PropertyMuted,
+                    style = MaterialTheme.typography.bodySmall, maxLines = 1)
+                Text(listOfNotNull(listing.locality, listing.city, listing.state).joinToString(", "),
+                    color = PropertyMuted, style = MaterialTheme.typography.bodySmall, maxLines = 1)
+                Spacer(Modifier.height(5.dp))
+                Text(priceText, color = PropertyText, style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold, maxLines = 1)
+            }
+            Icon(Icons.AutoMirrored.Outlined.ArrowForward, contentDescription = "Open service",
                 tint = Color(0xFF8792A5), modifier = Modifier.size(21.dp))
         }
     }

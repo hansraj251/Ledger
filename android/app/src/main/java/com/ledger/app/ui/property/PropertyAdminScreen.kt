@@ -50,6 +50,9 @@ import com.ledger.app.property.PropertyAdminListing
 import com.ledger.app.property.PropertyAdminReport
 import com.ledger.app.property.PublicPropertyListing
 import com.ledger.app.property.PropertyRepository
+import com.ledger.app.service.ServiceRepository
+import com.ledger.app.service.ServiceBusiness
+import com.ledger.app.service.ServiceListing
 import kotlinx.coroutines.launch
 import java.text.NumberFormat
 import java.util.Locale
@@ -61,6 +64,7 @@ fun PropertyAdminScreen(
     onPropertyClick: (String) -> Unit = {}
 ) {
     val repository = remember { PropertyRepository() }
+    val serviceRepository = remember { ServiceRepository() }
     val scope = rememberCoroutineScope()
     var pending by remember { mutableStateOf<List<PropertyAdminListing>>(emptyList()) }
     var reports by remember { mutableStateOf<List<PropertyAdminReport>>(emptyList()) }
@@ -73,6 +77,11 @@ fun PropertyAdminScreen(
     var rejectTarget by remember { mutableStateOf<PropertyAdminListing?>(null) }
     var rejectionReason by remember { mutableStateOf("") }
     var selectedTab by remember { mutableStateOf("pending") }
+    var pendingServiceBusinesses by remember { mutableStateOf<List<ServiceBusiness>>(emptyList()) }
+    var pendingServices by remember { mutableStateOf<List<ServiceListing>>(emptyList()) }
+    var servicePhotos by remember { mutableStateOf<Map<String, List<String>>>(emptyMap()) }
+    var serviceRejectTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var isServicesAdmin by remember { mutableStateOf(false) }
 
     fun load() {
         scope.launch {
@@ -80,6 +89,20 @@ fun PropertyAdminScreen(
             error = null
             runCatching {
                 if (!repository.isPropertyAdmin()) error("This account is not an active Property Admin.")
+                isServicesAdmin = runCatching { serviceRepository.isServiceAdmin() }.getOrDefault(false)
+                if (isServicesAdmin) {
+                    pendingServiceBusinesses = serviceRepository.getAdminBusinesses()
+                    pendingServices = serviceRepository.getAdminListings()
+                    servicePhotos = pendingServices.associate { item ->
+                        item.id to runCatching {
+                            serviceRepository.getAdminImages(item.id).map { it.second }
+                        }.getOrDefault(emptyList())
+                    }
+                } else {
+                    pendingServiceBusinesses = emptyList()
+                    pendingServices = emptyList()
+                    servicePhotos = emptyMap()
+                }
                 pending = repository.getAdminPendingListings()
                 reports = repository.getAdminReports()
                 val listingMap = mutableMapOf<String, PropertyAdminListing>()
@@ -143,6 +166,34 @@ fun PropertyAdminScreen(
                 }) { Text("Reject", color = MaterialTheme.colorScheme.error) }
             },
             dismissButton = { TextButton(onClick = { rejectTarget = null; rejectionReason = "" }) { Text("Cancel") } }
+        )
+    }
+
+    serviceRejectTarget?.let { target ->
+        var reason by remember(target) { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { serviceRejectTarget = null },
+            title = { Text("Reject ${target.second}") },
+            text = {
+                OutlinedTextField(
+                    value = reason,
+                    onValueChange = { reason = it.take(1000) },
+                    label = { Text("Rejection reason (minimum 5 characters)") },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                TextButton(enabled = reason.trim().length >= 5, onClick = {
+                    val (id, kind) = target
+                    val note = reason.trim()
+                    serviceRejectTarget = null
+                    runAction(id) {
+                        if (kind == "business") serviceRepository.reviewBusiness(id, false, note)
+                        else serviceRepository.reviewService(id, false, note)
+                    }
+                }) { Text("Reject", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { serviceRejectTarget = null }) { Text("Cancel") } }
         )
     }
 
@@ -247,6 +298,24 @@ fun PropertyAdminScreen(
                 }
             }
 
+            if (isServicesAdmin) {
+                Spacer(Modifier.height(8.dp))
+                Surface(
+                    modifier = Modifier.fillMaxWidth().clickable { selectedTab = "services" },
+                    shape = RoundedCornerShape(14.dp),
+                    color = if (selectedTab == "services") MaterialTheme.colorScheme.primaryContainer else Color.White,
+                    border = BorderStroke(
+                        if (selectedTab == "services") 1.5.dp else 1.dp,
+                        if (selectedTab == "services") MaterialTheme.colorScheme.primary else Color(0xFFE0E4EB)
+                    )
+                ) {
+                    Row(Modifier.padding(13.dp), horizontalArrangement = Arrangement.Center) {
+                        Text("Services • Businesses ${pendingServiceBusinesses.size} • Listings ${pendingServices.size}",
+                            fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+
             Spacer(Modifier.height(12.dp))
             when {
                 loading -> Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) { CircularProgressIndicator() }
@@ -256,6 +325,64 @@ fun PropertyAdminScreen(
                 )
                 selectedTab == "pending" && pending.isEmpty() -> Text("No properties are awaiting approval.")
                 selectedTab == "reports" && reports.isEmpty() -> Text("No open property reports.")
+                selectedTab == "services" && pendingServiceBusinesses.isEmpty() && pendingServices.isEmpty() ->
+                    Text("No service businesses or listings are awaiting approval.")
+                selectedTab == "services" -> LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (pendingServiceBusinesses.isNotEmpty()) {
+                        item { Text("Business Profiles", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) }
+                        items(pendingServiceBusinesses, key = { "business-${it.id}" }) { business ->
+                            Surface(Modifier.fillMaxWidth(), color = Color.White, shape = MaterialTheme.shapes.large,
+                                border = BorderStroke(1.dp, Color(0xFFE7EAF0))) {
+                                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                                    Text(business.businessName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                    Text(listOfNotNull(business.locality, business.city, business.state).joinToString(", "))
+                                    Text(business.businessType.orEmpty(), style = MaterialTheme.typography.bodySmall)
+                                    Text(business.businessDescription, style = MaterialTheme.typography.bodySmall)
+                                    if (busyId == business.id) CircularProgressIndicator()
+                                    else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Button(onClick = { runAction(business.id) { serviceRepository.reviewBusiness(business.id, true) } }) { Text("Approve") }
+                                        TextButton(onClick = { serviceRejectTarget = business.id to "business" }) {
+                                            Text("Reject", color = MaterialTheme.colorScheme.error)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if (pendingServices.isNotEmpty()) {
+                        item { Text("Service Listings", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) }
+                        items(pendingServices, key = { "service-${it.id}" }) { item ->
+                            Surface(Modifier.fillMaxWidth(), color = Color.White, shape = MaterialTheme.shapes.large,
+                                border = BorderStroke(1.dp, Color(0xFFE7EAF0))) {
+                                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                                    Text(item.serviceName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                    Text("${item.categorySlug.replace('_', ' ')} • ${item.city}, ${item.state}")
+                                    Text(when (item.pricingType) {
+                                        "quote" -> "Contact for price"
+                                        "starting_from" -> "Starting from ₹${item.price ?: 0.0}"
+                                        "per_unit" -> "₹${item.price ?: 0.0} / ${item.priceUnit.orEmpty()}"
+                                        else -> "₹${item.price ?: 0.0}"
+                                    })
+                                    Text(item.description, style = MaterialTheme.typography.bodySmall)
+                                    val urls = servicePhotos[item.id].orEmpty()
+                                    if (urls.isNotEmpty()) LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        items(urls) { url ->
+                                            AsyncImage(model = url, contentDescription = "Service photo",
+                                                modifier = Modifier.height(112.dp).width(120.dp))
+                                        }
+                                    } else Text("No service photos available", color = MaterialTheme.colorScheme.error)
+                                    if (busyId == item.id) CircularProgressIndicator()
+                                    else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Button(onClick = { runAction(item.id) { serviceRepository.reviewService(item.id, true) } }) { Text("Approve") }
+                                        TextButton(onClick = { serviceRejectTarget = item.id to "service" }) {
+                                            Text("Reject", color = MaterialTheme.colorScheme.error)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
                 selectedTab == "pending" -> LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     items(pending, key = { it.id }) { item ->
                         Surface(Modifier.fillMaxWidth(), color = Color.White, shape = MaterialTheme.shapes.large,

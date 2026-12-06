@@ -10,6 +10,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -27,11 +28,13 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import com.ledger.app.service.ServiceBusiness
 import com.ledger.app.service.ServiceCategory
 import com.ledger.app.service.ServiceRepository
@@ -93,7 +96,9 @@ fun ServiceAddScreen(
 
     val photoPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.PickMultipleVisualMedia(10)
-    ) { photos = it.take(10) }
+    ) { selected ->
+        photos = (photos + selected).distinct().take(10)
+    }
 
     fun reload() {
         scope.launch {
@@ -126,7 +131,7 @@ fun ServiceAddScreen(
                 runCatching { repository.addServicePhotos(context, target.id, uris.take(10)) }
                     .onSuccess {
                         info = "Photos updated. The service has been sent for admin re-approval."
-                        servicePhotoItems = repository.getMyServiceImages(target.id)
+                        servicePhotoItems = repository.refreshMyServiceImages(context, target.id)
                         reload()
                     }
                     .onFailure { photoManagerError = it.message ?: "Unable to upload photos." }
@@ -262,6 +267,9 @@ fun ServiceAddScreen(
         var eCategoryExpanded by remember(target.id) { mutableStateOf(false) }
         AlertDialog(
             onDismissRequest = { if (!busy) editingService = null },
+            shape = RoundedCornerShape(26.dp),
+            containerColor = androidx.compose.ui.graphics.Color.White,
+            tonalElevation = 6.dp,
             title = { Text("Edit Service Listing", fontWeight = FontWeight.Bold) },
             text = {
                 Column(
@@ -271,70 +279,89 @@ fun ServiceAddScreen(
                     Text("Changes to an approved service will require admin re-approval.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Box {
-                        OutlinedButton(onClick = { eCategoryExpanded = true },
-                            modifier = Modifier.fillMaxWidth()) {
-                            Text(categories.firstOrNull { it.slug == eCategory }?.name ?: "Select category")
-                        }
-                        DropdownMenu(eCategoryExpanded, { eCategoryExpanded = false }) {
-                            categories.forEach { category ->
-                                DropdownMenuItem(
-                                    text = { Text(category.name) },
-                                    onClick = { eCategory = category.slug; eCategoryExpanded = false }
-                                )
-                            }
-                        }
+                    OutlinedButton(
+                        onClick = { eCategoryExpanded = true },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Text(categories.firstOrNull { it.slug == eCategory }?.name ?: "Select category")
                     }
                     OutlinedTextField(eName, { eName = it }, Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp),
                         label = { Text("Service name") }, singleLine = true)
                     OutlinedTextField(eDescription, { eDescription = it }, Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp),
                         label = { Text("Description") }, minLines = 3)
                     Text("Pricing", fontWeight = FontWeight.SemiBold)
-                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
                         listOf("quote" to "Quote", "fixed" to "Fixed",
                             "starting_from" to "From", "per_unit" to "Per unit").forEach { (value, label) ->
                             FilterChip(selected = ePricing == value, onClick = { ePricing = value }, label = { Text(label) })
                         }
                     }
-                    if (ePricing != "quote") {
-                        OutlinedTextField(ePrice, { ePrice = it.filter { c -> c.isDigit() || c == '.' } },
-                            Modifier.fillMaxWidth(), label = { Text("Price (INR)") }, singleLine = true)
-                    }
-                    if (ePricing == "per_unit") {
-                        OutlinedTextField(eUnit, { eUnit = it }, Modifier.fillMaxWidth(),
-                            label = { Text("Price unit") }, singleLine = true)
-                    }
                     Text("Service delivery", fontWeight = FontWeight.SemiBold)
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
                         listOf("at_customer" to "At customer", "at_business" to "At business",
                             "both" to "Both", "online" to "Online").forEach { (value, label) ->
                             FilterChip(selected = eMode == value, onClick = { eMode = value }, label = { Text(label) })
                         }
                     }
-                    OutlinedTextField(eState, {
-                        eState = it
-                        if (it != target.state) {
-                            editingServiceLatitude = null
-                            editingServiceLongitude = null
+                    if (ePricing != "quote") {
+                        OutlinedTextField(ePrice, { ePrice = it.filter { c -> c.isDigit() || c == '.' } },
+                            Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp),
+                            label = { Text("Price (INR)") }, singleLine = true)
+                    }
+                    if (ePricing == "per_unit") {
+                        OutlinedTextField(eUnit, { eUnit = it }, Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(14.dp),
+                            label = { Text("Price unit") }, singleLine = true)
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedTextField(eState, {
+                            eState = it
+                            if (it != target.state) {
+                                editingServiceLatitude = null
+                                editingServiceLongitude = null
+                            }
+                        }, Modifier.weight(1f), shape = RoundedCornerShape(14.dp),
+                            label = { Text("State") }, singleLine = true)
+                        OutlinedTextField(eCity, {
+                            eCity = it
+                            if (it != target.city) {
+                                editingServiceLatitude = null
+                                editingServiceLongitude = null
+                            }
+                        }, Modifier.weight(1f), shape = RoundedCornerShape(14.dp),
+                            label = { Text("City") }, singleLine = true)
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedTextField(eLocality, {
+                            eLocality = it
+                            if (it != target.locality.orEmpty()) {
+                                editingServiceLatitude = null
+                                editingServiceLongitude = null
+                            }
+                        }, Modifier.weight(1f), shape = RoundedCornerShape(14.dp),
+                            label = { Text("Locality") }, singleLine = true)
+                        if (eMode == "at_customer" || eMode == "both") {
+                            OutlinedTextField(eRadius, { eRadius = it.filter(Char::isDigit).take(4) },
+                                Modifier.weight(1f), shape = RoundedCornerShape(14.dp),
+                                label = { Text("Radius") }, singleLine = true)
+                        } else {
+                            Spacer(Modifier.weight(1f))
                         }
-                    }, Modifier.fillMaxWidth(), label = { Text("State") }, singleLine = true)
-                    OutlinedTextField(eCity, {
-                        eCity = it
-                        if (it != target.city) {
-                            editingServiceLatitude = null
-                            editingServiceLongitude = null
-                        }
-                    }, Modifier.fillMaxWidth(), label = { Text("City") }, singleLine = true)
-                    OutlinedTextField(eLocality, {
-                        eLocality = it
-                        if (it != target.locality.orEmpty()) {
-                            editingServiceLatitude = null
-                            editingServiceLongitude = null
-                        }
-                    }, Modifier.fillMaxWidth(), label = { Text("Locality") }, singleLine = true)
-                    if (eMode == "at_customer" || eMode == "both") {
-                        OutlinedTextField(eRadius, { eRadius = it.filter(Char::isDigit).take(4) },
-                            Modifier.fillMaxWidth(), label = { Text("Customer visit radius (km)") }, singleLine = true)
                     }
                     if (eMode != "online") {
                         OutlinedButton(onClick = {
@@ -387,12 +414,64 @@ fun ServiceAddScreen(
                 TextButton(onClick = { editingService = null }, enabled = !busy) { Text("Cancel") }
             }
         )
+        if (eCategoryExpanded) {
+            AlertDialog(
+                onDismissRequest = { eCategoryExpanded = false },
+                shape = RoundedCornerShape(26.dp),
+                containerColor = androidx.compose.ui.graphics.Color.White,
+                tonalElevation = 6.dp,
+                title = { Text("Select category", fontWeight = FontWeight.Bold) },
+                text = {
+                    Column(
+                        Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        categories.forEach { category ->
+                            Surface(
+                                modifier = Modifier.fillMaxWidth().clickable {
+                                    eCategory = category.slug
+                                    eCategoryExpanded = false
+                                },
+                                shape = RoundedCornerShape(14.dp),
+                                color = if (eCategory == category.slug)
+                                    androidx.compose.ui.graphics.Color(0xFFFFF8E7)
+                                else androidx.compose.ui.graphics.Color(0xFFF7F8FA),
+                                border = androidx.compose.foundation.BorderStroke(
+                                    1.dp,
+                                    if (eCategory == category.slug)
+                                        androidx.compose.ui.graphics.Color(0xFFD4AF37)
+                                    else androidx.compose.ui.graphics.Color(0xFFE8EAF0)
+                                )
+                            ) {
+                                Row(
+                                    Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 13.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(category.name, modifier = Modifier.weight(1f),
+                                        fontWeight = if (eCategory == category.slug) FontWeight.SemiBold else FontWeight.Normal)
+                                    if (eCategory == category.slug) {
+                                        Text("Selected", color = androidx.compose.ui.graphics.Color(0xFF9A741C),
+                                            style = MaterialTheme.typography.labelMedium)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { eCategoryExpanded = false }) { Text("Close") }
+                }
+            )
+        }
     }
 
     deletingBusiness?.let { target ->
         AlertDialog(
             onDismissRequest = { deletingBusiness = null },
-            title = { Text("Permanently delete business?") },
+            shape = RoundedCornerShape(26.dp),
+            containerColor = androidx.compose.ui.graphics.Color.White,
+            tonalElevation = 6.dp,
+            title = { Text("Permanently delete business?", fontWeight = FontWeight.Bold) },
             text = { Text("Permanently delete “${target.businessName}”, all its service listings and their photos? This action cannot be undone.") },
             confirmButton = {
                 TextButton(onClick = {
@@ -416,7 +495,10 @@ fun ServiceAddScreen(
     deletingService?.let { target ->
         AlertDialog(
             onDismissRequest = { deletingService = null },
-            title = { Text("Remove service listing?") },
+            shape = RoundedCornerShape(26.dp),
+            containerColor = androidx.compose.ui.graphics.Color.White,
+            tonalElevation = 6.dp,
+            title = { Text("Remove service listing?", fontWeight = FontWeight.Bold) },
             text = { Text("“${target.serviceName}” will be archived and hidden from the public marketplace. Its record and photos will be retained.") },
             confirmButton = {
                 TextButton(onClick = {
@@ -439,6 +521,9 @@ fun ServiceAddScreen(
     photoManagerService?.let { target ->
         AlertDialog(
             onDismissRequest = { if (!busy) photoManagerService = null },
+            shape = RoundedCornerShape(26.dp),
+            containerColor = androidx.compose.ui.graphics.Color.White,
+            tonalElevation = 6.dp,
             title = { Text("Manage service photos", fontWeight = FontWeight.Bold) },
             text = {
                 Column(
@@ -461,8 +546,16 @@ fun ServiceAddScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                AsyncImage(signedUrl, contentDescription = null,
-                                    modifier = Modifier.size(72.dp))
+                                AsyncImage(
+                                    model = ImageRequest.Builder(context)
+                                        .data(signedUrl)
+                                        .memoryCacheKey("service-photo:${image.storagePath}")
+                                        .diskCacheKey("service-photo:${image.storagePath}")
+                                        .crossfade(true)
+                                        .build(),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(72.dp)
+                                )
                                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                     Text(if (image.isCover) "Cover photo" else "Service photo",
                                         fontWeight = FontWeight.SemiBold)
@@ -478,7 +571,7 @@ fun ServiceAddScreen(
                                             photoManagerError = null
                                             runCatching { repository.removeServicePhoto(target.id, image) }
                                                 .onSuccess {
-                                                    servicePhotoItems = repository.getMyServiceImages(target.id)
+                                                    servicePhotoItems = repository.refreshMyServiceImages(context, target.id)
                                                     info = "Photo removed. Service sent for admin re-approval."
                                                     reload()
                                                 }
@@ -598,46 +691,73 @@ fun ServiceAddScreen(
                         }
                     }
                     businesses.filter { it.deletedAt == null }.forEach { business ->
+                        val isSelected = selectedBusiness == business.id
+
                         Card(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable(enabled = !busy) {
+                                    selectedBusiness = business.id
+                                },
+                            shape = RoundedCornerShape(20.dp),
                             colors = CardDefaults.cardColors(
-                                containerColor = if (selectedBusiness == business.id)
-                                    MaterialTheme.colorScheme.primaryContainer
-                                else MaterialTheme.colorScheme.surface
+                                containerColor = androidx.compose.ui.graphics.Color.White
+                            ),
+                            elevation = CardDefaults.cardElevation(
+                                defaultElevation = if (isSelected) 4.dp else 2.dp
                             ),
                             border = androidx.compose.foundation.BorderStroke(
-                                1.dp, MaterialTheme.colorScheme.outlineVariant
+                                if (isSelected) 2.dp else 1.dp,
+                                if (isSelected)
+                                    androidx.compose.ui.graphics.Color(0xFFD4AF37)
+                                else
+                                    androidx.compose.ui.graphics.Color(0xFFE8E4DA)
                             )
                         ) {
-                            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(Icons.Outlined.AddBusiness, null,
-                                        tint = MaterialTheme.colorScheme.primary)
-                                    Spacer(Modifier.width(9.dp))
-                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                        Text(business.businessName, fontWeight = FontWeight.SemiBold)
-                                    }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(16.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = androidx.compose.ui.graphics.Color(0xFFFFF8E7)
+                                ) {
+                                    Icon(
+                                        Icons.Outlined.AddBusiness,
+                                        contentDescription = null,
+                                        tint = androidx.compose.ui.graphics.Color(0xFFB28A25),
+                                        modifier = Modifier.padding(11.dp)
+                                    )
                                 }
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalAlignment = Alignment.CenterVertically) {
-                                    FilledTonalButton(
-                                        onClick = { selectedBusiness = business.id },
-                                        modifier = Modifier.weight(1f),
-                                        enabled = business.deletedAt == null && !busy
-                                    ) {
-                                        Text(if (selectedBusiness == business.id) "Selected for service" else "Select business")
-                                    }
-                                    Spacer(Modifier.weight(1f))
-                                    IconButton(
-                                        onClick = { editingBusiness = business },
-                                        enabled = business.deletedAt == null && !busy
-                                    ) { Icon(Icons.Outlined.Edit, "Edit business") }
-                                    IconButton(
-                                        onClick = { deletingBusiness = business },
-                                        enabled = business.deletedAt == null && !busy
-                                    ) { Icon(Icons.Outlined.DeleteOutline, "Remove business",
-                                        tint = MaterialTheme.colorScheme.error) }
+
+                                Spacer(Modifier.width(12.dp))
+
+                                Text(
+                                    business.businessName,
+                                    modifier = Modifier.weight(1f),
+                                    fontWeight = FontWeight.SemiBold,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = androidx.compose.ui.graphics.Color(0xFF252525)
+                                )
+
+                                IconButton(
+                                    onClick = { editingBusiness = business },
+                                    enabled = !busy
+                                ) {
+                                    Icon(Icons.Outlined.Edit, "Edit business")
+                                }
+
+                                IconButton(
+                                    onClick = { deletingBusiness = business },
+                                    enabled = !busy
+                                ) {
+                                    Icon(
+                                        Icons.Outlined.DeleteOutline,
+                                        "Remove business",
+                                        tint = MaterialTheme.colorScheme.error
+                                    )
                                 }
                             }
                         }
@@ -698,12 +818,17 @@ fun ServiceAddScreen(
                                         TextButton(
                                             onClick = {
                                                 photoManagerService = service
-                                                photoManagerLoading = true
+                                                servicePhotoItems = repository.getCachedMyServiceImages(context, service.id)
+                                                photoManagerLoading = servicePhotoItems.isEmpty()
                                                 photoManagerError = null
                                                 scope.launch {
-                                                    runCatching { repository.getMyServiceImages(service.id) }
+                                                    runCatching { repository.refreshMyServiceImages(context, service.id) }
                                                         .onSuccess { servicePhotoItems = it }
-                                                        .onFailure { photoManagerError = it.message ?: "Unable to load service photos." }
+                                                        .onFailure { failure ->
+                                                            if (servicePhotoItems.isEmpty()) {
+                                                                photoManagerError = failure.message ?: "Unable to load service photos."
+                                                            }
+                                                        }
                                                     photoManagerLoading = false
                                                 }
                                             },
@@ -738,10 +863,22 @@ fun ServiceAddScreen(
                     } else {
                         Card(
                             modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(20.dp),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                            shape = RoundedCornerShape(24.dp),
+                            colors = CardDefaults.cardColors(
+                                containerColor = androidx.compose.ui.graphics.Color.White
+                            ),
+                            elevation = CardDefaults.cardElevation(
+                                defaultElevation = 3.dp
+                            ),
+                            border = androidx.compose.foundation.BorderStroke(
+                                1.dp,
+                                androidx.compose.ui.graphics.Color(0xFFE8E4DA)
+                            )
                         ) {
-                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Column(
+                                Modifier.padding(18.dp),
+                                verticalArrangement = Arrangement.spacedBy(14.dp)
+                            ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Outlined.MiscellaneousServices, null,
                                 tint = MaterialTheme.colorScheme.primary)
@@ -754,42 +891,115 @@ fun ServiceAddScreen(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
-                        Box {
-                            OutlinedButton(onClick = { categoryMenu = true }, modifier = Modifier.fillMaxWidth()) {
-                                Text(categories.firstOrNull { it.slug == categorySlug }?.name ?: "Select category")
-                            }
-                            DropdownMenu(categoryMenu, { categoryMenu = false }) {
-                                categories.forEach { category ->
-                                    DropdownMenuItem(text = { Text(category.name) }, onClick = {
-                                        categorySlug = category.slug; categoryMenu = false
-                                    })
+                        OutlinedButton(
+                            onClick = { categoryMenu = true },
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(14.dp)
+                        ) {
+                            Text(categories.firstOrNull { it.slug == categorySlug }?.name ?: "Select category")
+                        }
+                        if (categoryMenu) {
+                            AlertDialog(
+                                onDismissRequest = { categoryMenu = false },
+                                shape = RoundedCornerShape(26.dp),
+                                containerColor = androidx.compose.ui.graphics.Color.White,
+                                tonalElevation = 6.dp,
+                                title = { Text("Select category", fontWeight = FontWeight.Bold) },
+                                text = {
+                                    Column(
+                                        Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        categories.forEach { category ->
+                                            Surface(
+                                                modifier = Modifier.fillMaxWidth().clickable {
+                                                    categorySlug = category.slug
+                                                    categoryMenu = false
+                                                },
+                                                shape = RoundedCornerShape(14.dp),
+                                                color = if (categorySlug == category.slug)
+                                                    androidx.compose.ui.graphics.Color(0xFFFFF8E7)
+                                                else androidx.compose.ui.graphics.Color(0xFFF7F8FA),
+                                                border = androidx.compose.foundation.BorderStroke(
+                                                    1.dp,
+                                                    if (categorySlug == category.slug)
+                                                        androidx.compose.ui.graphics.Color(0xFFD4AF37)
+                                                    else androidx.compose.ui.graphics.Color(0xFFE8EAF0)
+                                                )
+                                            ) {
+                                                Row(
+                                                    Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 13.dp),
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Text(category.name, modifier = Modifier.weight(1f),
+                                                        fontWeight = if (categorySlug == category.slug) FontWeight.SemiBold else FontWeight.Normal)
+                                                    if (categorySlug == category.slug) {
+                                                        Text("Selected", color = androidx.compose.ui.graphics.Color(0xFF9A741C),
+                                                            style = MaterialTheme.typography.labelMedium)
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                },
+                                confirmButton = {
+                                    TextButton(onClick = { categoryMenu = false }) { Text("Close") }
                                 }
+                            )
+                        }
+                        OutlinedTextField(serviceName, { serviceName = it }, Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), label = { Text("Service name") }, singleLine = true)
+                        OutlinedTextField(description, { description = it }, Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), label = { Text("Service description (min. 20 characters)") }, minLines = 3)
+                        Text("Pricing", fontWeight = FontWeight.SemiBold)
+                        Row(
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            listOf("quote" to "Get Quote", "fixed" to "Fixed",
+                                "starting_from" to "From", "per_unit" to "Per unit").forEach { (value, label) ->
+                                FilterChip(selected = pricingType == value, onClick = { pricingType = value }, label = { Text(label) })
                             }
                         }
-                        OutlinedTextField(serviceName, { serviceName = it }, Modifier.fillMaxWidth(), label = { Text("Service name") }, singleLine = true)
-                        OutlinedTextField(description, { description = it }, Modifier.fillMaxWidth(), label = { Text("Service description (min. 20 characters)") }, minLines = 3)
-                        Text("Pricing", fontWeight = FontWeight.SemiBold)
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            listOf("quote" to "Get Quote", "fixed" to "Fixed", "starting_from" to "Starting from", "per_unit" to "Per unit").forEach { (value, label) ->
-                                FilterChip(selected = pricingType == value, onClick = { pricingType = value }, label = { Text(label) })
+                        Text("Service delivery", fontWeight = FontWeight.SemiBold)
+                        Row(
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            listOf("at_customer" to "At customer", "at_business" to "At business",
+                                "both" to "Both", "online" to "Online").forEach { (value, label) ->
+                                FilterChip(selected = serviceMode == value, onClick = { serviceMode = value }, label = { Text(label) })
                             }
                         }
                         if (pricingType != "quote") {
                             OutlinedTextField(price, { price = it.filter { c -> c.isDigit() || c == '.' } },
-                                Modifier.fillMaxWidth(), label = { Text("Price (INR)") }, singleLine = true)
+                                Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp),
+                                label = { Text("Price (INR)") }, singleLine = true)
                         }
                         if (pricingType == "per_unit") {
-                            OutlinedTextField(priceUnit, { priceUnit = it }, Modifier.fillMaxWidth(), label = { Text("Price unit (e.g. hour, visit)") }, singleLine = true)
+                            OutlinedTextField(priceUnit, { priceUnit = it }, Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), label = { Text("Price unit (e.g. hour, visit)") }, singleLine = true)
                         }
-                        Text("Service delivery", fontWeight = FontWeight.SemiBold)
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            listOf("at_customer" to "At customer", "at_business" to "At business", "both" to "Both", "online" to "Online").forEach { (value, label) ->
-                                FilterChip(selected = serviceMode == value, onClick = { serviceMode = value }, label = { Text(label) })
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedTextField(state, { state = it }, Modifier.weight(1f),
+                                shape = RoundedCornerShape(14.dp), label = { Text("State") }, singleLine = true)
+                            OutlinedTextField(city, { city = it }, Modifier.weight(1f),
+                                shape = RoundedCornerShape(14.dp), label = { Text("City") }, singleLine = true)
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedTextField(locality, { locality = it }, Modifier.weight(1f),
+                                shape = RoundedCornerShape(14.dp), label = { Text("Locality") }, singleLine = true)
+                            if (serviceMode == "at_customer" || serviceMode == "both") {
+                                OutlinedTextField(serviceRadius, { serviceRadius = it.filter(Char::isDigit).take(4) },
+                                    Modifier.weight(1f), shape = RoundedCornerShape(14.dp),
+                                    label = { Text("Radius") }, singleLine = true)
+                            } else {
+                                Spacer(Modifier.weight(1f))
                             }
                         }
-                        OutlinedTextField(state, { state = it }, Modifier.fillMaxWidth(), label = { Text("State") }, singleLine = true)
-                        OutlinedTextField(city, { city = it }, Modifier.fillMaxWidth(), label = { Text("City") }, singleLine = true)
-                        OutlinedTextField(locality, { locality = it }, Modifier.fillMaxWidth(), label = { Text("Locality") }, singleLine = true)
                         if (serviceMode != "online") {
                             OutlinedButton(onClick = {
                                 permissionLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
@@ -799,19 +1009,45 @@ fun ServiceAddScreen(
                                 Text(if (latitude == null) "Use current service location" else "Service location selected")
                             }
                         }
-                        if (serviceMode == "at_customer" || serviceMode == "both") {
-                            OutlinedTextField(serviceRadius, { serviceRadius = it.filter(Char::isDigit).take(4) },
-                                Modifier.fillMaxWidth(), label = { Text("Customer visit radius (km)") }, singleLine = true)
-                        }
                         OutlinedButton(onClick = {
                             photoPicker.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                         }, modifier = Modifier.fillMaxWidth()) {
                             Text("Add service photos (${photos.size}/10)")
                         }
                         if (photos.isNotEmpty()) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                photos.take(4).forEach { uri ->
-                                    AsyncImage(uri, null, Modifier.size(64.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                photos.forEach { uri ->
+                                    Box(
+                                        modifier = Modifier.size(76.dp),
+                                        contentAlignment = Alignment.TopEnd
+                                    ) {
+                                        AsyncImage(
+                                            model = uri,
+                                            contentDescription = "Selected service photo",
+                                            modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(12.dp))
+                                        )
+                                        Surface(
+                                            modifier = Modifier.padding(3.dp),
+                                            shape = RoundedCornerShape(50),
+                                            color = androidx.compose.ui.graphics.Color.White,
+                                            shadowElevation = 3.dp
+                                        ) {
+                                            IconButton(
+                                                onClick = { photos = photos.filterNot { it == uri } },
+                                                modifier = Modifier.size(26.dp)
+                                            ) {
+                                                Icon(
+                                                    Icons.Outlined.Close,
+                                                    contentDescription = "Remove photo",
+                                                    modifier = Modifier.size(16.dp),
+                                                    tint = androidx.compose.ui.graphics.Color(0xFFB3261E)
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }

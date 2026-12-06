@@ -85,6 +85,7 @@ import java.util.Locale
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
 
 private val PropertyBlue = Color(0xFF246BCE)
 private val PropertyText = Color(0xFF172033)
@@ -108,6 +109,7 @@ fun PropertyExploreScreen(
     var listings by remember { mutableStateOf<List<PublicPropertyListing>>(emptyList()) }
     var serviceListings by remember { mutableStateOf<List<ServiceListing>>(emptyList()) }
     var serviceLoading by remember { mutableStateOf(false) }
+    var serviceCacheLoaded by remember { mutableStateOf(false) }
     var serviceError by remember { mutableStateOf<String?>(null) }
     var nearbyLatitude by remember { mutableStateOf<Double?>(null) }
     var nearbyLongitude by remember { mutableStateOf<Double?>(null) }
@@ -223,8 +225,21 @@ fun PropertyExploreScreen(
 
     LaunchedEffect(search, listingKind, stateFilter, cityFilter, refreshCounter, nearbyEnabled, nearbyLatitude, nearbyLongitude, nearbyRadius) {
         if (listingKind == "all" || listingKind == "services") {
-            serviceLoading = true
+            val cacheKey = buildString {
+                append("v1|").append(search.trim().lowercase()).append('|')
+                append(stateFilter.trim().lowercase()).append('|')
+                append(cityFilter.trim().lowercase()).append('|')
+                append(nearbyEnabled).append('|')
+                append(nearbyLatitude ?: "").append('|').append(nearbyLongitude ?: "").append('|')
+                append(nearbyRadius)
+            }
+            val cached = serviceRepository.getCachedPublicListings(context, cacheKey)
+            serviceCacheLoaded = cached != null
+            serviceListings = cached ?: emptyList()
+            serviceLoading = cached == null
             serviceError = null
+
+            if (search.isNotBlank()) kotlinx.coroutines.delay(250)
             runCatching {
                 if (nearbyEnabled && nearbyLatitude != null && nearbyLongitude != null) {
                     serviceRepository.getNearbyListings(
@@ -244,12 +259,18 @@ fun PropertyExploreScreen(
                         limit = 60
                     )
                 }
-            }.onSuccess { serviceListings = it }
-                .onFailure { serviceError = it.message ?: "Unable to load services." }
+            }.onSuccess { fresh ->
+                serviceListings = fresh
+                serviceRepository.saveCachedPublicListings(context, cacheKey, fresh)
+                serviceCacheLoaded = true
+            }.onFailure {
+                serviceError = it.message ?: "Unable to load services."
+            }
             serviceLoading = false
         } else {
             serviceListings = emptyList()
             serviceLoading = false
+            serviceCacheLoaded = false
             serviceError = null
         }
     }
@@ -646,10 +667,10 @@ fun PropertyExploreScreen(
             }
             Spacer(Modifier.height(6.dp))
             when {
-                (loading || (listingKind == "services" && serviceLoading)) -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                (loading || (listingKind == "services" && serviceLoading && serviceListings.isEmpty() && !serviceCacheLoaded)) -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator()
                 }
-                error != null || (listingKind == "services" && serviceError != null) -> Column(
+                error != null || (listingKind == "services" && serviceError != null && serviceListings.isEmpty()) -> Column(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 32.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -884,10 +905,11 @@ private fun ServiceListingCard(
     repository: ServiceRepository,
     onClick: () -> Unit
 ) {
-    var imageUrl by remember(listing.id) { mutableStateOf<String?>(null) }
+    val context = LocalContext.current
+    var photo by remember(listing.id) { mutableStateOf(repository.getCachedPublicPhoto(context, listing.id)) }
     LaunchedEffect(listing.id) {
-        runCatching { repository.getPublicImages(listing.id).firstOrNull()?.second }
-            .onSuccess { imageUrl = it }
+        runCatching { repository.refreshPublicPhoto(context, listing.id) }
+            .onSuccess { refreshed -> if (refreshed != null) photo = refreshed }
     }
     val priceText = when (listing.pricingType) {
         "quote" -> "Contact for price"
@@ -912,9 +934,14 @@ private fun ServiceListingCard(
             Modifier.fillMaxWidth().padding(horizontal = 15.dp, vertical = 15.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            if (imageUrl != null) {
+            if (photo != null) {
                 AsyncImage(
-                    model = imageUrl,
+                    model = ImageRequest.Builder(context)
+                        .data(photo!!.url)
+                        .memoryCacheKey(photo!!.cacheKey)
+                        .diskCacheKey(photo!!.cacheKey)
+                        .crossfade(false)
+                        .build(),
                     contentDescription = "Service photo",
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.size(104.dp, 112.dp).clip(RoundedCornerShape(14.dp))

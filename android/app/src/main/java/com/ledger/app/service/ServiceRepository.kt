@@ -2,6 +2,7 @@ package com.ledger.app.service
 
 import android.content.Context
 import android.net.Uri
+import android.content.SharedPreferences
 import com.ledger.app.cloudgroup.CloudSupabaseClient
 import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.functions.functions
@@ -11,15 +12,119 @@ import io.github.jan.supabase.postgrest.query.Order
 import io.github.jan.supabase.postgrest.query.filter.*
 import io.github.jan.supabase.storage.storage
 import io.ktor.http.ContentType
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import java.util.UUID
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.json.Json
+import java.security.MessageDigest
 import kotlin.time.Duration.Companion.minutes
 
+data class CachedPublicServicePhoto(
+    val url: String,
+    val storagePath: String,
+    val cacheKey: String,
+    val fetchedAt: Long
+)
+
+@Serializable
+private data class CachedServicePhoto(
+    val image: ServiceImage,
+    val signedUrl: String
+)
+
 class ServiceRepository {
+    private val photoCachePrefsName = "service_photo_manager_cache_v1"
+    private val photoCacheJson = Json { ignoreUnknownKeys = true }
+
+    fun getCachedMyServiceImages(
+        context: Context,
+        serviceId: String
+    ): List<Pair<ServiceImage, String>> {
+        val raw = context.getSharedPreferences(photoCachePrefsName, Context.MODE_PRIVATE)
+            .getString(serviceId, null) ?: return emptyList()
+        return runCatching {
+            photoCacheJson.decodeFromString<List<CachedServicePhoto>>(raw)
+                .map { it.image to it.signedUrl }
+                .sortedWith(compareByDescending<Pair<ServiceImage, String>> { it.first.isCover }
+                    .thenBy { it.first.displayOrder })
+        }.getOrDefault(emptyList())
+    }
+
+    suspend fun refreshMyServiceImages(
+        context: Context,
+        serviceId: String
+    ): List<Pair<ServiceImage, String>> {
+        val fresh = getMyServiceImages(serviceId)
+        val encoded = photoCacheJson.encodeToString(
+            fresh.map { (image, signedUrl) -> CachedServicePhoto(image, signedUrl) }
+        )
+        context.getSharedPreferences(photoCachePrefsName, Context.MODE_PRIVATE)
+            .edit().putString(serviceId, encoded).apply()
+        return fresh
+    }
     private val client = CloudSupabaseClient.client
+    private val cacheJson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+    private val listingCacheMaxAgeMs = 7L * 24L * 60L * 60L * 1000L
+    private val photoUrlRefreshAfterMs = 45L * 60L * 1000L
+
+    private fun cachePrefs(context: Context): SharedPreferences =
+        context.getSharedPreferences("service_marketplace_cache_v1", Context.MODE_PRIVATE)
+
+    private fun stableCacheId(value: String): String = MessageDigest.getInstance("SHA-256")
+        .digest(value.toByteArray())
+        .joinToString("") { "%02x".format(it) }
+
+    fun getCachedPublicListings(context: Context, cacheKey: String): List<ServiceListing>? {
+        val prefs = cachePrefs(context)
+        val key = "listings_${stableCacheId(cacheKey)}"
+        val savedAt = prefs.getLong("${key}_at", 0L)
+        val payload = prefs.getString(key, null) ?: return null
+        if (savedAt <= 0L || System.currentTimeMillis() - savedAt > listingCacheMaxAgeMs) return null
+        return runCatching { cacheJson.decodeFromString<List<ServiceListing>>(payload) }.getOrNull()
+    }
+
+    fun saveCachedPublicListings(context: Context, cacheKey: String, listings: List<ServiceListing>) {
+        val prefs = cachePrefs(context)
+        val key = "listings_${stableCacheId(cacheKey)}"
+        runCatching { cacheJson.encodeToString(listings) }.onSuccess { payload ->
+            prefs.edit().putString(key, payload).putLong("${key}_at", System.currentTimeMillis()).apply()
+        }
+    }
+
+    fun getCachedPublicPhoto(context: Context, serviceId: String): CachedPublicServicePhoto? {
+        val prefs = cachePrefs(context)
+        val prefix = "photo_${stableCacheId(serviceId)}"
+        val url = prefs.getString("${prefix}_url", null) ?: return null
+        val path = prefs.getString("${prefix}_path", null) ?: return null
+        val fetchedAt = prefs.getLong("${prefix}_at", 0L)
+        if (fetchedAt <= 0L) return null
+        return CachedPublicServicePhoto(url, path, "service-photo:$serviceId:$path", fetchedAt)
+    }
+
+    suspend fun refreshPublicPhoto(context: Context, serviceId: String): CachedPublicServicePhoto? {
+        val cached = getCachedPublicPhoto(context, serviceId)
+        if (cached != null && System.currentTimeMillis() - cached.fetchedAt < photoUrlRefreshAfterMs) return cached
+        val first = getPublicImages(serviceId).firstOrNull() ?: return cached
+        val image = first.first
+        val photo = CachedPublicServicePhoto(
+            url = first.second,
+            storagePath = image.storagePath,
+            cacheKey = "service-photo:$serviceId:${image.storagePath}",
+            fetchedAt = System.currentTimeMillis()
+        )
+        val prefix = "photo_${stableCacheId(serviceId)}"
+        cachePrefs(context).edit()
+            .putString("${prefix}_url", photo.url)
+            .putString("${prefix}_path", photo.storagePath)
+            .putLong("${prefix}_at", photo.fetchedAt)
+            .apply()
+        return photo
+    }
 
     suspend fun getCategories(): List<ServiceCategory> =
         client.from("service_categories").select {

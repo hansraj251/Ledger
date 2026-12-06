@@ -80,6 +80,8 @@ import com.ledger.app.property.PublicPropertyListing
 import com.ledger.app.service.ServiceRepository
 import com.ledger.app.service.ServiceMarketplaceImageLoader
 import com.ledger.app.service.ServiceListing
+import com.ledger.app.marketplace.MarketplaceFeedRepository
+import com.ledger.app.marketplace.MarketplaceFeedEntry
 import com.ledger.app.service.requestServiceDeviceLocation
 import kotlinx.coroutines.launch
 import java.text.NumberFormat
@@ -108,10 +110,8 @@ fun PropertyExploreScreen(
 ) {
     val repository = remember { PropertyRepository() }
     val serviceRepository = remember { ServiceRepository() }
-    var listings by remember { mutableStateOf<List<PublicPropertyListing>>(emptyList()) }
-    var serviceListings by remember { mutableStateOf<List<ServiceListing>>(emptyList()) }
-    var serviceLoading by remember { mutableStateOf(false) }
-    var serviceCacheLoaded by remember { mutableStateOf(false) }
+    val marketplaceRepository = remember { MarketplaceFeedRepository() }
+    var feedEntries by remember { mutableStateOf<List<MarketplaceFeedEntry>>(emptyList()) }
     var serviceError by remember { mutableStateOf<String?>(null) }
     var nearbyLatitude by remember { mutableStateOf<Double?>(null) }
     var nearbyLongitude by remember { mutableStateOf<Double?>(null) }
@@ -160,10 +160,12 @@ fun PropertyExploreScreen(
                     refreshCounter++
                 } else {
                     serviceError = "Could not obtain your current location. Try again outdoors."
+                    error = serviceError
                 }
             }
         } else {
             serviceError = "Location permission was not granted."
+            error = serviceError
         }
     }
 
@@ -175,161 +177,100 @@ fun PropertyExploreScreen(
     LaunchedEffect(
         search, listingKind, listingType, category, stateFilter, cityFilter,
         propertyTypeFilter, minPrice, maxPrice, bedroomsFilter,
-        sortOrder, refreshCounter
+        sortOrder, refreshCounter, nearbyEnabled, nearbyLatitude, nearbyLongitude, nearbyRadius
     ) {
         val currentGeneration = ++requestGeneration
-
         if (search.isNotBlank()) kotlinx.coroutines.delay(350)
-
         loading = true
         error = null
+        serviceError = null
         loadMoreError = null
         loadingMore = false
-        listings = emptyList()
+        feedEntries = emptyList()
         hasMore = true
         listState.requestScrollToItem(0)
 
-        if (listingKind == "services") {
-            listings = emptyList()
-            hasMore = false
-            loading = false
-        } else {
-            val result = runCatching {
-                kotlinx.coroutines.withTimeoutOrNull(15_000L) {
-                    repository.getPublicListingsPage(
-                        offset = 0,
-                        pageSize = pageSize,
-                        search = search.trim(),
-                        listingType = listingType,
-                        listingKind = listingKind,
-                        category = category,
-                        state = stateFilter.trim(),
-                        city = cityFilter.trim(),
-                        propertyType = propertyTypeFilter.trim(),
-                        minPrice = minPrice.toDoubleOrNull(),
-                        maxPrice = maxPrice.toDoubleOrNull(),
-                        minBedrooms = bedroomsFilter.toIntOrNull(),
-                        sortOrder = sortOrder
-                    )
-                } ?: error("Property request timed out after 15 seconds.")
-            }
+        runCatching {
+            kotlinx.coroutines.withTimeoutOrNull(20_000L) {
+                marketplaceRepository.getPage(
+                    offset = 0,
+                    pageSize = pageSize,
+                    search = search.trim(),
+                    state = stateFilter.trim(),
+                    city = cityFilter.trim(),
+                    listingKind = listingKind,
+                    listingType = listingType,
+                    category = category,
+                    propertyType = propertyTypeFilter,
+                    minPrice = minPrice.toDoubleOrNull(),
+                    maxPrice = maxPrice.toDoubleOrNull(),
+                    minBedrooms = bedroomsFilter.toIntOrNull(),
+                    sortOrder = sortOrder,
+                    nearbyLatitude = if (nearbyEnabled) nearbyLatitude else null,
+                    nearbyLongitude = if (nearbyEnabled) nearbyLongitude else null,
+                    nearbyRadiusKm = nearbyRadius.toDouble(),
+                )
+            } ?: error("Marketplace request timed out after 20 seconds.")
+        }.onSuccess { page ->
             if (requestGeneration == currentGeneration) {
-                result.onSuccess { page ->
-                    listings = page
-                    hasMore = page.size == pageSize
-                }.onFailure {
-                    error = it.message ?: "Unable to load properties."
-                }
-                loading = false
+                feedEntries = page
+                hasMore = page.size == pageSize
             }
+        }.onFailure {
+            if (requestGeneration == currentGeneration) error = it.message ?: "Unable to load Marketplace listings."
         }
-    }
-
-    LaunchedEffect(search, listingKind, stateFilter, cityFilter, refreshCounter, nearbyEnabled, nearbyLatitude, nearbyLongitude, nearbyRadius) {
-        if (listingKind == "all" || listingKind == "services") {
-            val cacheKey = buildString {
-                append("v1|").append(search.trim().lowercase()).append('|')
-                append(stateFilter.trim().lowercase()).append('|')
-                append(cityFilter.trim().lowercase()).append('|')
-                append(nearbyEnabled).append('|')
-                append(nearbyLatitude ?: "").append('|').append(nearbyLongitude ?: "").append('|')
-                append(nearbyRadius)
-            }
-            val cached = serviceRepository.getCachedPublicListings(context, cacheKey)
-            serviceCacheLoaded = cached != null
-            serviceListings = cached ?: emptyList()
-            serviceLoading = cached == null
-            serviceError = null
-
-            if (search.isNotBlank()) kotlinx.coroutines.delay(250)
-            runCatching {
-                if (nearbyEnabled && nearbyLatitude != null && nearbyLongitude != null) {
-                    serviceRepository.getNearbyListings(
-                        nearbyLatitude!!, nearbyLongitude!!, nearbyRadius.toDouble()
-                    ).filter { item ->
-                        (search.isBlank() || item.serviceName.contains(search, true) ||
-                            item.description.contains(search, true) ||
-                            item.businessName.orEmpty().contains(search, true)) &&
-                            (stateFilter.isBlank() || item.state.contains(stateFilter, true)) &&
-                            (cityFilter.isBlank() || item.city.contains(cityFilter, true))
-                    }
-                } else {
-                    serviceRepository.getPublicListings(
-                        search = search.trim(),
-                        state = stateFilter.trim(),
-                        city = cityFilter.trim(),
-                        limit = 60
-                    )
-                }
-            }.onSuccess { fresh ->
-                serviceListings = fresh
-                serviceRepository.saveCachedPublicListings(context, cacheKey, fresh)
-                serviceCacheLoaded = true
-            }.onFailure {
-                serviceError = it.message ?: "Unable to load services."
-            }
-            serviceLoading = false
-        } else {
-            serviceListings = emptyList()
-            serviceLoading = false
-            serviceCacheLoaded = false
-            serviceError = null
-        }
+        if (requestGeneration == currentGeneration) loading = false
     }
 
     LaunchedEffect(
         listState, search, listingKind, listingType, category, stateFilter, cityFilter,
         propertyTypeFilter, minPrice, maxPrice, bedroomsFilter, sortOrder,
-        loadMoreRetryCounter
+        nearbyEnabled, nearbyLatitude, nearbyLongitude, nearbyRadius, loadMoreRetryCounter
     ) {
-        androidx.compose.runtime.snapshotFlow {
+        snapshotFlow {
             Triple(
                 listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1,
-                listings.size,
+                feedEntries.size,
                 loading
             )
         }.collect { (lastVisibleIndex, currentSize, isLoading) ->
-            if (
-                listingKind != "services" &&
-                !isLoading &&
-                !loadingMore &&
-                hasMore &&
-                currentSize > 0 &&
+            if (!isLoading && !loadingMore && hasMore && currentSize > 0 &&
                 lastVisibleIndex >= currentSize - 3
             ) {
                 val pageGeneration = requestGeneration
                 loadingMore = true
                 loadMoreError = null
-
-                val result = runCatching {
-                    repository.getPublicListingsPage(
-                        offset = currentSize,
+                runCatching {
+                    marketplaceRepository.getPage(
+                        offset = feedEntries.size,
                         pageSize = pageSize,
                         search = search.trim(),
-                        listingType = listingType,
-                        listingKind = listingKind,
-                        category = category,
                         state = stateFilter.trim(),
                         city = cityFilter.trim(),
-                        propertyType = propertyTypeFilter.trim(),
+                        listingKind = listingKind,
+                        listingType = listingType,
+                        category = category,
+                        propertyType = propertyTypeFilter,
                         minPrice = minPrice.toDoubleOrNull(),
                         maxPrice = maxPrice.toDoubleOrNull(),
                         minBedrooms = bedroomsFilter.toIntOrNull(),
-                        sortOrder = sortOrder
+                        sortOrder = sortOrder,
+                        nearbyLatitude = if (nearbyEnabled) nearbyLatitude else null,
+                        nearbyLongitude = if (nearbyEnabled) nearbyLongitude else null,
+                        nearbyRadiusKm = nearbyRadius.toDouble(),
                     )
-                }
-
-                if (requestGeneration == pageGeneration) {
-                    result.onSuccess { page ->
-                        val existingIds = listings.mapTo(mutableSetOf()) { it.id }
-                        listings = listings + page.filter { existingIds.add(it.id) }
+                }.onSuccess { page ->
+                    if (requestGeneration == pageGeneration) {
+                        val existing = feedEntries.mapTo(mutableSetOf()) { "${it::class.simpleName}-${it.id}" }
+                        feedEntries = feedEntries + page.filter { existing.add("${it::class.simpleName}-${it.id}") }
                         hasMore = page.size == pageSize
-                    }.onFailure {
-                        loadMoreError = it.message ?: "Unable to load more properties."
                     }
-
-                    loadingMore = false
+                }.onFailure {
+                    if (requestGeneration == pageGeneration) {
+                        loadMoreError = it.message ?: "Unable to load more listings."
+                    }
                 }
+                if (requestGeneration == pageGeneration) loadingMore = false
             }
         }
     }
@@ -669,10 +610,10 @@ fun PropertyExploreScreen(
             }
             Spacer(Modifier.height(6.dp))
             when {
-                (loading || (listingKind == "services" && serviceLoading && serviceListings.isEmpty() && !serviceCacheLoaded)) -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator()
                 }
-                error != null || (listingKind == "services" && serviceError != null && serviceListings.isEmpty()) -> Column(
+                error != null -> Column(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 32.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -692,7 +633,7 @@ fun PropertyExploreScreen(
                         }
                     }
                     Text(
-                        if (listingKind == "services") serviceError ?: error.orEmpty() else "You're offline or connection is unavailable",
+                        error ?: "You're offline or connection is unavailable",
                         fontWeight = FontWeight.SemiBold,
                         color = PropertyText
                     )
@@ -708,7 +649,7 @@ fun PropertyExploreScreen(
                         Text("Retry")
                     }
                 }
-                listings.isEmpty() && serviceListings.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                feedEntries.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text(when (listingKind) {
                         "item" -> "No matching items found."
                         "services" -> "No matching services found."
@@ -721,24 +662,21 @@ fun PropertyExploreScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                     contentPadding = PaddingValues(top = 2.dp, bottom = 18.dp)
                 ) {
-                    if (listingKind != "services") {
-                        items(listings, key = { "property-${it.id}" }) { listing ->
-                            PropertyListingCard(
-                                listing = listing,
+                    items(feedEntries, key = { "${it::class.simpleName}-${it.id}" }) { entry ->
+                        when (entry) {
+                            is MarketplaceFeedEntry.Property -> PropertyListingCard(
+                                listing = entry.listing,
                                 repository = repository,
-                                onClick = { onPropertyClick(listing.id) }
+                                isPremium = entry.isPremium,
+                                onClick = { onPropertyClick(entry.listing.id) }
+                            )
+                            is MarketplaceFeedEntry.Service -> ServiceListingCard(
+                                listing = entry.listing,
+                                repository = serviceRepository,
+                                isPremium = entry.isPremium,
+                                onClick = { onServiceClick(entry.listing.id) }
                             )
                         }
-                    }
-                    if (listingKind == "all" && serviceListings.isNotEmpty()) {
-                        item { Text("Services", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = PropertyText) }
-                    }
-                    items(serviceListings, key = { "service-${it.id}" }) { service ->
-                        ServiceListingCard(
-                            listing = service,
-                            repository = serviceRepository,
-                            onClick = { onServiceClick(service.id) }
-                        )
                     }
 
                     if (loadingMore) {
@@ -797,6 +735,7 @@ private fun FilterChoice(label: String, selected: Boolean, onClick: () -> Unit) 
 private fun PropertyListingCard(
     listing: PublicPropertyListing,
     repository: PropertyRepository,
+    isPremium: Boolean = false,
     onClick: () -> Unit
 ) {
     var imageUrl by remember(listing.id) { mutableStateOf<String?>(null) }
@@ -862,6 +801,10 @@ private fun PropertyListingCard(
                         color = PropertyMuted,
                         style = MaterialTheme.typography.labelSmall
                     )
+                    if (isPremium) {
+                        Spacer(Modifier.width(6.dp))
+                        Text("PREMIUM", color = Color(0xFF8A5A00), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                    }
                 }
                 Spacer(Modifier.height(3.dp))
                 Text(listing.title, color = PropertyText, fontWeight = FontWeight.SemiBold,
@@ -905,6 +848,7 @@ private fun PropertyListingCard(
 private fun ServiceListingCard(
     listing: ServiceListing,
     repository: ServiceRepository,
+    isPremium: Boolean = false,
     onClick: () -> Unit
 ) {
     val context = LocalContext.current
@@ -958,9 +902,12 @@ private fun ServiceListingCard(
                 }
             }
             Column(Modifier.weight(1f).padding(start = 14.dp, end = 8.dp)) {
-                Text("SERVICE • ${listing.categoryName ?: listing.categorySlug.replace('_', ' ')}",
-                    color = PropertyBlue, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold,
-                    maxLines = 1)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("SERVICE • ${listing.categoryName ?: listing.categorySlug.replace('_', ' ')}",
+                        color = PropertyBlue, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold,
+                        maxLines = 1, modifier = Modifier.weight(1f))
+                    if (isPremium) Text("PREMIUM", color = Color(0xFF8A5A00), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                }
                 Spacer(Modifier.height(3.dp))
                 Text(listing.serviceName, color = PropertyText, fontWeight = FontWeight.SemiBold,
                     style = MaterialTheme.typography.titleMedium, maxLines = 2)

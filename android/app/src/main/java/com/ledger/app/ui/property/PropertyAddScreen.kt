@@ -119,7 +119,7 @@ fun PropertyAddScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
             ) {
-                Text(if (isAnything) "Add Anything" else "Add Property", style = MaterialTheme.typography.headlineSmall)
+                Text(if (isAnything) "Add Other Items" else "Add Property", style = MaterialTheme.typography.headlineSmall)
                 IconButton(onClick = onBack, enabled = !busy) {
                     Icon(Icons.Outlined.Close, contentDescription = "Close")
                 }

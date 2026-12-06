@@ -315,7 +315,8 @@ fun ServiceAddScreen(
                     if (ePricing != "quote") {
                         OutlinedTextField(ePrice, { ePrice = it.filter { c -> c.isDigit() || c == '.' } },
                             Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp),
-                            label = { Text("Price (INR)") }, singleLine = true)
+                            label = { Text("Price (INR)") }, singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
                     }
                     if (ePricing == "per_unit") {
                         OutlinedTextField(eUnit, { eUnit = it }, Modifier.fillMaxWidth(),
@@ -358,7 +359,8 @@ fun ServiceAddScreen(
                         if (eMode == "at_customer" || eMode == "both") {
                             OutlinedTextField(eRadius, { eRadius = it.filter(Char::isDigit).take(4) },
                                 Modifier.weight(1f), shape = RoundedCornerShape(14.dp),
-                                label = { Text("Radius") }, singleLine = true)
+                                label = { Text("Radius (Km)") }, singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
                         } else {
                             Spacer(Modifier.weight(1f))
                         }
@@ -372,8 +374,17 @@ fun ServiceAddScreen(
                         }, modifier = Modifier.fillMaxWidth()) {
                             Icon(Icons.Outlined.LocationOn, null)
                             Spacer(Modifier.width(6.dp))
-                            Text(if (editingServiceLatitude == null) "Select service GPS location" else "GPS location selected")
+                            Text("Update GPS Location")
                         }
+                        Text(
+                            if (editingServiceLatitude != null && editingServiceLongitude != null)
+                                "GPS location selected"
+                            else
+                                "GPS location not selected",
+                            color = if (editingServiceLatitude != null && editingServiceLongitude != null)
+                                androidx.compose.ui.graphics.Color(0xFF2E7D32) else androidx.compose.ui.graphics.Color.Gray,
+                            style = MaterialTheme.typography.bodySmall
+                        )
                     }
                 }
             },
@@ -972,7 +983,8 @@ fun ServiceAddScreen(
                         if (pricingType != "quote") {
                             OutlinedTextField(price, { price = it.filter { c -> c.isDigit() || c == '.' } },
                                 Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp),
-                                label = { Text("Price (INR)") }, singleLine = true)
+                                label = { Text("Price (INR)") }, singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
                         }
                         if (pricingType == "per_unit") {
                             OutlinedTextField(priceUnit, { priceUnit = it }, Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), label = { Text("Price unit (e.g. hour, visit)") }, singleLine = true)
@@ -995,7 +1007,8 @@ fun ServiceAddScreen(
                             if (serviceMode == "at_customer" || serviceMode == "both") {
                                 OutlinedTextField(serviceRadius, { serviceRadius = it.filter(Char::isDigit).take(4) },
                                     Modifier.weight(1f), shape = RoundedCornerShape(14.dp),
-                                    label = { Text("Radius") }, singleLine = true)
+                                    label = { Text("Radius (Km)") }, singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
                             } else {
                                 Spacer(Modifier.weight(1f))
                             }

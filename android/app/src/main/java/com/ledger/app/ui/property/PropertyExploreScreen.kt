@@ -32,6 +32,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AddHomeWork
 import androidx.compose.material.icons.outlined.Category
+import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.ListAlt
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.NotificationsNone
@@ -406,13 +407,13 @@ fun PropertyExploreScreen(
                             onClick = { menuExpanded = false; onAddPropertyClick() }
                         )
                         DropdownMenuItem(
-                            text = { Text("Add Anything") },
+                            text = { Text("Add Other Items") },
                             leadingIcon = { Icon(Icons.Outlined.Category, null) },
                             onClick = { menuExpanded = false; onAddAnythingClick() }
                         )
                         DropdownMenuItem(
                             text = { Text("Add Services") },
-                            leadingIcon = { Icon(Icons.Outlined.Category, null) },
+                            leadingIcon = { Icon(Icons.Outlined.Build, null) },
                             onClick = { menuExpanded = false; onAddServicesClick() }
                         )
                         DropdownMenuItem(

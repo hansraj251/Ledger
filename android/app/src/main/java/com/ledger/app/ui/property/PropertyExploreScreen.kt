@@ -388,10 +388,10 @@ fun PropertyExploreScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Box {
+                Box(modifier = Modifier.weight(1f)) {
                     Surface(
                         modifier = Modifier
-                            .width(150.dp)
+                            .fillMaxWidth()
                             .clickable { listingKindMenuExpanded = true },
                         shape = RoundedCornerShape(14.dp),
                         color = Color.White,
@@ -487,12 +487,44 @@ fun PropertyExploreScreen(
                     }
                 }
 
+                if (listingKind == "all") {
+                    Surface(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable {
+                                listingKind = "services"
+                                listingType = "all"
+                                category = "all"
+                                propertyTypeFilter = ""
+                                bedroomsFilter = ""
+                            },
+                        shape = RoundedCornerShape(14.dp),
+                        color = Color.White,
+                        border = BorderStroke(1.dp, Color(0xFFE0E5EE)),
+                        shadowElevation = 1.dp
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                "Services",
+                                color = PropertyText,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text("→", color = PropertyMuted)
+                        }
+                    }
+                }
+
                 if (listingKind == "property") {
                     FilterChoice("Rent", listingType == "rent") { listingType = "rent" }
                     FilterChoice("Buy", listingType == "sale") { listingType = "sale" }
                 }
-                Spacer(Modifier.weight(1f))
                 if (listingKind != "all") {
+                    Spacer(Modifier.weight(1f))
                     TextButton(
                         onClick = { showFilters = !showFilters },
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)

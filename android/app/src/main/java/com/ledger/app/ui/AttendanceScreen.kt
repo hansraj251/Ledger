@@ -111,6 +111,7 @@ fun AttendanceScreen(onBack: () -> Unit) {
     var ownerLoaded by remember { mutableStateOf(false) }
     var selectedStaff by remember { mutableStateOf<AttendanceStaffRecord?>(null) }
     var staffPendingDelete by remember { mutableStateOf<AttendanceStaffRecord?>(null) }
+    var deleteMessage by remember { mutableStateOf<String?>(null) }
     var pendingInviteToCancel by remember { mutableStateOf<AttendanceStaffRecord?>(null) }
 
     val chatRepository = remember(context) {
@@ -321,12 +322,27 @@ fun AttendanceScreen(onBack: () -> Unit) {
 
     staffPendingDelete?.let { staffToDelete ->
         AlertDialog(
-            onDismissRequest = { if (!busy) staffPendingDelete = null },
+            onDismissRequest = {
+                if (!busy) {
+                    staffPendingDelete = null
+                    deleteMessage = null
+                }
+            },
             title = { Text("Delete online attendance?") },
             text = {
-                Text(
-                    "This will permanently delete ${staffToDelete.displayName}'s online attendance registration and all attendance records from the cloud. The staff member will remain in your local Ledger staff list."
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        "This will permanently delete ${staffToDelete.displayName}'s online attendance registration and all attendance records from the cloud. The staff member will remain in your local Ledger staff list."
+                    )
+                    deleteMessage?.let { message ->
+                        Text(
+                            text = message,
+                            color = Color(0xFF9A6700),
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                }
             },
             confirmButton = {
                 TextButton(
@@ -334,13 +350,27 @@ fun AttendanceScreen(onBack: () -> Unit) {
                         scope.launch {
                             busy = true
                             error = null
+                            deleteMessage = null
                             try {
                                 repository.deleteOwnerAttendanceStaff(staffToDelete.id)
                                 staffPendingDelete = null
+                                deleteMessage = null
                                 selectedStaff = null
                                 loadOwnerReport()
                             } catch (e: Exception) {
-                                error = e.message ?: "Unable to delete online attendance staff."
+                                val serverMessage = e.message.orEmpty()
+                                deleteMessage = if (
+                                    serverMessage.contains(
+                                        "attendance request is pending",
+                                        ignoreCase = true
+                                    )
+                                ) {
+                                    "This staff member has a pending attendance request. Please approve or reject the request before deleting this staff member."
+                                } else {
+                                    serverMessage.ifBlank {
+                                        "Unable to delete online attendance staff."
+                                    }
+                                }
                             } finally {
                                 busy = false
                             }
@@ -889,7 +919,10 @@ fun AttendanceScreen(onBack: () -> Unit) {
                             .fillMaxWidth()
                             .combinedClickable(
                                 onClick = { selectedStaff = staff },
-                                onLongClick = { staffPendingDelete = staff }
+                                onLongClick = {
+                                    deleteMessage = null
+                                    staffPendingDelete = staff
+                                }
                             ),
                         shape = RoundedCornerShape(18.dp),
                         colors = CardDefaults.cardColors(containerColor = Color.White),

@@ -3144,6 +3144,8 @@ fun ChatScreen(
                         ChatConversationCard(
                             item = item,
                             avatarUrl = profilesByUserId[item.peerUserId]?.avatarUrl.orEmpty(),
+                            isPeerPremium = item.type == "direct" &&
+                                profilesByUserId[item.peerUserId]?.isPremium == true,
                             isSelected = item.id in selectedConversationIds,
                             selectionMode = hasSelection,
                             onClick = {
@@ -4015,6 +4017,7 @@ private fun ChatConversationHeader(
 private fun ChatConversationCard(
     item: ChatConversation,
     avatarUrl: String = "",
+    isPeerPremium: Boolean = false,
     isSelected: Boolean = false,
     selectionMode: Boolean = false,
     onClick: () -> Unit,
@@ -4030,7 +4033,11 @@ private fun ChatConversationCard(
         colors = CardDefaults.cardColors(
             containerColor = if (isSelected) Color(0xFFEAF2FF) else MaterialTheme.colorScheme.surface
         ),
-        border = if (isSelected) androidx.compose.foundation.BorderStroke(1.5.dp, Color(0xFF175CD3)) else null,
+        border = when {
+            isSelected -> androidx.compose.foundation.BorderStroke(1.5.dp, Color(0xFF175CD3))
+            isPeerPremium -> androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFD8BC78))
+            else -> null
+        },
         elevation = CardDefaults.cardElevation(defaultElevation = if (isSelected) 2.dp else 1.dp)
     ) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 13.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {

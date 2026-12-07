@@ -89,7 +89,8 @@ data class ChatUserProfile(
     val name: String,
     val avatarUrl: String,
     val status: String,
-    val about: String
+    val about: String,
+    val isPremium: Boolean = false
 )
 
 @Serializable
@@ -869,7 +870,8 @@ class ChatRepository(context: Context) {
                 name = row.str("name"),
                 avatarUrl = row.str("avatar_url"),
                 status = row.str("status"),
-                about = row.str("about")
+                about = row.str("about"),
+                isPremium = row["is_premium"]?.toString()?.toBoolean() ?: false
             )
         }.toMap()
         result.values.forEach { profile -> saveProfileCache(profile) }

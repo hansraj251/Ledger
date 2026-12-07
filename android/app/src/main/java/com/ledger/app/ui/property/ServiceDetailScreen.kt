@@ -45,7 +45,7 @@ fun ServiceDetailScreen(
     Scaffold(bottomBar = bottomBar) { padding ->
         Column(
             Modifier.fillMaxSize().padding(padding).background(MaterialTheme.colorScheme.surface)
-                .verticalScroll(rememberScrollState()).padding(16.dp),
+                .verticalScroll(rememberScrollState()).padding(start = 16.dp, top = 8.dp, end = 16.dp, bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -94,7 +94,7 @@ fun ServiceDetailScreen(
                         },
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    if (item.serviceRadiusKm != null) Text("Customer visit radius: ${item.serviceRadiusKm} km")
+
                     Button(onClick = onEnquire, modifier = Modifier.fillMaxWidth()) {
                         Icon(Icons.Outlined.Chat, null)
                         Spacer(Modifier.width(8.dp))

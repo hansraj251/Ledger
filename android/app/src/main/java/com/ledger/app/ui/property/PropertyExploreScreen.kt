@@ -431,10 +431,26 @@ fun PropertyExploreScreen(
                             onClick = {
                                 listingKindMenuExpanded = false
                                 listingKind = "all"
+                                showFilters = false
+
+                                // Clear all active filters and search
+                                search = ""
                                 listingType = "all"
-                                propertyTypeFilter = ""
                                 category = "all"
+                                stateFilter = ""
+                                cityFilter = ""
+                                propertyTypeFilter = ""
+                                minPrice = ""
+                                maxPrice = ""
                                 bedroomsFilter = ""
+                                sortOrder = "newest"
+
+                                // Reset nearby service search
+                                nearbyEnabled = false
+                                nearbyLatitude = null
+                                nearbyLongitude = null
+                                nearbyRadius = 25f
+                                refreshCounter++
                             }
                         )
                         DropdownMenuItem(
@@ -491,7 +507,7 @@ fun PropertyExploreScreen(
                     }
                 }
             }
-            if (showFilters) {
+            if (showFilters && listingKind != "all") {
                 Column(
                     Modifier.fillMaxWidth().padding(top = 8.dp).background(
                         Color.White, RoundedCornerShape(16.dp)
@@ -754,7 +770,7 @@ private fun PropertyListingCard(
         modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
         shape = RoundedCornerShape(19.dp),
         colors = CardDefaults.cardColors(containerColor = Color.White),
-        border = BorderStroke(1.dp, Color(0xFFE9ECF2)),
+        border = BorderStroke(1.dp, if (isPremium) Color(0xFFD8BC78) else Color(0xFFE9ECF2)),
         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
     ) {
         Row(
@@ -801,10 +817,6 @@ private fun PropertyListingCard(
                         color = PropertyMuted,
                         style = MaterialTheme.typography.labelSmall
                     )
-                    if (isPremium) {
-                        Spacer(Modifier.width(6.dp))
-                        Text("PREMIUM", color = Color(0xFF8A5A00), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-                    }
                 }
                 Spacer(Modifier.height(3.dp))
                 Text(listing.title, color = PropertyText, fontWeight = FontWeight.SemiBold,
@@ -873,7 +885,7 @@ private fun ServiceListingCard(
         modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
         shape = RoundedCornerShape(19.dp),
         colors = CardDefaults.cardColors(containerColor = Color.White),
-        border = BorderStroke(1.dp, Color(0xFFE9ECF2)),
+        border = BorderStroke(1.dp, if (isPremium) Color(0xFFD8BC78) else Color(0xFFE9ECF2)),
         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
     ) {
         Row(
@@ -906,7 +918,6 @@ private fun ServiceListingCard(
                     Text("SERVICE • ${listing.categoryName ?: listing.categorySlug.replace('_', ' ')}",
                         color = PropertyBlue, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold,
                         maxLines = 1, modifier = Modifier.weight(1f))
-                    if (isPremium) Text("PREMIUM", color = Color(0xFF8A5A00), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
                 }
                 Spacer(Modifier.height(3.dp))
                 Text(listing.serviceName, color = PropertyText, fontWeight = FontWeight.SemiBold,

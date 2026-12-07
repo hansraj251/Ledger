@@ -4,13 +4,6 @@ import androidx.compose.ui.draw.clip
 
 import android.content.Intent
 import android.net.Uri
-import android.webkit.CookieManager
-import android.webkit.WebChromeClient
-import android.webkit.WebResourceRequest
-import android.webkit.WebSettings
-import android.webkit.WebView
-import android.webkit.WebViewClient
-import android.view.View
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -29,7 +22,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.graphics.Color
 import coil.compose.AsyncImage
 import com.ledger.app.service.ServiceListing
@@ -94,17 +86,37 @@ fun ServiceDetailScreen(
         loading = false
     }
 
-    Scaffold(bottomBar = bottomBar) { padding ->
+    Scaffold(
+        bottomBar = {
+            Column {
+                if (!loading && service != null && !isOwner) {
+                    Button(
+                        onClick = onEnquire,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
+                    ) {
+                        Icon(Icons.Outlined.Chat, null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Enquire via Ledger Chat")
+                    }
+                }
+                bottomBar()
+            }
+        }
+    ) { padding ->
         Column(
-            Modifier.fillMaxSize().padding(padding).background(MaterialTheme.colorScheme.surface)
-                .verticalScroll(rememberScrollState())
-                .padding(start = 16.dp, top = 8.dp, end = 16.dp, bottom = 20.dp),
+            Modifier.fillMaxSize().padding(padding).background(MaterialTheme.colorScheme.surface),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onBack) { Icon(Icons.Outlined.ArrowBack, "Back") }
                 Text("Service Details", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             }
+            Column(
+                Modifier.weight(1f).fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(start = 16.dp, top = 8.dp, end = 16.dp, bottom = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
             when {
                 loading -> Box(Modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator()
@@ -145,11 +157,8 @@ fun ServiceDetailScreen(
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("👁 ${views} Views", style = MaterialTheme.typography.labelLarge)
-                        Spacer(Modifier.weight(1f))
                         reviewSummary?.let {
                             Text(
                                 "★ ${"%.1f".format(Locale.ROOT, it.averageRating)} (${it.reviewCount})",
@@ -157,10 +166,12 @@ fun ServiceDetailScreen(
                                 style = MaterialTheme.typography.labelLarge
                             )
                         }
+                        Spacer(Modifier.weight(1f))
+                        Text("${views} Views", style = MaterialTheme.typography.labelLarge)
                     }
 
                     HorizontalDivider()
-                    Text("Service location", fontWeight = FontWeight.SemiBold)
+                    Text("Location", fontWeight = FontWeight.SemiBold)
                     Text(listOfNotNull(item.locality, item.city, item.state).joinToString(", "))
                     Text(
                         when (item.serviceMode) {
@@ -171,34 +182,41 @@ fun ServiceDetailScreen(
                         },
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    if (location != null) {
-                        OutlinedButton(
-                            onClick = {
-                                val pin = location!!
-                                val mapsUri = Uri.parse(
-                                    "https://www.google.com/maps/search/?api=1&query=${pin.latitude}%2C${pin.longitude}"
-                                )
-                                context.startActivity(Intent(Intent.ACTION_VIEW, mapsUri))
-                            },
-                            modifier = Modifier.fillMaxWidth()
+                    if (location != null || item.youtubeVideoIds.isNotEmpty()) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(Icons.Outlined.LocationOn, null)
-                            Spacer(Modifier.width(8.dp))
-                            Text("View exact location in Google Maps")
-                        }
-                    }
+                            if (item.youtubeVideoIds.isNotEmpty()) {
+                                OutlinedButton(
+                                    onClick = { showMoreDetails = !showMoreDetails }
+                                ) {
+                                    Text(if (showMoreDetails) "Hide More Details" else "More Details")
+                                }
+                            }
 
-                    if (item.youtubeVideoIds.isNotEmpty()) {
-                        OutlinedButton(
-                            onClick = { showMoreDetails = !showMoreDetails },
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(if (showMoreDetails) "Hide More Details" else "More Details")
+                            Spacer(Modifier.weight(1f))
+
+                            if (location != null) {
+                                IconButton(
+                                    onClick = {
+                                        val pin = location!!
+                                        val mapsUri = Uri.parse(
+                                            "https://www.google.com/maps/search/?api=1&query=${pin.latitude}%2C${pin.longitude}"
+                                        )
+                                        context.startActivity(Intent(Intent.ACTION_VIEW, mapsUri))
+                                    }
+                                ) {
+                                    Icon(
+                                        Icons.Outlined.LocationOn,
+                                        contentDescription = "Open location in Google Maps"
+                                    )
+                                }
+                            }
                         }
-                        if (showMoreDetails) {
-                            Text("Service videos", fontWeight = FontWeight.SemiBold)
-                            item.youtubeVideoIds.forEachIndexed { index, videoId ->
-                                Text("Video ${index + 1}", style = MaterialTheme.typography.labelMedium)
+
+                        if (showMoreDetails && item.youtubeVideoIds.isNotEmpty()) {
+                            item.youtubeVideoIds.forEach { videoId ->
                                 YouTubeServicePlayer(videoId)
                             }
                         }
@@ -296,14 +314,8 @@ fun ServiceDetailScreen(
                         }
                     }
 
-                    if (!isOwner) {
-                        Button(onClick = onEnquire, modifier = Modifier.fillMaxWidth()) {
-                            Icon(Icons.Outlined.Chat, null)
-                            Spacer(Modifier.width(8.dp))
-                            Text("Enquire via Ledger Chat")
-                        }
-                    }
                 }
+            }
             }
         }
     }
@@ -316,151 +328,66 @@ private fun YouTubeServicePlayer(videoId: String) {
         return
     }
 
-    var showPlayer by remember(videoId) { mutableStateOf(false) }
+    val context = LocalContext.current
+    val videoUrl = "https://www.youtube.com/watch?v=$videoId"
 
-    if (!showPlayer) {
-        // Show the official YouTube thumbnail first. This gives users a real
-        // preview instead of an empty/black WebView before playback starts.
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(210.dp)
-                .clip(RoundedCornerShape(14.dp))
-                .background(Color.Black)
-                .clickable { showPlayer = true },
-            contentAlignment = Alignment.Center
-        ) {
-            AsyncImage(
-                model = "https://i.ytimg.com/vi/$videoId/hqdefault.jpg",
-                contentDescription = "YouTube video preview",
-                modifier = Modifier.fillMaxSize(),
-                contentScale = androidx.compose.ui.layout.ContentScale.Crop
-            )
-            Surface(
-                color = Color.Black.copy(alpha = 0.78f),
-                shape = RoundedCornerShape(14.dp)
-            ) {
-                Text(
-                    "▶",
-                    modifier = Modifier.padding(horizontal = 22.dp, vertical = 12.dp),
-                    color = Color.White,
-                    style = MaterialTheme.typography.headlineMedium
-                )
-            }
-            Text(
-                "Tap to play",
-                modifier = Modifier.align(Alignment.BottomCenter).padding(10.dp),
-                color = Color.White,
-                style = MaterialTheme.typography.labelMedium
-            )
-        }
-    } else {
-        key(videoId) {
-            AndroidView(
-                factory = { context ->
-                    WebView(context).apply {
-                        setBackgroundColor(android.graphics.Color.BLACK)
-                        setLayerType(View.LAYER_TYPE_HARDWARE, null)
-                        isVerticalScrollBarEnabled = false
-                        isHorizontalScrollBarEnabled = false
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(210.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(Color.Black)
+            .clickable {
+                val youtubeIntent = Intent(
+                    Intent.ACTION_VIEW,
+                    Uri.parse(videoUrl)
+                ).apply {
+                    setPackage("com.google.android.youtube")
+                }
 
-                        settings.javaScriptEnabled = true
-                        settings.domStorageEnabled = true
-                        settings.loadsImagesAutomatically = true
-                        settings.mediaPlaybackRequiresUserGesture = true
-                        settings.allowFileAccess = false
-                        settings.allowContentAccess = false
-                        settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-
-                        // YouTube's IFrame player uses cross-site cookies/storage in
-                        // some playback flows. Keep this enabled only for this WebView.
-                        CookieManager.getInstance().setAcceptCookie(true)
-                        CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
-
-                        webChromeClient = WebChromeClient()
-                        webViewClient = object : WebViewClient() {
-                            override fun shouldOverrideUrlLoading(
-                                view: WebView?,
-                                request: WebResourceRequest?
-                            ): Boolean {
-                                // The HTML is fixed and contains only a validated YouTube ID.
-                                // Permit the player and its subframes; prevent the top-level
-                                // WebView from navigating away to arbitrary websites.
-                                if (request == null || !request.isForMainFrame) return false
-                                val host = request.url.host?.lowercase().orEmpty()
-                                val isYouTubeHost = host == "youtube.com" ||
-                                    host.endsWith(".youtube.com") ||
-                                    host == "youtube-nocookie.com" ||
-                                    host.endsWith(".youtube-nocookie.com")
-                                return !isYouTubeHost
-                            }
-                        }
-
-                        val html = """
-                            <!doctype html>
-                            <html>
-                              <head>
-                                <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
-                                <meta name="referrer" content="strict-origin-when-cross-origin">
-                                <style>
-                                  html, body { margin:0; padding:0; width:100%; height:100%;
-                                    overflow:hidden; background:#000; }
-                                  #player { position:absolute; inset:0; width:100%; height:100%; }
-                                  #player iframe { width:100%; height:100%; }
-                                  #player-error { display:none; position:absolute; inset:0; padding:18px;
-                                    color:#fff; background:#171717; font:14px sans-serif;
-                                    text-align:center; }
-                                </style>
-                                <script>
-                                  var player;
-                                  function onYouTubeIframeAPIReady() {
-                                    player = new YT.Player('player', {
-                                      width: '100%',
-                                      height: '100%',
-                                      videoId: '$videoId',
-                                      playerVars: {
-                                        autoplay: 0,
-                                        controls: 1,
-                                        playsinline: 1,
-                                        rel: 0,
-                                        enablejsapi: 1,
-                                        origin: 'https://www.youtube.com'
-                                      },
-                                      events: {
-                                        onError: function(event) {
-                                          document.getElementById('player-error').style.display = 'flex';
-                                          document.getElementById('player-error').innerText =
-                                            'This video cannot be played here. Open it on YouTube instead.';
-                                        }
-                                      }
-                                    });
-                                  }
-                                </script>
-                                <script src="https://www.youtube.com/iframe_api"></script>
-                              </head>
-                              <body>
-                                <div id="player"></div>
-                                <div id="player-error"></div>
-                              </body>
-                            </html>
-                        """.trimIndent()
-
-                        // A real HTTPS origin is required by the official IFrame API.
-                        loadDataWithBaseURL(
-                            "https://www.youtube.com/",
-                            html,
-                            "text/html",
-                            "UTF-8",
-                            null
+                try {
+                    context.startActivity(youtubeIntent)
+                } catch (_: android.content.ActivityNotFoundException) {
+                    try {
+                        context.startActivity(
+                            Intent(Intent.ACTION_VIEW, Uri.parse(videoUrl))
                         )
+                    } catch (_: android.content.ActivityNotFoundException) {
+                        android.widget.Toast.makeText(
+                            context,
+                            "No app available to play this video.",
+                            android.widget.Toast.LENGTH_LONG
+                        ).show()
                     }
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(210.dp)
-                    .clip(RoundedCornerShape(14.dp))
+                }
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        AsyncImage(
+            model = "https://i.ytimg.com/vi/$videoId/hqdefault.jpg",
+            contentDescription = "YouTube video preview",
+            modifier = Modifier.fillMaxSize(),
+            contentScale = androidx.compose.ui.layout.ContentScale.Crop
+        )
+
+        Surface(
+            color = Color.Black.copy(alpha = 0.78f),
+            shape = RoundedCornerShape(14.dp)
+        ) {
+            Text(
+                "▶",
+                modifier = Modifier.padding(horizontal = 22.dp, vertical = 12.dp),
+                color = Color.White,
+                style = MaterialTheme.typography.headlineMedium
             )
         }
+
+        Text(
+            "Tap to play on YouTube",
+            modifier = Modifier.align(Alignment.BottomCenter).padding(10.dp),
+            color = Color.White,
+            style = MaterialTheme.typography.labelMedium
+        )
     }
 }
 

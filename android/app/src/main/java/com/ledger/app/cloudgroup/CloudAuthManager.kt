@@ -176,13 +176,19 @@ class CloudAuthManager(
         return authenticatedUser
     }
 
-    suspend fun restoreSession(): CloudAuthenticatedUser? {
-        Log.i(TAG, "Loading the persisted Supabase session once during app initialization")
-        // Storage loading is centralized here. No screen or repository should call
-        // loadFromStorage(), because refresh tokens rotate and the stored token is single-use.
+    suspend fun restoreSession(
+        expectedUserId: String? = null
+    ): CloudAuthenticatedUser? {
+        Log.i(TAG, "Loading persisted Supabase session")
         supabase.auth.loadFromStorage()
 
         val restoredUser = currentUser()
+
+        if (expectedUserId != null && restoredUser?.userId != expectedUserId) {
+            Log.w(TAG, "Restored session did not match the previously connected account")
+            return null
+        }
+
         if (restoredUser != null) {
             CloudAccountSnapshot.save(context, restoredUser)
             claimPendingMembershipsSafely()
@@ -295,6 +301,61 @@ object CloudOnlineSession {
     suspend fun awaitInitialized() {
         if (_initialized.value) return
         _initialized.first { it }
+    }
+
+    suspend fun recoverIfDisconnected(context: android.content.Context) {
+        awaitInitialized()
+
+        val expectedAccount = CloudAccountSnapshot.read(context.applicationContext)
+            ?: return
+
+        val manager = CloudAuthManager(context.applicationContext)
+
+        restoreMutex.lock()
+        try {
+            val current = manager.currentUser()
+            if (current != null) {
+                _user.value = current
+                _savedUser.value = current
+                return
+            }
+
+            val latestSaved = CloudAccountSnapshot.read(context.applicationContext)
+                ?: return
+
+            if (latestSaved.userId != expectedAccount.userId) return
+
+            _checking.value = true
+            try {
+                val restored = manager.restoreSession(expectedAccount.userId)
+
+                if (restored != null) {
+                    _user.value = restored
+                    _savedUser.value = restored
+                    android.util.Log.i(
+                        "CloudOnlineSession",
+                        "Ledger Online session automatically restored on foreground"
+                    )
+                } else {
+                    _user.value = null
+                    _savedUser.value = expectedAccount
+                }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                _user.value = null
+                _savedUser.value = expectedAccount
+                android.util.Log.w(
+                    "CloudOnlineSession",
+                    "Automatic foreground session recovery failed",
+                    error
+                )
+            } finally {
+                _checking.value = false
+            }
+        } finally {
+            restoreMutex.unlock()
+        }
     }
 
     suspend fun revalidate(context: android.content.Context): CloudAuthenticatedUser? {

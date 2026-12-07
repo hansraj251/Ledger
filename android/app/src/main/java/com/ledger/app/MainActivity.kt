@@ -2605,6 +2605,12 @@ LaunchedEffect(showOnePartyReport, selectedReportParty?.id) {
     override fun onResume() {
         super.onResume()
 
+        lifecycleScope.launch {
+            com.ledger.app.cloudgroup.CloudOnlineSession.recoverIfDisconnected(
+                applicationContext
+            )
+        }
+
         if (::premiumBillingManager.isInitialized) {
             premiumBillingManager.refreshOwnership()
         }

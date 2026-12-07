@@ -31,6 +31,19 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material.icons.outlined.Phone
 import androidx.compose.foundation.border
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathMeasure
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.width
 
 import androidx.compose.foundation.background
@@ -1941,6 +1954,16 @@ onSalesClick: () -> Unit = {},
     }
 
 
+    val updatesBorderTransition = rememberInfiniteTransition(label = "updates-gold-border")
+    val updatesBorderRotation by updatesBorderTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1800, easing = LinearEasing)
+        ),
+        label = "updates-gold-border-rotation"
+    )
+
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
@@ -1958,10 +1981,90 @@ onSalesClick: () -> Unit = {},
                         .padding(horizontal = 8.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(60.dp)
+                            .drawWithContent {
+                                drawContent()
+                                if (showAttendanceInvitesInUpdates && updatesInboxLoading) {
+                                    val borderPath = Path().apply {
+                                        addRoundRect(
+                                            RoundRect(
+                                                left = 1.5.dp.toPx(),
+                                                top = 1.5.dp.toPx(),
+                                                right = size.width - 1.5.dp.toPx(),
+                                                bottom = size.height - 1.5.dp.toPx(),
+                                                cornerRadius = CornerRadius(16.dp.toPx())
+                                            )
+                                        )
+                                    }
+                                    val pathMeasure = PathMeasure().apply {
+                                        setPath(borderPath, false)
+                                    }
+                                    val perimeter = pathMeasure.length
+
+                                    if (perimeter > 0f) {
+                                        val startDistance =
+                                            (updatesBorderRotation / 360f) * perimeter
+                                        val segmentLength = perimeter * 0.14f
+                                        val endDistance = startDistance + segmentLength
+                                        val lightPath = Path()
+
+                                        if (endDistance <= perimeter) {
+                                            pathMeasure.getSegment(
+                                                startDistance,
+                                                endDistance,
+                                                lightPath,
+                                                true
+                                            )
+                                        } else {
+                                            pathMeasure.getSegment(
+                                                startDistance,
+                                                perimeter,
+                                                lightPath,
+                                                true
+                                            )
+                                            pathMeasure.getSegment(
+                                                0f,
+                                                endDistance - perimeter,
+                                                lightPath,
+                                                true
+                                            )
+                                        }
+
+                                        drawPath(
+                                            path = lightPath,
+                                            color = Color(0xFFD4AF37).copy(alpha = 0.22f),
+                                            style = Stroke(
+                                                width = 3.5.dp.toPx(),
+                                                cap = StrokeCap.Round
+                                            )
+                                        )
+                                        drawPath(
+                                            path = lightPath,
+                                            brush = Brush.linearGradient(
+                                                colors = listOf(
+                                                    Color(0xFFB8860B),
+                                                    Color(0xFFFFD76A),
+                                                    Color(0xFFFFF4D6),
+                                                    Color(0xFFD4AF37),
+                                                    Color(0xFFFFE8A3)
+                                                )
+                                            ),
+                                            style = Stroke(
+                                                width = 1.5.dp.toPx(),
+                                                cap = StrokeCap.Round
+                                            )
+                                        )
+                                    }
+                                }
+                            }
+                    ) {
                     OutlinedTextField(
                         value = uiState.searchQuery,
                         onValueChange = viewModel::setSearchQuery,
-                        modifier = Modifier.weight(1f).height(60.dp),
+                        modifier = Modifier.fillMaxWidth().height(60.dp),
                         singleLine = true,
                         shape = RoundedCornerShape(16.dp),
                         leadingIcon = {
@@ -2030,6 +2133,7 @@ onSalesClick: () -> Unit = {},
                             }
                         }
                     )
+                    }
 
                     Spacer(modifier = Modifier.width(8.dp))
 
@@ -3304,11 +3408,6 @@ item {
                 }
                 item(key = "updates-live-inbox") {
                     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        if ((!onlineSessionResolved || updatesInboxLoading) && allUpdates.isEmpty()) {
-                            Box(Modifier.fillMaxWidth().padding(vertical = 28.dp), contentAlignment = Alignment.Center) {
-                                CircularProgressIndicator()
-                            }
-                        }
                         if (updatesInboxError != null) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),

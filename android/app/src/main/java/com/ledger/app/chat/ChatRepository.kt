@@ -232,7 +232,7 @@ class ChatRepository(context: Context) {
     }
 
     private suspend fun persistNormalizedInbox(owner: String, items: List<ChatConversation>) {
-        normalizedDao.putConversations(items.map { ChatConversationEntity(
+        normalizedDao.replaceConversations(owner, items.map { ChatConversationEntity(
             id = it.id, ownerUserId = owner, type = it.type, title = it.title,
             category = it.category, requestStatus = it.requestStatus, lastMessage = it.lastMessage,
             updatedAt = it.updatedAt, peerUserId = it.peerUserId,

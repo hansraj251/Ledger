@@ -651,6 +651,7 @@ override fun onNewIntent(intent: Intent) {
                 var showPropertyAddScreen by remember { mutableStateOf(false) }
                 var showAddAnythingScreen by remember { mutableStateOf(false) }
                 var showServiceAddScreen by remember { mutableStateOf(false) }
+                var returnToServiceAddScreen by remember { mutableStateOf(false) }
                 var serviceDetailId by remember { mutableStateOf<String?>(null) }
                 var propertyDetailId by remember { mutableStateOf<String?>(null) }
                 var propertyDetailReturnMode by remember { mutableStateOf<String?>(null) }
@@ -730,6 +731,7 @@ fun setDailyExpenseScreenVisible(visible: Boolean) {
                     showPropertyAddScreen = false
                     showAddAnythingScreen = false
                     showServiceAddScreen = false
+                    returnToServiceAddScreen = false
                     serviceDetailId = null
                     setDailyExpenseScreenVisible(false)
                     showAttendanceScreen = false
@@ -946,6 +948,10 @@ fun setDailyExpenseScreenVisible(visible: Boolean) {
                     ) {
                         if (serviceDetailId != null) {
                             serviceDetailId = null
+                            if (returnToServiceAddScreen) {
+                                returnToServiceAddScreen = false
+                                showServiceAddScreen = true
+                            }
                         } else if (propertyDetailId != null) {
                             propertyDetailId = null
                             propertyAccountMode = propertyDetailReturnMode
@@ -1518,16 +1524,31 @@ LaunchedEffect(showOnePartyReport, selectedReportParty?.id) {
                             bottomBar = propertyBottomBar
                         )
                         showServiceAddScreen -> ServiceAddScreen(
-                            onBack = { showServiceAddScreen = false },
+                            onBack = {
+                                showServiceAddScreen = false
+                                returnToServiceAddScreen = false
+                            },
                             onSubmitted = {
                                 showServiceAddScreen = false
+                                returnToServiceAddScreen = false
                                 Toast.makeText(this, "Service submitted for admin approval.", Toast.LENGTH_LONG).show()
+                            },
+                            onServiceDetail = {
+                                returnToServiceAddScreen = true
+                                showServiceAddScreen = false
+                                serviceDetailId = it
                             },
                             bottomBar = propertyBottomBar
                         )
                         serviceDetailId != null -> ServiceDetailScreen(
                             serviceId = serviceDetailId!!,
-                            onBack = { serviceDetailId = null },
+                            onBack = {
+                                serviceDetailId = null
+                                if (returnToServiceAddScreen) {
+                                    returnToServiceAddScreen = false
+                                    showServiceAddScreen = true
+                                }
+                            },
                             onEnquire = {
                                 val selectedServiceId = serviceDetailId
                                 if (CloudAuthManager(applicationContext).currentUser() == null) {

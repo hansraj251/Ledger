@@ -39,6 +39,7 @@ import com.ledger.app.service.ServiceBusiness
 import com.ledger.app.service.ServiceCategory
 import com.ledger.app.service.ServiceRepository
 import com.ledger.app.service.ServiceListing
+import com.ledger.app.service.parseYouTubeVideoIds
 import kotlinx.coroutines.launch
 import android.net.Uri
 
@@ -46,6 +47,7 @@ import android.net.Uri
 fun ServiceAddScreen(
     onBack: () -> Unit,
     onSubmitted: () -> Unit,
+    onServiceDetail: (String) -> Unit = {},
     bottomBar: @Composable () -> Unit = {}
 ) {
     val context = LocalContext.current
@@ -91,6 +93,7 @@ fun ServiceAddScreen(
     var priceUnit by remember { mutableStateOf("") }
     var serviceMode by remember { mutableStateOf("at_customer") }
     var serviceRadius by remember { mutableStateOf("25") }
+    var youtubeLinks by remember { mutableStateOf("") }
     var photos by remember { mutableStateOf<List<Uri>>(emptyList()) }
     var locationStatus by remember { mutableStateOf("Location not selected") }
 
@@ -260,6 +263,9 @@ fun ServiceAddScreen(
         var eCity by remember(target.id) { mutableStateOf(target.city) }
         var eLocality by remember(target.id) { mutableStateOf(target.locality.orEmpty()) }
         var eRadius by remember(target.id) { mutableStateOf(target.serviceRadiusKm?.toInt()?.toString() ?: "25") }
+        var eYoutubeLinks by remember(target.id) {
+            mutableStateOf(target.youtubeVideoIds.joinToString("\n") { "https://www.youtube.com/watch?v=$it" })
+        }
         LaunchedEffect(target.id) {
             editingServiceLatitude = target.latitude
             editingServiceLongitude = target.longitude
@@ -292,6 +298,16 @@ fun ServiceAddScreen(
                     OutlinedTextField(eDescription, { eDescription = it }, Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(14.dp),
                         label = { Text("Description") }, minLines = 3)
+                    OutlinedTextField(
+                        value = eYoutubeLinks,
+                        onValueChange = { eYoutubeLinks = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp),
+                        label = { Text("YouTube video links (optional, up to 5)") },
+                        supportingText = { Text("Enter one HTTPS YouTube video URL per line. Other websites are not accepted.") },
+                        minLines = 2,
+                        maxLines = 5
+                    )
                     Text("Pricing", fontWeight = FontWeight.SemiBold)
                     Row(
                         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -395,7 +411,8 @@ fun ServiceAddScreen(
                         (ePricing == "quote" || ePrice.toDoubleOrNull() != null) &&
                         (ePricing != "per_unit" || eUnit.isNotBlank()) &&
                         (eMode !in listOf("at_customer", "both") || (eRadius.toDoubleOrNull() ?: 0.0) > 0) &&
-                        (eMode == "online" || (editingServiceLatitude != null && editingServiceLongitude != null)),
+                        (eMode == "online" || (editingServiceLatitude != null && editingServiceLongitude != null)) &&
+                        runCatching { parseYouTubeVideoIds(eYoutubeLinks) }.isSuccess,
                     onClick = {
                         scope.launch {
                             busy = true
@@ -407,7 +424,8 @@ fun ServiceAddScreen(
                                     eUnit.ifBlank { null }, eMode, eState, eCity, eLocality.ifBlank { null },
                                     if (eMode in listOf("at_customer", "both")) eRadius.toDoubleOrNull() else null,
                                     if (eMode == "online") null else editingServiceLatitude,
-                                    if (eMode == "online") null else editingServiceLongitude
+                                    if (eMode == "online") null else editingServiceLongitude,
+                                    eYoutubeLinks
                                 )
                             }.onSuccess {
                                 info = if (target.status == "active")
@@ -827,6 +845,12 @@ fun ServiceAddScreen(
                                             }) { Text("Resubmit for approval") }
                                         }
                                         TextButton(
+                                            onClick = { onServiceDetail(service.id) },
+                                            enabled = service.deletedAt == null && !busy
+                                        ) {
+                                            Text("View")
+                                        }
+                                        TextButton(
                                             onClick = {
                                                 photoManagerService = service
                                                 servicePhotoItems = repository.getCachedMyServiceImages(context, service.id)
@@ -960,6 +984,16 @@ fun ServiceAddScreen(
                         }
                         OutlinedTextField(serviceName, { serviceName = it }, Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), label = { Text("Service name") }, singleLine = true)
                         OutlinedTextField(description, { description = it }, Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), label = { Text("Service description (min. 20 characters)") }, minLines = 3)
+                        OutlinedTextField(
+                            value = youtubeLinks,
+                            onValueChange = { youtubeLinks = it },
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(14.dp),
+                            label = { Text("YouTube video links (optional, up to 5)") },
+                            supportingText = { Text("Enter one HTTPS YouTube video URL per line. Only YouTube links are accepted.") },
+                            minLines = 2,
+                            maxLines = 5
+                        )
                         Text("Pricing", fontWeight = FontWeight.SemiBold)
                         Row(
                             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -1070,7 +1104,8 @@ fun ServiceAddScreen(
                                 state.trim().length >= 2 && city.trim().length >= 2 &&
                                 photos.isNotEmpty() && (pricingType == "quote" || price.toDoubleOrNull() != null) &&
                                 (serviceMode == "online" || latitude != null) &&
-                                (serviceMode !in listOf("at_customer", "both") || (serviceRadius.toDoubleOrNull() ?: 0.0) > 0),
+                                (serviceMode !in listOf("at_customer", "both") || (serviceRadius.toDoubleOrNull() ?: 0.0) > 0) &&
+                                runCatching { parseYouTubeVideoIds(youtubeLinks) }.isSuccess,
                             onClick = {
                                 scope.launch {
                                     busy = true; error = null; info = null
@@ -1079,11 +1114,11 @@ fun ServiceAddScreen(
                                             context, selectedBusiness, categorySlug, serviceName, description,
                                             pricingType, if (pricingType == "quote") null else price.toDoubleOrNull(),
                                             priceUnit.ifBlank { null }, serviceMode, state, city, locality.ifBlank { null },
-                                            serviceRadius.toDoubleOrNull(), latitude, longitude, photos
+                                            serviceRadius.toDoubleOrNull(), latitude, longitude, photos, youtubeLinks
                                         )
                                     }.onSuccess {
                                         info = "Service submitted for admin approval."
-                                        serviceName = ""; description = ""; photos = emptyList()
+                                        serviceName = ""; description = ""; youtubeLinks = ""; photos = emptyList()
                                         onSubmitted()
                                     }.onFailure { error = it.message ?: "Unable to submit service." }
                                     busy = false

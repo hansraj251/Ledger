@@ -16,6 +16,8 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.add
 import kotlinx.serialization.json.put
 import java.util.UUID
 import kotlinx.serialization.encodeToString
@@ -23,6 +25,41 @@ import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.json.Json
 import java.security.MessageDigest
 import kotlin.time.Duration.Companion.minutes
+
+
+/**
+ * Accepts one HTTPS YouTube URL per line and returns at most five validated video IDs.
+ * Only exact YouTube hosts are accepted; arbitrary URLs and embed HTML are rejected.
+ */
+fun parseYouTubeVideoIds(raw: String?): List<String> {
+    val links = raw.orEmpty().lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList()
+    require(links.size <= 5) { "You can add up to 5 YouTube videos." }
+    val ids = links.map { link ->
+        val uri = runCatching { Uri.parse(link) }.getOrNull()
+            ?: error("Enter a valid YouTube video link.")
+        val host = uri.host?.lowercase()
+        require(uri.scheme?.equals("https", ignoreCase = true) == true &&
+            uri.port == -1 &&
+            uri.authority?.contains('@') != true &&
+            host != null &&
+            host in setOf("youtube.com", "www.youtube.com", "m.youtube.com", "youtu.be", "www.youtu.be")
+        ) { "Only HTTPS YouTube video links are accepted." }
+
+        val segments = uri.pathSegments
+        val id = when {
+            host == "youtu.be" || host == "www.youtu.be" -> segments.firstOrNull()
+            segments.firstOrNull() == "watch" -> uri.getQueryParameter("v")
+            segments.firstOrNull()?.let { it in setOf("shorts", "embed", "live") } == true -> segments.getOrNull(1)
+            else -> null
+        }
+        require(!id.isNullOrBlank() && id.matches(Regex("^[A-Za-z0-9_-]{11}$"))) {
+            "The YouTube link does not contain a valid video ID."
+        }
+        id
+    }
+    require(ids.distinct().size == ids.size) { "Duplicate YouTube video links are not allowed." }
+    return ids
+}
 
 data class CachedPublicServicePhoto(
     val url: String,
@@ -161,11 +198,21 @@ class ServiceRepository {
         }.decodeList<ServiceListing>()
     }
 
-    suspend fun getPublicListing(serviceId: String): ServiceListing? =
-        client.from("service_public_listings").select {
+    suspend fun getPublicListing(serviceId: String): ServiceListing? {
+        val publicListing = client.from("service_public_listings").select {
             filter { eq("id", serviceId) }
             limit(1)
         }.decodeList<ServiceListing>().firstOrNull()
+        return publicListing ?: runCatching { getMyListing(serviceId) }.getOrNull()
+    }
+
+    suspend fun getMyListing(serviceId: String): ServiceListing? {
+        requireSignedIn()
+        return client.from("service_my_listings").select {
+            filter { eq("id", serviceId) }
+            limit(1)
+        }.decodeList<ServiceListing>().firstOrNull()
+    }
 
     suspend fun getNearbyListings(
         latitude: Double,
@@ -256,9 +303,11 @@ class ServiceRepository {
         serviceRadiusKm: Double?,
         latitude: Double?,
         longitude: Double?,
-        photos: List<Uri>
+        photos: List<Uri>,
+        youtubeVideoLinks: String? = null
     ): String {
         val userId = requireSignedIn()
+        val youtubeVideoIds = parseYouTubeVideoIds(youtubeVideoLinks)
         require(photos.isNotEmpty()) { "At least one service photo is required." }
         require(photos.size <= 10) { "You can upload up to 10 service photos." }
         require(serviceName.trim().length in 3..120) { "Service name must be 3–120 characters." }
@@ -293,6 +342,7 @@ class ServiceRepository {
             put("service_radius_km", serviceRadiusKm?.let(::JsonPrimitive) ?: JsonNull)
             put("latitude", latitude?.let(::JsonPrimitive) ?: JsonNull)
             put("longitude", longitude?.let(::JsonPrimitive) ?: JsonNull)
+            put("youtube_video_ids", buildJsonArray { youtubeVideoIds.forEach { add(JsonPrimitive(it)) } })
             put("status", "draft")
         })
 
@@ -473,9 +523,11 @@ class ServiceRepository {
         locality: String?,
         serviceRadiusKm: Double?,
         latitude: Double?,
-        longitude: Double?
+        longitude: Double?,
+        youtubeVideoLinks: String? = null
     ) {
         requireSignedIn()
+        val youtubeVideoIds = parseYouTubeVideoIds(youtubeVideoLinks)
         require((latitude == null) == (longitude == null)) { "Location coordinates are incomplete." }
         require(serviceMode == "online" || (latitude != null && longitude != null)) {
             "Select the service location for in-person services."
@@ -508,6 +560,7 @@ class ServiceRepository {
             put("service_radius_km", serviceRadiusKm?.let(::JsonPrimitive) ?: JsonNull)
             put("latitude", latitude?.let(::JsonPrimitive) ?: JsonNull)
             put("longitude", longitude?.let(::JsonPrimitive) ?: JsonNull)
+            put("youtube_video_ids", buildJsonArray { youtubeVideoIds.forEach { add(JsonPrimitive(it)) } })
         }) {
             filter { eq("id", serviceId) }
         }
@@ -558,6 +611,51 @@ class ServiceRepository {
             put("p_decision", if (approve) "approve" else "reject")
             put("p_reason", reason?.let(::JsonPrimitive) ?: JsonNull)
         })
+    }
+
+    suspend fun getServiceLocation(serviceId: String): ServiceLocation? =
+        client.postgrest.rpc(
+            "service_get_location",
+            buildJsonObject { put("p_service_id", serviceId) }
+        ).decodeList<ServiceLocation>().firstOrNull()
+
+    suspend fun registerServiceView(serviceId: String): Long =
+        client.postgrest.rpc(
+            "service_register_view",
+            buildJsonObject { put("p_service_id", serviceId) }
+        ).decodeAs<Long>()
+
+    suspend fun getServiceReviews(serviceId: String): List<ServiceReview> =
+        client.from("service_public_reviews").select {
+            filter { eq("service_id", serviceId) }
+            order("created_at", Order.DESCENDING)
+            limit(30)
+        }.decodeList()
+
+    suspend fun getServiceReviewSummary(serviceId: String): ServiceReviewSummary? =
+        client.from("service_public_review_summary").select {
+            filter { eq("service_id", serviceId) }
+            limit(1)
+        }.decodeList<ServiceReviewSummary>().firstOrNull()
+
+    suspend fun getServiceReviewContext(serviceId: String): ServiceReviewContext {
+        requireSignedIn()
+        return client.postgrest.rpc(
+            "service_get_review_context",
+            buildJsonObject { put("p_service_id", serviceId) }
+        ).decodeAs<ServiceReviewContext>()
+    }
+
+    suspend fun submitServiceReview(serviceId: String, rating: Int, review: String) {
+        requireSignedIn()
+        client.postgrest.rpc(
+            "service_submit_review",
+            buildJsonObject {
+                put("p_service_id", serviceId)
+                put("p_rating", rating)
+                put("p_review", review.trim())
+            }
+        ).decodeAs<Boolean>()
     }
 
     suspend fun openServiceChat(serviceId: String): String {

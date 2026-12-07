@@ -60,7 +60,8 @@ data class ServiceListing(
     @SerialName("cover_storage_path") val coverStoragePath: String? = null,
     val status: String? = null,
     @SerialName("rejection_reason") val rejectionReason: String? = null,
-    @SerialName("deleted_at") val deletedAt: String? = null
+    @SerialName("deleted_at") val deletedAt: String? = null,
+    @SerialName("youtube_video_ids") val youtubeVideoIds: List<String> = emptyList()
 )
 
 @Serializable
@@ -105,3 +106,35 @@ data class NearbyServiceListing(
         createdAt = createdAt, distanceKm = distanceKm, coverStoragePath = coverStoragePath
     )
 }
+
+
+@Serializable
+data class ServiceLocation(
+    val latitude: Double,
+    val longitude: Double
+)
+
+@Serializable
+data class ServiceReview(
+    val id: String,
+    @SerialName("service_id") val serviceId: String,
+    @SerialName("reviewer_name") val reviewerName: String,
+    val rating: Int,
+    @SerialName("review_text") val reviewText: String,
+    @SerialName("created_at") val createdAt: String? = null,
+    @SerialName("updated_at") val updatedAt: String? = null
+)
+
+@Serializable
+data class ServiceReviewSummary(
+    @SerialName("service_id") val serviceId: String,
+    @SerialName("average_rating") val averageRating: Double,
+    @SerialName("review_count") val reviewCount: Long
+)
+
+@Serializable
+data class ServiceReviewContext(
+    @SerialName("can_review") val canReview: Boolean = false,
+    @SerialName("my_rating") val myRating: Int? = null,
+    @SerialName("my_review") val myReview: String? = null
+)

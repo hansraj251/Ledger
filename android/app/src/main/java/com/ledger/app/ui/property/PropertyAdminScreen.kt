@@ -200,7 +200,7 @@ fun PropertyAdminScreen(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
-                    "Property Admin",
+                    "Admin",
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.weight(1f)

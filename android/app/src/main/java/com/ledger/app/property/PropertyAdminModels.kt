@@ -57,3 +57,9 @@ data class PropertyAdminReport(
     @SerialName("reviewed_by") val reviewedBy: String? = null,
     @SerialName("reviewed_at") val reviewedAt: String? = null
 )
+
+@Serializable
+data class PropertyAdminOnlineStats(
+    @SerialName("total_users") val totalUsers: Long,
+    @SerialName("total_premium_users") val totalPremiumUsers: Long
+)

@@ -1,5 +1,8 @@
 package com.ledger.app.ui
 
+import com.ledger.app.property.PropertyRepository
+import com.ledger.app.property.PropertyAdminOnlineStats
+
 import com.ledger.app.chat.ChatRepository
 import com.ledger.app.chat.ChatLinkedContact
 
@@ -573,6 +576,39 @@ onSalesClick: () -> Unit = {},
     }
     var updatesInboxLoading by remember { mutableStateOf(false) }
     var updatesInboxError by remember { mutableStateOf<String?>(null) }
+
+    var adminOnlineStats by remember {
+        mutableStateOf<PropertyAdminOnlineStats?>(null)
+    }
+
+    LaunchedEffect(
+        showAttendanceInvitesInUpdates,
+        onlineSessionResolved,
+        cloudUser?.userId
+    ) {
+        adminOnlineStats = null
+
+        if (!showAttendanceInvitesInUpdates || !onlineSessionResolved) {
+            return@LaunchedEffect
+        }
+
+        val sessionUserId = cloudUser?.userId
+            ?: cloudAuthManager.currentUser()?.userId
+
+        if (sessionUserId.isNullOrBlank()) {
+            return@LaunchedEffect
+        }
+
+        try {
+            adminOnlineStats = withContext(Dispatchers.IO) {
+                PropertyRepository().getAdminOnlineStats()
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            adminOnlineStats = null
+        }
+    }
     var updatesActionBusyActions by remember { mutableStateOf<Map<String, Boolean>>(emptyMap()) }
     var onlineGroups by remember {
         mutableStateOf(cachedOnlineGroups.orEmpty())
@@ -3408,6 +3444,68 @@ item {
                 }
                 item(key = "updates-live-inbox") {
                     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        adminOnlineStats?.let { stats ->
+                            Card(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(18.dp),
+                                colors = CardDefaults.cardColors(
+                                    containerColor = MaterialTheme.colorScheme.surface
+                                ),
+                                border = BorderStroke(1.dp, Color(0xFFD8BC78))
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                                ) {
+                                    Text(
+                                        text = "Ledger Online Overview",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold
+                                    )
+
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.weight(1f),
+                                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            Text(
+                                                text = "Total Users",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                            Text(
+                                                text = stats.totalUsers.toString(),
+                                                style = MaterialTheme.typography.headlineMedium,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
+
+                                        Column(
+                                            modifier = Modifier.weight(1f),
+                                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            Text(
+                                                text = "Premium Users",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                            Text(
+                                                text = stats.totalPremiumUsers.toString(),
+                                                style = MaterialTheme.typography.headlineMedium,
+                                                fontWeight = FontWeight.Bold,
+                                                color = Color(0xFFD8BC78)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
                         if (updatesInboxError != null) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),

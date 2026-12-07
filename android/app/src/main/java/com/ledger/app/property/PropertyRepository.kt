@@ -722,6 +722,15 @@ class PropertyRepository {
     suspend fun isPropertyAdmin(): Boolean =
         client.postgrest.rpc("is_property_admin").decodeAs<Boolean>()
 
+    suspend fun getAdminOnlineStats(): PropertyAdminOnlineStats {
+        val rows = client.postgrest
+            .rpc("admin_online_user_stats")
+            .decodeList<PropertyAdminOnlineStats>()
+
+        return rows.singleOrNull()
+            ?: error("Admin statistics are unavailable.")
+    }
+
     suspend fun getAdminPendingListings(): List<PropertyAdminListing> {
         val userId = client.auth.currentUserOrNull()?.id ?: error("Please sign in.")
         return cached(adminPendingCache, userId, ADMIN_CACHE_TTL_MS) {

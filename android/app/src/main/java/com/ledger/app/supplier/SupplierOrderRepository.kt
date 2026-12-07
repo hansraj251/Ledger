@@ -1,6 +1,7 @@
 package com.ledger.app.supplier
 
 import io.github.jan.supabase.postgrest.postgrest
+import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.postgrest.rpc
 import com.ledger.app.cloudgroup.CloudSupabaseClient
 import kotlinx.serialization.SerialName
@@ -72,6 +73,9 @@ data class SupplierRevisedQuantity(
 
 class SupplierOrderRepository {
     private val supabase = CloudSupabaseClient.client
+
+    suspend fun isOnlineAccountConnected(): Boolean =
+        supabase.auth.currentUserOrNull() != null
 
     suspend fun createSupplierInvite(name: String, email: String): String =
         supabase.postgrest.rpc(

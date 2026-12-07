@@ -620,24 +620,37 @@ fun OnlinePartyScreen(
             TopAppBar(
                 title = {
                     Column {
-                        Text(if (showInterestAccount) "Interest Account" else partyDisplayName?.takeIf { it.isNotBlank() } ?: activeConnection?.let { partyTitle(it, userId) } ?: if (openInviteOnStart) "Add Online Party" else "Online Party")
+                        Text(
+                            text = if (showInterestAccount) {
+                                "Interest Account"
+                            } else {
+                                partyDisplayName?.takeIf { it.isNotBlank() }
+                                    ?: activeConnection?.let { partyTitle(it, userId) }
+                                    ?: if (openInviteOnStart) "Add Online Party" else "Online Party"
+                            },
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                        )
+
                         if (showInterestAccount && activeConnection != null) {
                             Text(
                                 partyDisplayName?.takeIf { it.isNotBlank() }
                                     ?: partyTitle(activeConnection, userId),
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                             )
-                        }
-                        if (!showInterestAccount &&
-                            activeConnection != null &&
-                            !partyDisplayEmail.isNullOrBlank()
-                        ) {
+                        } else if (!partyDisplayEmail.isNullOrBlank()) {
                             Text(
-                                partyDisplayEmail.orEmpty(),
+                                text = partyDisplayEmail.orEmpty(),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                             )
                         }
                     }

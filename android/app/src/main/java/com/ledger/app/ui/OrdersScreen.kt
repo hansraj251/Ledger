@@ -59,6 +59,7 @@ fun OrdersScreen(onBack: () -> Unit) {
     var orderItems by remember { mutableStateOf<Map<String, List<SupplierOrderItemRecord>>>(emptyMap()) }
     var isLoading by remember { mutableStateOf(true) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var isOnlineAccountConnected by remember { mutableStateOf(true) }
     var selectedFilter by remember { mutableStateOf("All") }
     var expandedOrderId by remember { mutableStateOf<String?>(null) }
 
@@ -66,6 +67,17 @@ fun OrdersScreen(onBack: () -> Unit) {
         isLoading = true
         errorMessage = null
         try {
+            val connected = withContext(Dispatchers.IO) {
+                repository.isOnlineAccountConnected()
+            }
+            isOnlineAccountConnected = connected
+
+            if (!connected) {
+                orders = emptyList()
+                orderItems = emptyMap()
+                return
+            }
+
             val latestOrders = withContext(Dispatchers.IO) { repository.fetchMyOrders() }
             val latestItems = linkedMapOf<String, List<SupplierOrderItemRecord>>()
             latestOrders.forEach { order ->
@@ -165,13 +177,20 @@ fun OrdersScreen(onBack: () -> Unit) {
                             ) {
                                 Column(Modifier.fillMaxWidth().padding(18.dp)) {
                                     Text(
-                                        if (orders.isEmpty()) "No orders yet" else "No orders in this status",
+                                        when {
+                                            !isOnlineAccountConnected -> "Ledger Online account not connected"
+                                            orders.isEmpty() -> "No orders yet"
+                                            else -> "No orders in this status"
+                                        },
                                         fontWeight = FontWeight.SemiBold
                                     )
                                     Spacer(Modifier.height(4.dp))
                                     Text(
-                                        if (orders.isEmpty()) "Purchase orders sent to you or sent by you will appear here."
-                                        else "Choose another status filter to view more orders.",
+                                        when {
+                                            !isOnlineAccountConnected -> "Connect your Ledger Online account to view purchase orders."
+                                            orders.isEmpty() -> "Purchase orders sent to you or sent by you will appear here."
+                                            else -> "Choose another status filter to view more orders."
+                                        },
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )

@@ -3641,11 +3641,13 @@ private fun formatChatLastSeen(rawTimestamp: String): String {
         val zone = java.time.ZoneId.systemDefault()
         val seen = instant.atZone(zone)
         val today = java.time.LocalDate.now(zone)
-        val time = seen.format(java.time.format.DateTimeFormatter.ofPattern("h:mm a", java.util.Locale.getDefault()))
+        val time = seen.format(
+            java.time.format.DateTimeFormatter.ofPattern("h:mm a", java.util.Locale.getDefault())
+        )
         when (seen.toLocalDate()) {
-            today -> "Last seen today at $time"
-            today.minusDays(1) -> "Last seen yesterday at $time"
-            else -> "Last seen ${seen.format(java.time.format.DateTimeFormatter.ofPattern("d MMM", java.util.Locale.getDefault()))} at $time"
+            today -> "Today at $time"
+            today.minusDays(1) -> "Yesterday at $time"
+            else -> "${seen.format(java.time.format.DateTimeFormatter.ofPattern("d MMM", java.util.Locale.getDefault()))} at $time"
         }
     }.getOrDefault("Offline")
 }

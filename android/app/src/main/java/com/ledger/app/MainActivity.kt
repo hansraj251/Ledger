@@ -759,6 +759,24 @@ fun setDailyExpenseScreenVisible(visible: Boolean) {
                     openOnlineGroupEditorOnOpen = false
                 }
 
+
+                // A Chat notification must override the configured startup section.
+                // MainActivity already receives conversation_id from the notification
+                // PendingIntent; route it into ChatScreen and let ChatScreen open that thread.
+                LaunchedEffect(notificationChatConversationIdState.value) {
+                    val conversationId = notificationChatConversationIdState.value
+                    if (!conversationId.isNullOrBlank()) {
+                        resetFooterSectionState()
+                        pendingChatConversationId = conversationId
+                        pendingChatMessageDraft = null
+                        showSupportDraftChat = false
+                        showHelpScreen = false
+                        showActivityScreen = false
+                        showChatScreen = true
+                        notificationChatConversationIdState.value = null
+                    }
+                }
+
                 val openHomeSection: () -> Unit = {
                     resetFooterSectionState()
                 }

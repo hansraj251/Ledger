@@ -88,6 +88,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -641,16 +642,16 @@ override fun onNewIntent(intent: Intent) {
 
                 var openDailyExpenseReportOnLaunch by remember { mutableStateOf(false) }
                 var openHomeSidebarOnLaunch by remember { mutableStateOf(false) }
-                var showCalculateScreen by remember { mutableStateOf(startupFooterSection == "calculate") }
-                var showWriteScreen by remember { mutableStateOf(startupFooterSection == "write") }
-                var showSalesScreen by remember { mutableStateOf(false) }
-                var showPlayScreen by remember { mutableStateOf(startupFooterSection == "play") }
-                var showSupplyScreen by remember { mutableStateOf(false) }
-                var showChatScreen by remember { mutableStateOf(startupFooterSection == "chat") }
-                var showFeatureScreen by remember { mutableStateOf(startupFooterSection == "feature") }
-                var showLedgerScreen by remember { mutableStateOf(startupFooterSection == "ledger") }
-                var showBusinessScreen by remember { mutableStateOf(startupFooterSection == "business") }
-                var showPropertyScreen by remember { mutableStateOf(startupFooterSection == "property") }
+                var showCalculateScreen by rememberSaveable { mutableStateOf(startupFooterSection == "calculate") }
+                var showWriteScreen by rememberSaveable { mutableStateOf(startupFooterSection == "write") }
+                var showSalesScreen by rememberSaveable { mutableStateOf(false) }
+                var showPlayScreen by rememberSaveable { mutableStateOf(startupFooterSection == "play") }
+                var showSupplyScreen by rememberSaveable { mutableStateOf(false) }
+                var showChatScreen by rememberSaveable { mutableStateOf(startupFooterSection == "chat") }
+                var showFeatureScreen by rememberSaveable { mutableStateOf(startupFooterSection == "feature") }
+                var showLedgerScreen by rememberSaveable { mutableStateOf(startupFooterSection == "ledger") }
+                var showBusinessScreen by rememberSaveable { mutableStateOf(startupFooterSection == "business") }
+                var showPropertyScreen by rememberSaveable { mutableStateOf(startupFooterSection == "property") }
                 var showPropertyAddScreen by remember { mutableStateOf(false) }
                 var showAddAnythingScreen by remember { mutableStateOf(false) }
                 var showServiceAddScreen by remember { mutableStateOf(false) }

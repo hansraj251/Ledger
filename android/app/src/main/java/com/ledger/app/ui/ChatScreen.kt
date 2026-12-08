@@ -3052,7 +3052,7 @@ fun ChatScreen(
                                                     busy = true
                                                     try {
                                                         val existing = conversations.firstOrNull { it.type == "direct" && it.peerUserId == contact.userId && it.requestStatus == "accepted" }
-                                                        val item = existing ?: repository.openDirect(contact.userId)
+                                                        val item = existing ?: repository.openDirectCachedFirst(contact.userId)
                                                         loadMessages(item, fromContacts = true)
                                                     } catch (e: Exception) {
                                                         contactsError = e.message ?: "Chat could not be opened."

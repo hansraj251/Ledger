@@ -192,6 +192,7 @@ fun PartyLedgerScreen(
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val chatRepository = remember(context) { ChatRepository(context) }
+
     val listState = rememberLazyListState()
     val visibilityPrefs = remember(context) {
         context.getSharedPreferences("ledger_party_ui_visibility", android.content.Context.MODE_PRIVATE)
@@ -284,6 +285,40 @@ fun PartyLedgerScreen(
 
     var currentParty by remember {
         mutableStateOf(party)
+    }
+
+    // When transaction SMS is enabled, also send a best-effort Ledger Chat
+    // copy if this party's saved Gmail resolves to exactly one Ledger Online user.
+    // Try Ledger Chat first. True means the message was accepted into the
+    // local durable Chat queue; SMS is only offered when this returns false.
+    suspend fun sendTransactionChatIfEligible(message: String): Boolean {
+        val partyEmail = currentParty.email.trim().lowercase()
+        if (partyEmail.isBlank()) return false
+
+        try {
+            // Prefer the locally synchronized contact mapping. Only perform an
+            // online lookup when this Gmail has never been cached on this device.
+            val cachedContact = chatRepository.cachedContactForEmail(partyEmail)
+            val recipientUserId = cachedContact?.userId ?: run {
+                val matches = chatRepository.searchUsers(partyEmail)
+                if (matches.size != 1) return false
+                matches.single().userId
+            }
+
+            val conversation = chatRepository.openDirectCachedFirst(recipientUserId)
+            chatRepository.send(conversation.id, message)
+            Toast.makeText(context, "Transaction message queued in Ledger Chat.", Toast.LENGTH_SHORT).show()
+            return true
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            android.util.Log.w(
+                "LedgerTransactionChat",
+                "Could not queue transaction message for party ${currentParty.id}",
+                error
+            )
+            return false
+        }
     }
 
     var showEditPartyDialog by remember {
@@ -1350,7 +1385,7 @@ var requestOpenSellDialog by remember { mutableStateOf(false) }
                                     showInterestInput = false
 
                                     val phone = currentParty.mobile.trim()
-                                    if (askSmsAfterTransaction && phone.isNotBlank()) {
+                                    if (askSmsAfterTransaction) {
                                         val typeLabel =
                                             if (transactionType == EntryType.CREDIT) "You Got"
                                             else "You Gave"
@@ -1364,12 +1399,21 @@ var requestOpenSellDialog by remember { mutableStateOf(false) }
                                         val message =
                                             "Hello ${currentParty.name}, a transaction has been added to your ledger.\n" +
                                             "Type: $typeLabel\n" +
-                                            "Amount: ${CurrencySettings.symbol}$amountText$noteText"
+                                            "Amount: ${CurrencySettings.symbol}$amountText$noteText\n" +
+                                            transactionBalanceMessage(viewModel.uiState.value.balance)
 
-                                        pendingTransactionSms = Pair(
-                                            phone,
-                                            "$message\n${transactionBalanceMessage(viewModel.uiState.value.balance)}"
-                                        )
+                                        scope.launch {
+                                            val queuedInChat = sendTransactionChatIfEligible(message)
+                                            if (!queuedInChat && phone.isNotBlank()) {
+                                                pendingTransactionSms = Pair(phone, message)
+                                            } else if (!queuedInChat) {
+                                                Toast.makeText(
+                                                    context,
+                                                    "Ledger Chat could not queue the message and no mobile number is saved for SMS.",
+                                                    Toast.LENGTH_LONG
+                                                ).show()
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -1598,7 +1642,7 @@ var requestOpenSellDialog by remember { mutableStateOf(false) }
                             editingEntry = null
 
                             val phone = currentParty.mobile.trim()
-                            if (askSmsAfterTransaction && phone.isNotBlank()) {
+                            if (askSmsAfterTransaction) {
                                 val oldTypeLabel =
                                     if (entry.type == EntryType.CREDIT) "You Got"
                                     else "You Gave"
@@ -1618,12 +1662,21 @@ var requestOpenSellDialog by remember { mutableStateOf(false) }
                                 val message =
                                     "Hello ${currentParty.name}, a ledger transaction has been updated.\n" +
                                     "Previous: $oldTypeLabel ${CurrencySettings.symbol}$oldAmountText\n" +
-                                    "Updated: $newTypeLabel ${CurrencySettings.symbol}$newAmountText$noteText"
+                                    "Updated: $newTypeLabel ${CurrencySettings.symbol}$newAmountText$noteText\n" +
+                                    transactionBalanceMessage(viewModel.uiState.value.balance)
 
-                                pendingTransactionSms = Pair(
-                                            phone,
-                                            "$message\n${transactionBalanceMessage(viewModel.uiState.value.balance)}"
-                                        )
+                                scope.launch {
+                                    val queuedInChat = sendTransactionChatIfEligible(message)
+                                    if (!queuedInChat && phone.isNotBlank()) {
+                                        pendingTransactionSms = Pair(phone, message)
+                                    } else if (!queuedInChat) {
+                                        Toast.makeText(
+                                            context,
+                                            "Ledger Chat could not queue the message and no mobile number is saved for SMS.",
+                                            Toast.LENGTH_LONG
+                                        ).show()
+                                    }
+                                }
                             }
                         }
                     }
@@ -1660,7 +1713,7 @@ title = {
 
                                     if (succeeded) {
                                         val phone = currentParty.mobile.trim()
-                                        if (askSmsAfterTransaction && phone.isNotBlank()) {
+                                        if (askSmsAfterTransaction) {
                                             val typeLabel =
                                                 if (entry.type == EntryType.CREDIT) "You Got"
                                                 else "You Gave"
@@ -1670,12 +1723,20 @@ title = {
                                             val message =
                                                 "Hello ${currentParty.name}, a ledger transaction has been deleted.\n" +
                                                 "Deleted transaction: $typeLabel ${CurrencySettings.symbol}$amountText\n" +
-                                                ""
+                                                transactionBalanceMessage(viewModel.uiState.value.balance)
 
-                                            pendingTransactionSms = Pair(
-                                            phone,
-                                            "$message\n${transactionBalanceMessage(viewModel.uiState.value.balance)}"
-                                        )
+                                            scope.launch {
+                                                val queuedInChat = sendTransactionChatIfEligible(message)
+                                                if (!queuedInChat && phone.isNotBlank()) {
+                                                    pendingTransactionSms = Pair(phone, message)
+                                                } else if (!queuedInChat) {
+                                                    Toast.makeText(
+                                                        context,
+                                                        "Ledger Chat could not queue the message and no mobile number is saved for SMS.",
+                                                        Toast.LENGTH_LONG
+                                                    ).show()
+                                                }
+                                            }
                                         }
                                     }
                                 }

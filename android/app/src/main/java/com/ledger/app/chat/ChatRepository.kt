@@ -492,6 +492,13 @@ class ChatRepository(context: Context) {
         return runCatching { cacheJson.decodeFromString<List<ChatLinkedContact>>(raw) }.getOrDefault(emptyList())
     }
 
+    /** Resolve a previously synchronized Ledger Online contact without a network request. */
+    suspend fun cachedContactForEmail(email: String): ChatLinkedContact? {
+        val normalizedEmail = email.trim().lowercase()
+        if (normalizedEmail.isBlank()) return null
+        return cachedContacts().firstOrNull { it.email.trim().equals(normalizedEmail, ignoreCase = true) }
+    }
+
     private suspend fun saveInboxCache(userId: String, items: List<ChatConversation>) {
         val raw = cacheJson.encodeToString(items)
         cachePrefs.edit().putString(inboxCacheKey(userId), raw).apply()
@@ -910,6 +917,10 @@ class ChatRepository(context: Context) {
             put("p_user_id", userId)
             put("p_name", name.trim())
         }).decodeAs<Boolean>()
+        val cached = cachedContacts()
+        if (cached.any { it.userId == userId }) {
+            saveContactsCache(cached.map { if (it.userId == userId) it.copy(displayName = name.trim()) else it })
+        }
     }
 
     /** Saves a standalone Contact entry without creating a Chat conversation. */
@@ -920,6 +931,12 @@ class ChatRepository(context: Context) {
             put("p_user_id", userId)
             put("p_display_name", displayName.trim())
         }).decodeAs<Boolean>()
+        val existing = cachedContacts().firstOrNull { it.userId == userId }
+        val item = existing?.copy(
+            displayName = displayName.trim().ifBlank { existing.displayName },
+            sources = mergeContactSource(existing.sources, "Contact")
+        ) ?: ChatLinkedContact(userId, "", displayName.trim(), "Contact")
+        saveContactsCache((cachedContacts().filterNot { it.userId == userId } + item).sortedBy { it.displayName.lowercase() })
     }
 
     /** Removes only the manually saved Contact entry; feature links and chats are untouched. */
@@ -929,6 +946,19 @@ class ChatRepository(context: Context) {
         client.postgrest.rpc("chat_remove_saved_contact", buildJsonObject {
             put("p_user_id", userId)
         }).decodeAs<Boolean>()
+        val updated = cachedContacts().mapNotNull { contact ->
+            if (contact.userId != userId) contact else {
+                val remaining = contact.sources.split(",").map { it.trim() }
+                    .filter { it.isNotBlank() && !it.equals("Contact", true) }
+                if (remaining.isEmpty()) null else contact.copy(sources = remaining.joinToString(", "))
+            }
+        }
+        saveContactsCache(updated)
+    }
+
+    private fun mergeContactSource(existing: String, source: String): String {
+        val values = existing.split(",").map { it.trim() }.filter { it.isNotBlank() }
+        return (values + source).distinctBy { it.lowercase() }.joinToString(", ")
     }
 
     /** Opens or reuses a direct chat; the server immediately accepts both participants. */
@@ -941,19 +971,15 @@ class ChatRepository(context: Context) {
         return inbox().firstOrNull { it.id == id } ?: error("Chat could not be found in your inbox. Refresh and try again.")
     }
 
-    suspend fun openDirectForPdf(userId: String): ChatConversation {
-        return try {
-            openDirect(userId)
-        } catch (error: Exception) {
-            val cached = cachedInbox().firstOrNull {
-                it.type == "direct" && it.peerUserId == userId && it.requestStatus == "accepted"
-            }
-            cached ?: throw IllegalStateException(
-                "Internet is unavailable. Open this chat once while online before sending an offline PDF.",
-                error
-            )
+    /** Return an already accepted local direct chat immediately; create one online only if absent. */
+    suspend fun openDirectCachedFirst(userId: String): ChatConversation {
+        val cached = cachedInbox().firstOrNull {
+            it.type == "direct" && it.peerUserId == userId && it.requestStatus == "accepted"
         }
+        return cached ?: openDirect(userId)
     }
+
+    suspend fun openDirectForPdf(userId: String): ChatConversation = openDirectCachedFirst(userId)
 
     suspend fun createGroup(name: String, memberIds: List<String>): String {
         requireUser()

@@ -590,7 +590,6 @@ fun PlayScreen(
                             }
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Text("Arrow Maze", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold)
-                                Text("Arrow logic • Single & online multiplayer", color = Color(0xFF9BA8B8), fontSize = 12.sp)
                                 Text("PLAY  →", color = Color(0xFFE7B84F), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                             }
                         }

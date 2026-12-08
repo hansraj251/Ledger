@@ -90,7 +90,7 @@ fun ArrowMazeScreen(onBack: () -> Unit) {
                 StatPanel("BLOCKED", board.failedMoves.toString(), MazeRed, Modifier.weight(1f))
             }
 
-            Spacer(Modifier.height(22.dp))
+            Spacer(Modifier.height(12.dp))
             Box(
                 modifier = Modifier.weight(1f).fillMaxWidth(),
                 contentAlignment = Alignment.Center
@@ -108,7 +108,7 @@ fun ArrowMazeScreen(onBack: () -> Unit) {
                     LazyVerticalGrid(
                         columns = GridCells.Fixed(board.columns),
                         userScrollEnabled = false,
-                        modifier = Modifier.fillMaxWidth().aspectRatio(board.columns.toFloat() / board.rows.toFloat()),
+                        modifier = Modifier.fillMaxWidth().aspectRatio((board.columns.toFloat() / board.rows.toFloat()) * 0.92f),
                         verticalArrangement = Arrangement.spacedBy(7.dp),
                         horizontalArrangement = Arrangement.spacedBy(7.dp)
                     ) {
@@ -116,7 +116,7 @@ fun ArrowMazeScreen(onBack: () -> Unit) {
                             val arrow = byCell[cell]
                             Box(
                                 modifier = Modifier
-                                    .aspectRatio(1f)
+                                    .aspectRatio(0.92f)
                                     .background(
                                         if (arrow == null) Color(0xFF202B38) else MazeCell,
                                         RoundedCornerShape(9.dp)
@@ -183,7 +183,7 @@ fun ArrowMazeScreen(onBack: () -> Unit) {
                 }
             }
 
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(10.dp))
             Surface(
                 color = MazePanel,
                 shape = RoundedCornerShape(30.dp),

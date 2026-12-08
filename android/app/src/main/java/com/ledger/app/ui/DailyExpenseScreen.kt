@@ -327,10 +327,12 @@ fun LedgerBottomNavigation(
                 editor.putBoolean("footer_settings_initialized_v2", true)
                 editor.apply()
             }
-            if (!prefs.contains("show_ledger") || !prefs.contains("show_business")) {
+            if (!prefs.contains("show_ledger") || !prefs.contains("show_business") ||
+                !prefs.contains("show_feature")) {
                 prefs.edit()
                     .putBoolean("show_ledger", prefs.getBoolean("show_ledger", true))
                     .putBoolean("show_business", prefs.getBoolean("show_business", true))
+                    .putBoolean("show_feature", prefs.getBoolean("show_feature", true))
                     .apply()
             }
         }
@@ -344,6 +346,7 @@ fun LedgerBottomNavigation(
     var showLedger by remember { mutableStateOf(preferences.getBoolean("show_ledger", true)) }
     var showBusiness by remember { mutableStateOf(preferences.getBoolean("show_business", true)) }
     var showProperty by remember { mutableStateOf(preferences.getBoolean("show_property", true)) }
+    var showFeature by remember { mutableStateOf(preferences.getBoolean("show_feature", true)) }
     var footerOrder by remember {
         mutableStateOf(
             preferences.getString("footer_order", defaultFooterOrder.joinToString(","))
@@ -375,23 +378,24 @@ fun LedgerBottomNavigation(
             "calculate" -> showCalculate
             "play" -> showPlay
             "property" -> showProperty
-            "feature" -> true
+            "feature" -> showFeature
             "ledger" -> showLedger
             "business" -> showBusiness
             else -> false
         }
     }
 
-    // Settings appears only when Feature is selected,
-    // and always immediately before Feature in the saved footer order.
-    val destinations = if (selectedTab == "feature") {
+    // When Feature is enabled, Settings appears only while Feature is selected.
+    // When Feature is disabled, Settings takes Feature's saved footer position.
+    val destinations = if (showFeature && selectedTab == "feature" || !showFeature) {
         sectionDestinations.toMutableList().apply {
-            val featureIndex = indexOf("feature")
-            if (featureIndex >= 0) {
-                add(featureIndex, "settings")
+            val featurePosition = footerOrder.indexOf("feature")
+            val insertAt = if (featurePosition >= 0) {
+                footerOrder.take(featurePosition).count { it in sectionDestinations }
             } else {
-                add("settings")
+                size
             }
+            add(insertAt.coerceIn(0, size), "settings")
         }
     } else {
         sectionDestinations
@@ -598,7 +602,8 @@ fun LedgerBottomNavigation(
         }
         val sectionEnabled: (String) -> Boolean = { section ->
             when (section) {
-                "home", "feature" -> true
+                "home" -> true
+                "feature" -> showFeature
                 "ledger" -> showLedger
                 "business" -> showBusiness
                 "property" -> showProperty
@@ -723,7 +728,7 @@ fun LedgerBottomNavigation(
                                         Column(Modifier.weight(1f).padding(vertical = 5.dp)) {
                                             Text(sectionLabel(section), fontWeight = FontWeight.Medium, color = Color(0xFF172033), fontSize = 14.sp)
                                         }
-                                        if (section != "home" && section != "feature") {
+                                        if (section != "home") {
                                             androidx.compose.material3.Switch(
                                                 checked = sectionEnabled(section),
                                                 onCheckedChange = { enabled ->
@@ -736,6 +741,7 @@ fun LedgerBottomNavigation(
                                                         "calculate" -> { showCalculate = enabled; preferences.edit().putBoolean("show_calculate", enabled).apply() }
                                                         "play" -> { showPlay = enabled; preferences.edit().putBoolean("show_play", enabled).apply() }
                                                         "property" -> { showProperty = enabled; preferences.edit().putBoolean("show_property", enabled).apply() }
+                                                        "feature" -> { showFeature = enabled; preferences.edit().putBoolean("show_feature", enabled).apply() }
                                                     }
                                                     if (!enabled && defaultOpeningSection == section) {
                                                         val fallbackSection = if (showLedger) "ledger" else "home"
@@ -798,7 +804,8 @@ fun LedgerBottomNavigation(
         }
         val pickerSections = footerOrder.filter { section ->
             when (section) {
-                "home", "feature" -> true
+                "home" -> true
+        "feature" -> showFeature
                 "ledger" -> showLedger
                 "business" -> showBusiness
                 "expenses" -> showExpense

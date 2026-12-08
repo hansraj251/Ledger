@@ -2556,6 +2556,38 @@ Surface(
     }
 }
 
+Surface(
+    modifier = Modifier
+        .fillMaxWidth()
+        .clickable {
+            showMenu = false
+            val shareText = "Manage your accounts easily with Ledger. Download the app: https://play.google.com/store/apps/details?id=in.alignos.ledger&pcampaignid=web_share"
+            val shareIntent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(android.content.Intent.EXTRA_TEXT, shareText)
+            }
+            context.startActivity(
+                android.content.Intent.createChooser(shareIntent, "Share Ledger")
+            )
+        },
+    shape = RoundedCornerShape(13.dp),
+    color = Color(0xFFEFF6FF)
+) {
+    Row(
+        modifier = Modifier.padding(horizontal = 14.dp, vertical = 13.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text("📤", fontSize = 20.sp)
+        Text(
+            text = "Share",
+            modifier = Modifier.padding(start = 12.dp),
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = Color(0xFF234E8A)
+        )
+    }
+}
+
 Spacer(Modifier.height(8.dp))
 Spacer(Modifier.weight(1f))
                                             }

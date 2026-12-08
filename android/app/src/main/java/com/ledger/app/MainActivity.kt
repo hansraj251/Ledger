@@ -652,6 +652,19 @@ override fun onNewIntent(intent: Intent) {
                 var showLedgerScreen by rememberSaveable { mutableStateOf(startupFooterSection == "ledger") }
                 var showBusinessScreen by rememberSaveable { mutableStateOf(startupFooterSection == "business") }
                 var showPropertyScreen by rememberSaveable { mutableStateOf(startupFooterSection == "property") }
+
+                // Keep the entire Play section in portrait, then restore the
+                // Activity's previous orientation when leaving that section.
+                androidx.compose.runtime.DisposableEffect(showPlayScreen) {
+                    val previousOrientation = this@MainActivity.requestedOrientation
+                    if (showPlayScreen) {
+                        this@MainActivity.requestedOrientation =
+                            android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                    }
+                    onDispose {
+                        this@MainActivity.requestedOrientation = previousOrientation
+                    }
+                }
                 var showPropertyAddScreen by remember { mutableStateOf(false) }
                 var showAddAnythingScreen by remember { mutableStateOf(false) }
                 var showServiceAddScreen by remember { mutableStateOf(false) }

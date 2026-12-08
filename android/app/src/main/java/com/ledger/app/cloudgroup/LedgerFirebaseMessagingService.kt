@@ -47,6 +47,7 @@ class LedgerFirebaseMessagingService : FirebaseMessagingService() {
 
         val data = message.data
         val notificationType = data["type"]
+        val attendanceDecision = data["decision"]
 
         val defaultTitle = when (notificationType) {
             "chat_message" -> "New message"
@@ -144,7 +145,8 @@ class LedgerFirebaseMessagingService : FirebaseMessagingService() {
             orderId = orderId,
             onlinePartyRequestId = onlinePartyRequestId,
             conversationId = conversationId,
-            messageId = messageId
+            messageId = messageId,
+            attendanceDecision = attendanceDecision
         )
 
         // Display first; the network acknowledgement must not delay the notification.
@@ -200,7 +202,8 @@ class LedgerFirebaseMessagingService : FirebaseMessagingService() {
         orderId: String?,
         onlinePartyRequestId: String?,
         conversationId: String?,
-        messageId: String?
+        messageId: String?,
+        attendanceDecision: String?
     ) {
         val manager =
             getSystemService(NOTIFICATION_SERVICE) as NotificationManager
@@ -227,6 +230,9 @@ class LedgerFirebaseMessagingService : FirebaseMessagingService() {
                 putExtra("notification_type", notificationType)
             }
             if (!staffId.isNullOrBlank()) putExtra("staff_id", staffId)
+            if (!attendanceDecision.isNullOrBlank()) {
+                putExtra("attendance_decision", attendanceDecision)
+            }
             if (!workplaceId.isNullOrBlank()) {
                 putExtra("workplace_id", workplaceId)
             }

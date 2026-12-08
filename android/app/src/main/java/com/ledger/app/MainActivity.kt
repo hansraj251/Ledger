@@ -178,6 +178,7 @@ class MainActivity : ComponentActivity() {
 
 
     private val notificationTypeState = mutableStateOf<String?>(null)
+    private val notificationAttendanceDecisionState = mutableStateOf<String?>(null)
     private val notificationStaffIdState = mutableStateOf<String?>(null)
     private val notificationWorkplaceIdState = mutableStateOf<String?>(null)
     private val notificationOnlinePartyConnectionIdState = mutableStateOf<String?>(null)
@@ -195,6 +196,7 @@ override fun onNewIntent(intent: Intent) {
 
             intent.getStringExtra("request_id")
         notificationTypeState.value = intent.getStringExtra("notification_type")
+        notificationAttendanceDecisionState.value = intent.getStringExtra("attendance_decision")
         notificationStaffIdState.value = intent.getStringExtra("staff_id")
         notificationWorkplaceIdState.value = intent.getStringExtra("workplace_id")
         notificationOnlinePartyConnectionIdState.value = intent.getStringExtra("connection_id")
@@ -268,6 +270,7 @@ override fun onNewIntent(intent: Intent) {
 
             intent?.getStringExtra("request_id")
         notificationTypeState.value = intent?.getStringExtra("notification_type")
+        notificationAttendanceDecisionState.value = intent?.getStringExtra("attendance_decision")
         notificationStaffIdState.value = intent?.getStringExtra("staff_id")
         notificationWorkplaceIdState.value = intent?.getStringExtra("workplace_id")
         notificationOnlinePartyConnectionIdState.value = intent?.getStringExtra("connection_id")
@@ -1109,14 +1112,18 @@ LaunchedEffect(showOnePartyReport, selectedReportParty?.id) {
                     notificationTypeState.value,
                     notificationApprovalRequestIdState.value,
                     notificationStaffIdState.value,
-                    notificationWorkplaceIdState.value
+                    notificationWorkplaceIdState.value,
+                    notificationAttendanceDecisionState.value
                 ) {
                     when (notificationTypeState.value) {
                         "attendance_approval" -> {
+                            val isStaffDecisionNotification =
+                                notificationAttendanceDecisionState.value in setOf("approved", "rejected")
+
                             showActivityScreen = false
                             showHelpScreen = false
-                            showStaffAttendanceScreen = false
-                            showAttendanceScreen = true
+                            showStaffAttendanceScreen = isStaffDecisionNotification
+                            showAttendanceScreen = !isStaffDecisionNotification
                             showProfileScreen = false
                             setDailyExpenseScreenVisible(false)
                             showGroupSharingScreen = false
@@ -1173,6 +1180,7 @@ LaunchedEffect(showOnePartyReport, selectedReportParty?.id) {
                         notificationTypeState.value == "staff_invitation"
                     ) {
                         notificationTypeState.value = null
+                        notificationAttendanceDecisionState.value = null
                         notificationApprovalRequestIdState.value = null
                         notificationStaffIdState.value = null
                         notificationWorkplaceIdState.value = null

@@ -1,6 +1,8 @@
 package com.ledger.app.ui
 
 import com.ledger.app.play.slidingescape.SlidingEscapeScreen
+import com.ledger.app.play.arrowmaze.ArrowMazeScreen
+import com.ledger.app.play.arrowmaze.ArrowMazeOnlineScreen
 
 import java.time.Instant
 
@@ -408,6 +410,9 @@ fun PlayScreen(
             "leaderboard" -> page = "lobby"
             "sudoku" -> page = "home"
             "sliding_escape" -> page = "home"
+            "arrow_maze" -> page = "arrow_maze_modes"
+            "arrow_maze_online" -> page = "arrow_maze_modes"
+            "arrow_maze_modes" -> page = "home"
             "lobby" -> page = "modes"
             "modes" -> returnHome()
             else -> returnHome()
@@ -419,8 +424,8 @@ fun PlayScreen(
     }
 
     Scaffold(
-        containerColor = if (page == "sliding_escape") Color(0xFF101722) else PlayBackground,
-        contentWindowInsets = if (page == "sliding_escape") WindowInsets(0, 0, 0, 0)
+        containerColor = if (page == "sliding_escape" || page == "arrow_maze" || page == "arrow_maze_online") Color(0xFF101722) else PlayBackground,
+        contentWindowInsets = if (page == "sliding_escape" || page == "arrow_maze" || page == "arrow_maze_online") WindowInsets(0, 0, 0, 0)
             else ScaffoldDefaults.contentWindowInsets,
         bottomBar = {
             if (page == "home") {
@@ -450,8 +455,8 @@ fun PlayScreen(
                     if (page == "home") Modifier.verticalScroll(rememberScrollState())
                     else Modifier
                 )
-                .padding(horizontal = if (page == "norse_online" || page == "sliding_escape") 0.dp else if (page == "block_puzzle") 16.dp else 20.dp, vertical = if (page == "sudoku" || page == "block_puzzle" || page == "norse_online" || page == "sliding_escape") 0.dp else 16.dp),
-            verticalArrangement = Arrangement.spacedBy(if (page == "sudoku" || page == "block_puzzle" || page == "norse_online" || page == "sliding_escape") 0.dp else 14.dp)
+                .padding(horizontal = if (page == "norse_online" || page == "sliding_escape" || page == "arrow_maze" || page == "arrow_maze_online") 0.dp else if (page == "block_puzzle") 16.dp else 20.dp, vertical = if (page == "sudoku" || page == "block_puzzle" || page == "norse_online" || page == "sliding_escape" || page == "arrow_maze" || page == "arrow_maze_online") 0.dp else 16.dp),
+            verticalArrangement = Arrangement.spacedBy(if (page == "sudoku" || page == "block_puzzle" || page == "norse_online" || page == "sliding_escape" || page == "arrow_maze" || page == "arrow_maze_online") 0.dp else 14.dp)
         ) {
             when (page) {
                 "home" -> {
@@ -565,6 +570,28 @@ fun PlayScreen(
                                 Text("Sudoku", color = PlayInk, fontSize = 19.sp, fontWeight = FontWeight.Bold)
                                 Text("Number logic • Easy to Expert • Offline", color = PlayMuted, fontSize = 12.sp)
                                 Text("Play Puzzle  →", color = PlayBlue, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
+                    Card(
+                        modifier = Modifier.fillMaxWidth().clickable { page = "arrow_maze_modes" },
+                        colors = CardDefaults.cardColors(containerColor = Color(0xFF111923)),
+                        border = BorderStroke(1.dp, Color(0xFF344252)),
+                        shape = RoundedCornerShape(20.dp)
+                    ) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(18.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(16.dp)
+                        ) {
+                            Surface(shape = RoundedCornerShape(16.dp), color = Color(0xFF263444)) {
+                                Text("➜", Modifier.padding(horizontal = 13.dp, vertical = 12.dp),
+                                    color = Color(0xFFE7B84F), fontSize = 27.sp, fontWeight = FontWeight.ExtraBold)
+                            }
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text("Arrow Maze", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                                Text("Arrow logic • Single & online multiplayer", color = Color(0xFF9BA8B8), fontSize = 12.sp)
+                                Text("PLAY  →", color = Color(0xFFE7B84F), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                             }
                         }
                     }
@@ -869,6 +896,52 @@ fun PlayScreen(
                     SlidingEscapeScreen(onBack = { page = "home" })
                 }
 
+                "arrow_maze_modes" -> {
+                    Text("ARROW MAZE", color = PlayInk, fontSize = 20.sp, fontWeight = FontWeight.Black)
+                    Card(
+                        modifier = Modifier.fillMaxWidth().clickable { page = "arrow_maze" },
+                        colors = CardDefaults.cardColors(containerColor = Color(0xFF17232D)),
+                        border = BorderStroke(1.dp, Color(0xFF344252)), shape = RoundedCornerShape(18.dp)
+                    ) {
+                        Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Text("Single Player", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                            Text("Play offline", color = Color(0xFF9BA8B8), fontSize = 12.sp)
+                        }
+                    }
+                    Card(
+                        modifier = Modifier.fillMaxWidth().clickable {
+                            page = "arrow_maze_online"
+                            shouldCheckOnline = true
+                            connectionCheckTrigger++
+                        },
+                        colors = CardDefaults.cardColors(containerColor = Color(0xFF17232D)),
+                        border = BorderStroke(1.dp, Color(0xFF6B552F)), shape = RoundedCornerShape(18.dp)
+                    ) {
+                        Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Text("Multiplayer", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                            Text("Shared 10×7 board • Online", color = Color(0xFF9BA8B8), fontSize = 12.sp)
+                        }
+                    }
+                }
+
+                "arrow_maze" -> {
+                    ArrowMazeScreen(onBack = { page = "arrow_maze_modes" })
+                }
+
+                "arrow_maze_online" -> {
+                    when {
+                        isConnectionChecking -> {
+                            CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally))
+                            Text("Checking Ledger Online account…", color = PlayMuted, fontSize = 13.sp)
+                        }
+                        isOnlineConnected == true -> ArrowMazeOnlineScreen(onBack = { page = "arrow_maze_modes" })
+                        else -> Text(
+                            connectionCheckError ?: "Connect your Ledger Online account to play multiplayer.",
+                            color = MaterialTheme.colorScheme.error, fontSize = 14.sp
+                        )
+                    }
+                }
+
                 "block_puzzle" -> {
                     BlockPuzzleGameScreen(
                         onBack = { page = "home" },
@@ -906,7 +979,7 @@ fun PlayScreen(
             if (busy && page != "random_wait") {
                 CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally))
             }
-            if (page != "sudoku" && page != "block_puzzle" && page != "sliding_escape" && page != "norse_online" && isOnlineConnected == false && !isConnectionChecking) {
+            if (page != "sudoku" && page != "block_puzzle" && page != "sliding_escape" && page != "arrow_maze" && page != "arrow_maze_online" && page != "arrow_maze_modes" && page != "norse_online" && isOnlineConnected == false && !isConnectionChecking) {
                 Text(connectionCheckError ?: "Connect your Ledger Online account to play.",
                     color = MaterialTheme.colorScheme.error, fontSize = 13.sp)
             }

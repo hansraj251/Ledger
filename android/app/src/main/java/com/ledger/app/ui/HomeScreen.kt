@@ -357,12 +357,16 @@ onSalesClick: () -> Unit = {},
     val cloudGroupCache = remember(context) {
         CloudGroupCache(context.applicationContext)
     }
-    val cachedOnlineGroups = remember(cloudGroupCache) {
-        cloudGroupCache.loadLastGroups()
-    }
-
     val cloudUser by com.ledger.app.cloudgroup.CloudOnlineSession.user.collectAsState()
     val onlineSessionResolved by com.ledger.app.cloudgroup.CloudOnlineSession.initialized.collectAsState()
+    // Never expose the previous account's group snapshot while auth is restoring.
+    val cachedOnlineGroups = remember(cloudGroupCache, onlineSessionResolved, cloudUser?.userId) {
+        if (onlineSessionResolved) {
+            cloudUser?.userId?.let(cloudGroupCache::loadGroups)
+        } else {
+            null
+        }
+    }
     val hasValidatedInternet by remember(context) {
         com.ledger.app.chat.ChatConnectivityMonitor(context).observe()
     }.collectAsState(initial = false)
@@ -394,10 +398,11 @@ onSalesClick: () -> Unit = {},
     var onlinePartyConnections by remember(onlinePartyRepository, cachedOnlinePartyUserId) {
         mutableStateOf(cachedOnlinePartyUserId?.let { onlinePartyRepository.cachedConnections(it) }.orEmpty())
     }
+    // Keep balance state stable when the connection list is refreshed.
+    // The authenticated-session hydration effect updates this state explicitly.
     var onlinePartyBalances by remember(
         onlinePartyRepository,
-        cachedOnlinePartyUserId,
-        onlinePartyConnections
+        cachedOnlinePartyUserId
     ) {
         mutableStateOf(
             cachedOnlinePartyUserId?.let { userId ->
@@ -406,7 +411,7 @@ onSalesClick: () -> Unit = {},
         )
     }
     var onlinePartyInterestReceivable by remember(
-        onlinePartyRepository, cachedOnlinePartyUserId, onlinePartyConnections
+        onlinePartyRepository, cachedOnlinePartyUserId
     ) {
         mutableStateOf(
             onlinePartyConnections
@@ -420,7 +425,7 @@ onSalesClick: () -> Unit = {},
         )
     }
     var onlinePartyInterestPayable by remember(
-        onlinePartyRepository, cachedOnlinePartyUserId, onlinePartyConnections
+        onlinePartyRepository, cachedOnlinePartyUserId
     ) {
         mutableStateOf(
             onlinePartyConnections
@@ -433,7 +438,7 @@ onSalesClick: () -> Unit = {},
                 }
         )
     }
-    var onlinePartyNames by remember(onlinePartyRepository, cachedOnlinePartyUserId, onlinePartyConnections) {
+    var onlinePartyNames by remember(onlinePartyRepository, cachedOnlinePartyUserId) {
         mutableStateOf(
             cachedOnlinePartyUserId?.let { userId ->
                 onlinePartyRepository.cachedPartyNamesFromDisk(userId, onlinePartyConnections)
@@ -442,8 +447,7 @@ onSalesClick: () -> Unit = {},
     }
     var onlinePartyAvatars by remember(
         onlinePartyRepository,
-        cachedOnlinePartyUserId,
-        onlinePartyConnections
+        cachedOnlinePartyUserId
     ) {
         mutableStateOf(
             cachedOnlinePartyUserId?.let { userId ->
@@ -462,6 +466,8 @@ onSalesClick: () -> Unit = {},
     var isOnlinePartiesLoading by remember {
         mutableStateOf(cachedOnlinePartyUserId?.let { onlinePartyRepository.cachedConnections(it) == null } ?: false)
     }
+    var onlinePartyBalanceLoadingIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var onlinePartyBalanceUnavailableIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var onlinePartiesError by remember { mutableStateOf<String?>(null) }
     var onlinePartyActionBusy by remember { mutableStateOf(false) }
     var onlinePartyInvitationActionIds by remember {
@@ -581,6 +587,41 @@ onSalesClick: () -> Unit = {},
         mutableStateOf<PropertyAdminOnlineStats?>(null)
     }
 
+    // Restore the authenticated user's Online Party snapshot immediately after
+    // session recovery, without waiting for the remote connection/ledger refresh.
+    LaunchedEffect(onlineSessionResolved, cloudUser?.userId) {
+        if (!onlineSessionResolved || showAttendanceInvitesInUpdates) return@LaunchedEffect
+        val userId = cloudUser?.userId?.takeIf { it.isNotBlank() }
+            ?: return@LaunchedEffect
+        val cachedSnapshot = withContext(Dispatchers.IO) {
+            val connections = onlinePartyRepository.cachedConnections(userId).orEmpty()
+            val names = onlinePartyRepository.cachedPartyNamesFromDisk(userId, connections)
+            val avatars = onlinePartyRepository.cachedPartyAvatarUrlsFromDisk(userId, connections)
+            val balances = onlinePartyRepository.cachedBalanceSummariesFromDisk(userId, connections)
+            Triple(connections, names to avatars, balances)
+        }
+        onlinePartyUserId = userId
+        onlinePartyConnections = cachedSnapshot.first
+        onlinePartyNames = cachedSnapshot.second.first
+        onlinePartyAvatars = cachedSnapshot.second.second
+        onlinePartyBalances = cachedSnapshot.third
+        isOnlinePartiesLoading = false
+    }
+
+    // Resolve names/photos separately from ledger totals so the party cards do
+    // not remain stuck on email placeholders while balances are being refreshed.
+    LaunchedEffect(onlineSessionResolved, cloudUser?.userId, onlinePartyConnections) {
+        if (!onlineSessionResolved || showAttendanceInvitesInUpdates) return@LaunchedEffect
+        val userId = cloudUser?.userId?.takeIf { it.isNotBlank() }
+            ?: return@LaunchedEffect
+        if (onlinePartyConnections.isEmpty()) return@LaunchedEffect
+        val profiles = withContext(Dispatchers.IO) {
+            onlinePartyRepository.refreshPartyProfiles(userId, onlinePartyConnections)
+        }
+        onlinePartyNames = onlinePartyNames + profiles.first
+        onlinePartyAvatars = onlinePartyAvatars + profiles.second
+    }
+
     LaunchedEffect(
         showAttendanceInvitesInUpdates,
         onlineSessionResolved,
@@ -610,11 +651,11 @@ onSalesClick: () -> Unit = {},
         }
     }
     var updatesActionBusyActions by remember { mutableStateOf<Map<String, Boolean>>(emptyMap()) }
-    var onlineGroups by remember {
+    var onlineGroups by remember(cachedOnlineGroups, onlineSessionResolved, cloudUser?.userId) {
         mutableStateOf(cachedOnlineGroups.orEmpty())
     }
-    var isOnlineGroupsLoading by remember {
-        mutableStateOf(cachedOnlineGroups == null)
+    var isOnlineGroupsLoading by remember(cachedOnlineGroups, onlineSessionResolved) {
+        mutableStateOf(onlineSessionResolved && cloudUser?.userId != null && cachedOnlineGroups == null)
     }
     var onlineGroupsError by remember { mutableStateOf<String?>(null) }
     var onlineGroupsLoadTrigger by remember { mutableStateOf(0) }
@@ -873,9 +914,13 @@ onSalesClick: () -> Unit = {},
     LaunchedEffect(onlineSessionResolved, cloudUser?.userId, onlineGroupsLoadTrigger) {
         if (!onlineSessionResolved) return@LaunchedEffect
 
+        // Hydrate only the authenticated account's local snapshot before network refresh.
+        onlineGroups = cloudUser?.userId?.let { userId ->
+            withContext(Dispatchers.IO) { cloudGroupCache.loadGroups(userId) }
+        }.orEmpty()
         // Authentication is owned by CloudOnlineSession and is not restored on
         // every Home/Updates resume. This effect only refreshes account-scoped data.
-        isOnlineGroupsLoading = true
+        isOnlineGroupsLoading = cloudUser?.userId != null && onlineGroups.isEmpty()
         onlineGroupsError = null
         onOnlineAccountSessionReady(cloudUser?.userId)
 
@@ -963,36 +1008,118 @@ onSalesClick: () -> Unit = {},
                 val approvalItems = mutableListOf<HomeApprovalInboxItem>()
                 var interestReceivable = 0.0
                 var interestPayable = 0.0
-                connections.filter { it.status == "accepted" }.forEach { connection ->
-                        val data = runCatching {
+                val acceptedConnections = connections.filter { it.status == "accepted" }
+
+                // Publish the last known summaries before any network ledger request.
+                withContext(Dispatchers.Main.immediate) {
+                    onlinePartyBalances = balances.toMap()
+                    onlinePartyBalanceLoadingIds = acceptedConnections
+                        .map { it.id }
+                        .toSet()
+                    onlinePartyBalanceUnavailableIds = emptySet()
+                }
+
+                acceptedConnections.forEach { connection ->
+                    // Fetch the Home-card balance directly from the two source tables.
+                    // This query is independent of the full ledger's requests/approvals/
+                    // interest queries, any of which may fail without affecting balance.
+                    val directBalance = try {
+                        onlinePartyRepository.loadHomeBalanceSummary(connection.id, userId)
+                    } catch (firstBalanceError: CancellationException) {
+                        throw firstBalanceError
+                    } catch (firstBalanceError: Exception) {
+                        android.util.Log.w(
+                            "OnlinePartyBalance",
+                            "Direct Home balance query failed for connectionId=${connection.id}; retrying once in 2 seconds",
+                            firstBalanceError
+                        )
+                        kotlinx.coroutines.delay(2_000L)
+                        try {
+                            onlinePartyRepository.loadHomeBalanceSummary(connection.id, userId)
+                        } catch (retryBalanceError: CancellationException) {
+                            throw retryBalanceError
+                        } catch (retryBalanceError: Exception) {
+                            android.util.Log.e(
+                                "OnlinePartyBalance",
+                                "Direct Home balance query failed after retry: userId=$userId, connectionId=${connection.id}",
+                                retryBalanceError
+                            )
+                            null
+                        }
+                    }
+
+                    if (directBalance != null) {
+                        balances[connection.id] = directBalance
+                        onlinePartyRepository.cacheBalanceSummaries(userId, balances)
+                        withContext(Dispatchers.Main.immediate) {
+                            onlinePartyBalances = balances.toMap()
+                            onlinePartyBalanceLoadingIds =
+                                onlinePartyBalanceLoadingIds - connection.id
+                            onlinePartyBalanceUnavailableIds =
+                                onlinePartyBalanceUnavailableIds - connection.id
+                        }
+                    }
+
+                    // The full ledger is still loaded for pending approvals and interest
+                    // totals, but it no longer controls whether the Home balance appears.
+                    // Retry one time after a short pause if this ancillary request fails.
+                    // request fails. This handles transient session/network/query errors
+                    // without requiring the user to switch sections or open the party.
+                    val data = try {
+                        onlinePartyRepository.loadLedger(connection.id)
+                    } catch (firstError: CancellationException) {
+                        throw firstError
+                    } catch (firstError: Exception) {
+                        android.util.Log.w(
+                            "OnlinePartyBalance",
+                            "First Home ledger attempt failed for connectionId=${connection.id}; retrying once in 2 seconds",
+                            firstError
+                        )
+                        kotlinx.coroutines.delay(2_000L)
+                        try {
                             onlinePartyRepository.loadLedger(connection.id)
-                        }.getOrNull() ?: onlinePartyRepository.cachedLedger(userId, connection.id)
-                        if (data != null) {
-                            onlinePartyRepository.cacheLedger(userId, connection.id, data)
-                            interestReceivable += data.interestPosition.remainingReceivable
-                            interestPayable += data.interestPosition.remainingPayable
-                            val otherUserId = if (connection.inviterUserId == userId) connection.inviteeUserId else connection.inviterUserId
-                            val partyTitle = otherUserId?.let { names[it] }
-                                ?: if (connection.inviterUserId == userId) connection.inviteeEmail else "Connected party"
-                            data.requests.filter { it.status == "pending" }.forEach { request ->
-                                val isOutgoing = request.requesterId == userId
-                                val hasPendingApproval = data.approvals.any { approval ->
-                                    approval.requestId == request.id &&
-                                        approval.approverId == userId &&
-                                        approval.approvalStatus == "pending"
-                                }
-                                if (isOutgoing || hasPendingApproval) {
-                                    approvalItems += HomeApprovalInboxItem(
-                                        id = "party-${request.id}",
-                                        source = "Online Party",
-                                        title = partyTitle,
-                                        detail = if (isOutgoing) "Awaiting the other party • ${request.requestType}" else "Approval required • ${request.requestType}",
-                                        connectionId = connection.id,
-                                        requestId = request.id,
-                                        outgoing = isOutgoing
-                                    )
-                                }
+                        } catch (retryError: CancellationException) {
+                            throw retryError
+                        } catch (retryError: Exception) {
+                            android.util.Log.e(
+                                "OnlinePartyBalance",
+                                "Home ledger retry also failed: userId=$userId, connectionId=${connection.id}; using disk cache if available",
+                                retryError
+                            )
+                            onlinePartyRepository.cachedLedger(userId, connection.id)
+                        }
+                    }
+
+                    if (data != null) {
+                        onlinePartyRepository.cacheLedger(userId, connection.id, data)
+                        interestReceivable += data.interestPosition.remainingReceivable
+                        interestPayable += data.interestPosition.remainingPayable
+                        val otherUserId = if (connection.inviterUserId == userId) connection.inviteeUserId else connection.inviterUserId
+                        val partyTitle = otherUserId?.let { names[it] }
+                            ?: if (connection.inviterUserId == userId) connection.inviteeEmail else "Connected party"
+                        data.requests.filter { it.status == "pending" }.forEach { request ->
+                            val isOutgoing = request.requesterId == userId
+                            val hasPendingApproval = data.approvals.any { approval ->
+                                approval.requestId == request.id &&
+                                    approval.approverId == userId &&
+                                    approval.approvalStatus == "pending"
                             }
+                            if (isOutgoing || hasPendingApproval) {
+                                approvalItems += HomeApprovalInboxItem(
+                                    id = "party-${request.id}",
+                                    source = "Online Party",
+                                    title = partyTitle,
+                                    detail = if (isOutgoing) "Awaiting the other party • ${request.requestType}" else "Approval required • ${request.requestType}",
+                                    connectionId = connection.id,
+                                    requestId = request.id,
+                                    outgoing = isOutgoing
+                                )
+                            }
+                        }
+
+                        // Fallback only: normally the direct transactions + settlements
+                        // query above has already populated and cached this Home balance.
+                        if (directBalance == null) {
                             val receivable = data.transactions.sumOf { transaction ->
                                 val direction = if (transaction.createdBy == userId) {
                                     transaction.typeFromCreator
@@ -1030,8 +1157,34 @@ onSalesClick: () -> Unit = {},
                                 else -> "Settled"
                             }
                             balances[connection.id] = label to kotlin.math.abs(net)
+                            onlinePartyRepository.cacheBalanceSummaries(userId, balances)
+                        }
+
+                        // Persist and publish each party independently; one slow party
+                        // must not delay the balance cards for the remaining parties.
+                        onlinePartyRepository.cacheBalanceSummaries(userId, balances)
+                        withContext(Dispatchers.Main.immediate) {
+                            onlinePartyBalances = balances.toMap()
+                            onlinePartyBalanceLoadingIds =
+                                onlinePartyBalanceLoadingIds - connection.id
+                            onlinePartyBalanceUnavailableIds =
+                                onlinePartyBalanceUnavailableIds - connection.id
+                        }
+                    } else {
+                        android.util.Log.w(
+                            "OnlinePartyBalance",
+                            "No remote or cached ledger available for connectionId=${connection.id}; keeping any existing summary"
+                        )
+                        withContext(Dispatchers.Main.immediate) {
+                            onlinePartyBalanceLoadingIds =
+                                onlinePartyBalanceLoadingIds - connection.id
+                            if (connection.id !in balances) {
+                                onlinePartyBalanceUnavailableIds =
+                                    onlinePartyBalanceUnavailableIds + connection.id
+                            }
                         }
                     }
+                }
                 onlinePartyRepository.cacheBalanceSummaries(userId, balances)
                 Triple(
                     Pair(Triple(email, connections, names), avatars),
@@ -1050,6 +1203,7 @@ onSalesClick: () -> Unit = {},
             onlinePartyAvatars = onlinePartyAvatars + refreshedAvatars
 
             onlinePartyBalances = result.second
+            onlinePartyBalanceLoadingIds = emptySet()
             onlinePartyInterestReceivable = result.third.first
             onlinePartyInterestPayable = result.third.second
             onlinePartyApprovalInbox = result.third.third
@@ -1067,6 +1221,7 @@ onSalesClick: () -> Unit = {},
             }
         } finally {
             isOnlinePartiesLoading = false
+            onlinePartyBalanceLoadingIds = emptySet()
         }
     }
 
@@ -1437,9 +1592,16 @@ onSalesClick: () -> Unit = {},
     }
 
     LaunchedEffect(onlineGroups, cloudUser?.userId) {
+        val userId = cloudUser?.userId?.takeIf { it.isNotBlank() }
+        if (userId == null) {
+            onlineGroupExpenseTotals = emptyMap()
+            onlineGroupReceivableTotal = 0.0
+            onlineGroupPayableTotal = 0.0
+            return@LaunchedEffect
+        }
         onlineGroupExpenseTotals = onlineGroups.associate { group ->
             group.id to (
-                cloudGroupCache.loadDetail(group.id)
+                cloudGroupCache.loadDetail(userId, group.id)
                     ?.expenseData?.expenses
                     ?.filterNot { it.title.trim().equals("Settled", ignoreCase = true) }
                     ?.sumOf { it.amount }
@@ -1449,7 +1611,7 @@ onSalesClick: () -> Unit = {},
         }
 
         fun memberBalanceFromCache(group: CloudGroup): Pair<Double, Double> {
-            val detail = cloudGroupCache.loadDetail(group.id)
+            val detail = cloudGroupCache.loadDetail(userId, group.id)
                 ?: return 0.0 to 0.0
             val userId = detail.currentUserId
                 ?: return 0.0 to 0.0
@@ -1486,7 +1648,6 @@ onSalesClick: () -> Unit = {},
         // Show cached balances immediately, including when offline.
         publishOnlineGroupBalances()
 
-        val userId = cloudUser?.userId
         if (userId != null) {
             for (group in onlineGroups) {
                 try {
@@ -1500,6 +1661,7 @@ onSalesClick: () -> Unit = {},
                     val expenseData = result.second
 
                     cloudGroupCache.saveDetail(
+                        userId = userId,
                         groupId = group.id,
                         group = group,
                         members = members,
@@ -2023,7 +2185,7 @@ onSalesClick: () -> Unit = {},
                             .height(60.dp)
                             .drawWithContent {
                                 drawContent()
-                                if (showAttendanceInvitesInUpdates && updatesInboxLoading) {
+                                if ((showAttendanceInvitesInUpdates && updatesInboxLoading) || onlinePartyBalanceLoadingIds.isNotEmpty()) {
                                     val borderPath = Path().apply {
                                         addRoundRect(
                                             RoundRect(
@@ -4108,6 +4270,16 @@ item {
                                                     )
                                                 }
                                             }
+                                        } else {
+                                            Text(
+                                                text = when {
+                                                    connection.id in onlinePartyBalanceLoadingIds -> "Loading balance…"
+                                                    connection.id in onlinePartyBalanceUnavailableIds -> "Balance unavailable • Open to retry"
+                                                    else -> "Balance not available yet"
+                                                },
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
                                         }
                                     } else {
                                         Row(

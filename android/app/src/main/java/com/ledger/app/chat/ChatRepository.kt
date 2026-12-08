@@ -881,8 +881,23 @@ class ChatRepository(context: Context) {
                 isPremium = row["is_premium"]?.toString()?.toBoolean() ?: false
             )
         }.toMap()
-        result.values.forEach { profile -> saveProfileCache(profile) }
-        return cachedProfiles + result
+        // A partial profile response must not erase a previously cached display
+        // name or avatar. This is especially important for Home cards rendered
+        // before the profile endpoint has fully populated every field.
+        val mergedProfiles = cachedProfiles + result.mapValues { (id, fresh) ->
+            val cached = cachedProfiles[id]
+            if (cached == null) {
+                fresh
+            } else {
+                fresh.copy(
+                    email = fresh.email.ifBlank { cached.email },
+                    name = fresh.name.ifBlank { cached.name },
+                    avatarUrl = fresh.avatarUrl.ifBlank { cached.avatarUrl }
+                )
+            }
+        }
+        mergedProfiles.values.forEach { profile -> saveProfileCache(profile) }
+        return mergedProfiles
     }
 
     /**

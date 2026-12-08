@@ -417,6 +417,60 @@ class OnlinePartyRepository(context: Context) {
             buildJsonObject { put("p_connection_id", connectionId) }
         ).decodeAs<String>()
 
+    /**
+     * Loads only the two database tables required for the Home-card principal balance.
+     * This is intentionally independent from requests, approvals, interest entries and
+     * the interest-position RPC so an unrelated query failure cannot hide the balance.
+     */
+    suspend fun loadHomeBalanceSummary(
+        connectionId: String,
+        expectedUserId: String
+    ): Pair<String, Double> {
+        val authenticatedUserId = restoreAuthenticatedSession()
+        check(authenticatedUserId == expectedUserId) {
+            "Online Party account changed while loading Home balance."
+        }
+
+        val transactions = client.from("online_party_transactions").select {
+            filter { eq("connection_id", connectionId) }
+        }.decodeList<OnlinePartyTransaction>()
+            .filter { it.recordStatus == "active" }
+
+        val settlements = client.from("online_party_settlements").select {
+            filter { eq("connection_id", connectionId) }
+        }.decodeList<OnlinePartySettlement>()
+            .filter { it.recordStatus == "active" }
+
+        val settledByTransaction = settlements.groupBy { it.transactionId }
+            .mapValues { (_, rows) -> rows.sumOf { it.amount } }
+
+        var receivable = 0.0
+        var payable = 0.0
+        transactions.forEach { transaction ->
+            val direction = if (transaction.createdBy == authenticatedUserId) {
+                transaction.typeFromCreator
+            } else if (transaction.typeFromCreator == "GAVE") {
+                "GOT"
+            } else {
+                "GAVE"
+            }
+            val outstanding = (transaction.amount - (settledByTransaction[transaction.id] ?: 0.0))
+                .coerceAtLeast(0.0)
+            when (direction) {
+                "GAVE" -> receivable += outstanding
+                "GOT" -> payable += outstanding
+            }
+        }
+
+        val net = receivable - payable
+        val status = when {
+            net > 0.000001 -> "You will get"
+            net < -0.000001 -> "You will give"
+            else -> "Settled"
+        }
+        return status to kotlin.math.abs(net)
+    }
+
     suspend fun loadLedger(connectionId: String): OnlinePartyLedgerData {
         // Always restore/check auth before querying member-only tables, including
         // online_party_request_approvals. Never grant anon access as a workaround.

@@ -25,8 +25,8 @@ class CloudGroupCache(context: Context) {
         encodeDefaults = true
     }
 
-    fun loadLastGroups(): List<CloudGroup>? {
-        val userId = prefs.getString(KEY_LAST_USER_ID, null) ?: return null
+    fun loadGroups(userId: String): List<CloudGroup>? {
+        if (userId.isBlank()) return null
         val raw = prefs.getString(groupsKey(userId), null) ?: return null
 
         return runCatching {
@@ -39,14 +39,13 @@ class CloudGroupCache(context: Context) {
 
         runCatching {
             prefs.edit()
-                .putString(KEY_LAST_USER_ID, userId)
                 .putString(groupsKey(userId), json.encodeToString(groups))
                 .apply()
         }
     }
 
-    fun loadDetail(groupId: String): CachedCloudGroupDetail? {
-        val userId = prefs.getString(KEY_LAST_USER_ID, null) ?: return null
+    fun loadDetail(userId: String, groupId: String): CachedCloudGroupDetail? {
+        if (userId.isBlank()) return null
         val raw = prefs.getString(detailKey(userId, groupId), null) ?: return null
 
         return runCatching {
@@ -55,14 +54,14 @@ class CloudGroupCache(context: Context) {
     }
 
     fun saveDetail(
+        userId: String,
         groupId: String,
         group: CloudGroup?,
         members: List<CloudGroupMember>,
         currentUserId: String?,
         expenseData: CloudGroupExpenseData?
     ) {
-        val userId = prefs.getString(KEY_LAST_USER_ID, null) ?: return
-        if (group == null) return
+        if (userId.isBlank() || group == null) return
 
         val cached = CachedCloudGroupDetail(
             group = group,
@@ -83,7 +82,4 @@ class CloudGroupCache(context: Context) {
     private fun detailKey(userId: String, groupId: String) =
         "detail_${userId}_$groupId"
 
-    private companion object {
-        const val KEY_LAST_USER_ID = "last_user_id"
-    }
 }

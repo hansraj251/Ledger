@@ -48,6 +48,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -59,6 +60,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.ledger.app.cloudgroup.CloudGroup
+import com.ledger.app.cloudgroup.CloudOnlineSession
 import com.ledger.app.cloudgroup.CloudGroupCache
 import com.ledger.app.cloudgroup.CloudGroupBalanceCalculator
 import com.ledger.app.cloudgroup.CloudGroupMemberBalance
@@ -87,11 +89,14 @@ fun OnlineGroupDetailScreen(
     initialApprovalRequestId: String? = null
     ) {
     val context = androidx.compose.ui.platform.LocalContext.current
+    val cloudUser by CloudOnlineSession.user.collectAsState()
+    val onlineSessionResolved by CloudOnlineSession.initialized.collectAsState()
+    val cacheOwnerUserId = cloudUser?.userId.orEmpty()
     val cloudGroupCache = remember(context) {
         CloudGroupCache(context.applicationContext)
     }
-    val cachedGroupDetail = remember(groupId, cloudGroupCache) {
-        cloudGroupCache.loadDetail(groupId)
+    val cachedGroupDetail = remember(groupId, cloudGroupCache, cacheOwnerUserId, onlineSessionResolved) {
+        if (onlineSessionResolved) cloudGroupCache.loadDetail(cacheOwnerUserId, groupId) else null
     }
 
     val repository = remember {
@@ -273,6 +278,7 @@ fun OnlineGroupDetailScreen(
             currentUserId = result.third
 
             cloudGroupCache.saveDetail(
+                userId = cacheOwnerUserId,
                 groupId = groupId,
                 group = result.first,
                 members = result.second,
@@ -332,6 +338,7 @@ fun OnlineGroupDetailScreen(
                 memberExpenseData = result.first
                 memberExpenseDataLoaded = true
                 cloudGroupCache.saveDetail(
+                    userId = cacheOwnerUserId,
                     groupId = groupId,
                     group = group,
                     members = members,
@@ -387,6 +394,7 @@ fun OnlineGroupDetailScreen(
                 memberExpenseDataLoaded = true
 
                 cloudGroupCache.saveDetail(
+                    userId = cacheOwnerUserId,
                     groupId = groupId,
                     group = group,
                     members = members,
@@ -421,6 +429,7 @@ fun OnlineGroupDetailScreen(
                 memberExpenseDataLoaded = true
                 memberExpenseError = null
                 cloudGroupCache.saveDetail(
+                    userId = cacheOwnerUserId,
                     groupId = groupId,
                     group = group,
                     members = members,
@@ -453,6 +462,7 @@ fun OnlineGroupDetailScreen(
                             memberExpenseDataLoaded = true
                             memberExpenseError = null
                             cloudGroupCache.saveDetail(
+                                userId = cacheOwnerUserId,
                                 groupId = groupId,
                                 group = group,
                                 members = members,
@@ -756,6 +766,7 @@ fun OnlineGroupDetailScreen(
                                                 memberExpenseDataLoaded = true
                                                 memberExpenseError = null
                                                 cloudGroupCache.saveDetail(
+                                                    userId = cacheOwnerUserId,
                                                     groupId = groupId,
                                                     group = group,
                                                     members = members,
@@ -797,6 +808,7 @@ fun OnlineGroupDetailScreen(
                                 memberExpenseError = null
                                 isOffline = false
                                 cloudGroupCache.saveDetail(
+                                    userId = cacheOwnerUserId,
                                     groupId = groupId,
                                     group = group,
                                     members = members,

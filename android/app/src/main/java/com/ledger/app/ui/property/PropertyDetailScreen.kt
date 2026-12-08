@@ -1,5 +1,7 @@
 package com.ledger.app.ui.property
 
+import com.ledger.app.chat.ChatShareContactPicker
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -40,6 +42,7 @@ import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Flag
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.AlertDialog
@@ -82,6 +85,7 @@ fun PropertyDetailScreen(
     var selectedReportReason by remember(propertyId) { mutableStateOf<String?>(null) }
     var reportDetails by remember(propertyId) { mutableStateOf("") }
     var reportBusy by remember { mutableStateOf(false) }
+    var showShareDialog by remember(propertyId) { mutableStateOf(false) }
 
     val reportReasons = listOf(
         "fake_listing" to "Fake listing",
@@ -114,6 +118,11 @@ fun PropertyDetailScreen(
         ) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Spacer(Modifier.weight(1f))
+                if (listing != null) {
+                    IconButton(onClick = { showShareDialog = true }) {
+                        Icon(Icons.Outlined.Share, contentDescription = "Share property in Ledger Chat")
+                    }
+                }
                 IconButton(onClick = onBack) {
                     Icon(Icons.Outlined.Close, contentDescription = "Close")
                 }
@@ -408,6 +417,25 @@ fun PropertyDetailScreen(
                 }
             )
         }
+    if (showShareDialog && listing != null) {
+        val item = listing!!
+        ChatShareContactPicker(
+            item = com.ledger.app.chat.ChatSharedItem(
+                itemType = "property",
+                itemId = item.id,
+                title = item.title,
+                price = NumberFormat.getCurrencyInstance(Locale("en", "IN")).format(item.price) + if (item.listingType == "rent") " / month" else "",
+                location = listOfNotNull(item.locality, item.city, item.state).joinToString(", "),
+                imageUrl = imageUrls.firstOrNull().orEmpty()
+            ),
+            onDismiss = { showShareDialog = false },
+            onSent = { count ->
+                showShareDialog = false
+                Toast.makeText(context, "Property shared with $count contact${if (count == 1) "" else "s"}.", Toast.LENGTH_SHORT).show()
+            }
+        )
+    }
+
 }
 
 @Composable
@@ -416,4 +444,7 @@ private fun DetailLine(label: String, value: String) {
         Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(value, fontWeight = FontWeight.Medium)
     }
+
+
+
 }

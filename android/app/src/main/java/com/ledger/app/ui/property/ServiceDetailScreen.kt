@@ -1,5 +1,7 @@
 package com.ledger.app.ui.property
 
+import com.ledger.app.chat.ChatShareContactPicker
+
 import androidx.compose.ui.draw.clip
 
 import android.content.Intent
@@ -15,6 +17,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Chat
 import androidx.compose.material.icons.outlined.LocationOn
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -58,6 +61,7 @@ fun ServiceDetailScreen(
     var showMoreDetails by remember(serviceId) { mutableStateOf(false) }
     var loading by remember(serviceId) { mutableStateOf(true) }
     var error by remember(serviceId) { mutableStateOf<String?>(null) }
+    var showShareDialog by remember(serviceId) { mutableStateOf(false) }
 
     LaunchedEffect(serviceId) {
         runCatching {
@@ -109,7 +113,12 @@ fun ServiceDetailScreen(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onBack) { Icon(Icons.Outlined.ArrowBack, "Back") }
-                Text("Service Details", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                Text("Service Details", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                if (service != null) {
+                    IconButton(onClick = { showShareDialog = true }) {
+                        Icon(Icons.Outlined.Share, contentDescription = "Share service in Ledger Chat")
+                    }
+                }
             }
             Column(
                 Modifier.weight(1f).fillMaxWidth()
@@ -319,6 +328,30 @@ fun ServiceDetailScreen(
             }
         }
     }
+    if (showShareDialog && service != null) {
+        val item = service!!
+        ChatShareContactPicker(
+            item = com.ledger.app.chat.ChatSharedItem(
+                itemType = "service",
+                itemId = item.id,
+                title = item.serviceName,
+                price = when (item.pricingType) {
+                    "quote" -> "Contact for price"
+                    "starting_from" -> "Starting from ${formatServicePrice(item.price)}"
+                    "per_unit" -> "${formatServicePrice(item.price)} / ${item.priceUnit.orEmpty()}"
+                    else -> formatServicePrice(item.price)
+                },
+                location = listOfNotNull(item.locality, item.city, item.state).joinToString(", "),
+                imageUrl = images.firstOrNull().orEmpty()
+            ),
+            onDismiss = { showShareDialog = false },
+            onSent = { count ->
+                showShareDialog = false
+                android.widget.Toast.makeText(context, "Service shared with $count contact${if (count == 1) "" else "s"}.", android.widget.Toast.LENGTH_SHORT).show()
+            }
+        )
+    }
+
 }
 
 @Composable
@@ -389,6 +422,9 @@ private fun YouTubeServicePlayer(videoId: String) {
             style = MaterialTheme.typography.labelMedium
         )
     }
+
+
+
 }
 
 private fun formatServicePrice(price: Double?): String =

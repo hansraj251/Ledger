@@ -76,6 +76,8 @@ import com.ledger.app.chat.ChatConversation
 import com.ledger.app.chat.ChatGroupDetails
 import com.ledger.app.chat.ChatGroupMember
 import com.ledger.app.chat.ChatMessage
+import com.ledger.app.chat.ChatSharedItemCodec
+import com.ledger.app.chat.ChatSharedItemCard
 import com.ledger.app.chat.ChatMessageReceiptStatus
 import com.ledger.app.chat.ChatMessageReaction
 import com.ledger.app.chat.ChatPerson
@@ -152,7 +154,8 @@ fun ChatScreen(
     isOnlineChecking: Boolean = false,
     initialConversationId: String? = null,
     initialMessageDraft: String? = null,
-    onInitialConversationHandled: () -> Unit = {}
+    onInitialConversationHandled: () -> Unit = {},
+    onSharedItemClick: (String, String) -> Unit = { _, _ -> }
 ) {
     val context = LocalContext.current
     val repository = remember(context) { ChatRepository(context) }
@@ -1805,14 +1808,21 @@ fun ChatScreen(
                                             Spacer(Modifier.height(6.dp))
                                         }
                                         if (msg.body.isNotBlank()) {
-                                            Text(
-                                                text = if (msg.isDeleted) "This message was deleted" else msg.body,
-                                                color = if (mine) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
-                                                fontSize = 16.sp,
-                                                lineHeight = 22.sp,
-                                                fontWeight = FontWeight.Medium,
-                                                fontStyle = if (msg.isDeleted) androidx.compose.ui.text.font.FontStyle.Italic else androidx.compose.ui.text.font.FontStyle.Normal
-                                            )
+                                            val sharedItem = if (msg.isDeleted) null else ChatSharedItemCodec.decode(msg.body)
+                                            if (sharedItem != null) {
+                                                ChatSharedItemCard(sharedItem) {
+                                                    if (selectedMessageIds.isEmpty()) onSharedItemClick(sharedItem.itemType, sharedItem.itemId)
+                                                }
+                                            } else {
+                                                Text(
+                                                    text = if (msg.isDeleted) "This message was deleted" else msg.body,
+                                                    color = if (mine) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                                                    fontSize = 16.sp,
+                                                    lineHeight = 22.sp,
+                                                    fontWeight = FontWeight.Medium,
+                                                    fontStyle = if (msg.isDeleted) androidx.compose.ui.text.font.FontStyle.Italic else androidx.compose.ui.text.font.FontStyle.Normal
+                                                )
+                                            }
                                             if (msg.isEdited && !msg.isDeleted) Text("Edited", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                         }
                                         if (hasAttachment) {

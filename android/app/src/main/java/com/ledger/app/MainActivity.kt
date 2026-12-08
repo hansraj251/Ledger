@@ -1454,6 +1454,18 @@ LaunchedEffect(showOnePartyReport, selectedReportParty?.id) {
                         onInitialConversationHandled = {
                             pendingChatConversationId = null
                             pendingChatMessageDraft = null
+                        },
+                        onSharedItemClick = { itemType, itemId ->
+                            showChatScreen = false
+                            showPropertyScreen = true
+                            propertyAccountMode = null
+                            if (itemType == "property") {
+                                propertyDetailId = itemId
+                                serviceDetailId = null
+                            } else if (itemType == "service") {
+                                serviceDetailId = itemId
+                                propertyDetailId = null
+                            }
                         }
                     )
                 } else if (showPropertyScreen) {

@@ -2315,7 +2315,7 @@ Column(
                             shape = RoundedCornerShape(12.dp),
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.error)
                         ) {
-                            Text("Hide", color = MaterialTheme.colorScheme.error)
+                            Text("Remove", color = MaterialTheme.colorScheme.error)
                         }
                     }
 
@@ -2359,7 +2359,7 @@ Column(
             title = { Text("Remove Member?") },
             text = {
                 Text(
-                    "Hide ${member.memberName} from the active members list? " +
+                    "Remove ${member.memberName} from the active members list? " +
                         "Previous expenses and settlements will remain in group history."
                 )
             },
@@ -2400,7 +2400,7 @@ Column(
                         }
                     }
                 ) {
-                    Text("Hide", color = MaterialTheme.colorScheme.error)
+                    Text("Remove", color = MaterialTheme.colorScheme.error)
                 }
             },
             dismissButton = {

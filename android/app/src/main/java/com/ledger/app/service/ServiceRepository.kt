@@ -171,7 +171,7 @@ class ServiceRepository {
 
     suspend fun getMyBusinesses(): List<ServiceBusiness> {
         requireSignedIn()
-        return client.from("service_my_businesses").select()
+        return client.postgrest.rpc("service_my_businesses")
             .decodeList<ServiceBusiness>().sortedByDescending { it.createdAt.orEmpty() }
     }
 
@@ -208,10 +208,8 @@ class ServiceRepository {
 
     suspend fun getMyListing(serviceId: String): ServiceListing? {
         requireSignedIn()
-        return client.from("service_my_listings").select {
-            filter { eq("id", serviceId) }
-            limit(1)
-        }.decodeList<ServiceListing>().firstOrNull()
+        return client.postgrest.rpc("service_my_listings")
+            .decodeList<ServiceListing>().firstOrNull { it.id == serviceId }
     }
 
     suspend fun getNearbyListings(
@@ -242,7 +240,7 @@ class ServiceRepository {
 
     suspend fun getMyListings(): List<ServiceListing> {
         requireSignedIn()
-        return client.from("service_my_listings").select()
+        return client.postgrest.rpc("service_my_listings")
             .decodeList<ServiceListing>().sortedByDescending { it.createdAt.orEmpty() }
     }
 
@@ -590,10 +588,10 @@ class ServiceRepository {
 
     suspend fun getAdminListings(): List<ServiceListing> {
         requireSignedIn()
-        return client.from("service_admin_listings").select {
-            filter { eq("status", "pending_approval") }
-            order("created_at", Order.ASCENDING)
-        }.decodeList()
+        return client.postgrest.rpc(
+            "service_admin_listings",
+            buildJsonObject { put("p_status", "pending_approval") }
+        ).decodeList<ServiceListing>().sortedBy { it.createdAt.orEmpty() }
     }
 
     suspend fun getAdminImages(serviceId: String): List<Pair<ServiceImage, String>> {

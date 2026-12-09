@@ -440,9 +440,9 @@ class PropertyRepository {
         val userId = client.auth.currentUserOrNull()?.id
             ?: error("Please sign in to edit your property.")
         return cached(ownedPropertyCache, "$userId|$propertyId", ACCOUNT_CACHE_TTL_MS) {
-            client.from("property_my_listings").select {
-                filter { eq("id", propertyId) }
-            }.decodeList<PropertyAdminListing>().firstOrNull()
+            client.postgrest.rpc("property_my_listings")
+                .decodeList<PropertyAdminListing>()
+                .firstOrNull { it.id == propertyId }
                 ?: error("Property not found or you do not have permission to edit it.")
         }
     }
@@ -678,7 +678,7 @@ class PropertyRepository {
         val userId = client.auth.currentUserOrNull()?.id
             ?: error("Please sign in to view your properties.")
         return cached(myPropertiesCache, userId, ACCOUNT_CACHE_TTL_MS) {
-            client.from("property_my_listings").select().decodeList<MyPropertyRow>()
+            client.postgrest.rpc("property_my_listings").decodeList<MyPropertyRow>()
                 .sortedByDescending { it.createdAt.orEmpty() }
         }
     }
@@ -734,18 +734,18 @@ class PropertyRepository {
     suspend fun getAdminPendingListings(): List<PropertyAdminListing> {
         val userId = client.auth.currentUserOrNull()?.id ?: error("Please sign in.")
         return cached(adminPendingCache, userId, ADMIN_CACHE_TTL_MS) {
-            client.from("property_admin_listings").select {
-                filter { eq("status", "pending_approval") }
-            }.decodeList<PropertyAdminListing>().sortedBy { it.createdAt.orEmpty() }
+            client.postgrest.rpc(
+                "property_admin_listings",
+                buildJsonObject { put("p_status", "pending_approval") }
+            ).decodeList<PropertyAdminListing>().sortedBy { it.createdAt.orEmpty() }
         }
     }
 
     suspend fun getAdminReportListing(propertyId: String): PropertyAdminListing? {
         client.auth.currentUserOrNull()?.id
             ?: error("Please sign in.")
-        return client.from("property_admin_listings").select {
-            filter { eq("id", propertyId) }
-        }.decodeList<PropertyAdminListing>().firstOrNull()
+        return client.postgrest.rpc("property_admin_listings")
+            .decodeList<PropertyAdminListing>().firstOrNull { it.id == propertyId }
     }
 
     suspend fun getAdminPropertyImages(propertyId: String): List<Pair<PublicPropertyImage, String>> {

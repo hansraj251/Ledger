@@ -1,13 +1,21 @@
-Chat UI update
+Arrow Maze – Full Leaderboard + Balanced Random Board
 
-Replace:
-android/app/src/main/java/com/ledger/app/ui/ChatScreen.kt
+Included:
+1. ArrowMazeOnlineScreen.kt – replaces the leaderboard dialog with a full-screen,
+   scrollable all-player leaderboard page.
+2. ArrowMazeOnlineRepository.kt – unchanged current repository, included so both
+   Kotlin files remain a matched pair.
+3. 20261209003000_arrow_maze_full_leaderboard_balanced_board.sql – returns all
+   ranked players and changes multiplayer board generation to a balanced,
+   neighbour-aware random direction assignment (18/18/17/17).
 
-Changes:
-- Disappearing Messages dialog: white premium styling, selected retention card states, clearer hierarchy.
-- Set Message Timer dialog: matching white premium styling and emphasized duration.
-- Message bubble: timer icon and remaining countdown displayed inline in the bubble footer.
-- Month filter: changed from AccessTime to CalendarMonth.
+Apply from the Ledger project root:
+  unzip -o ~/Downloads/ArrowMaze_Full_Leaderboard_Balanced_Board.zip
+Then apply the new SQL migration to the linked Supabase project (only this new
+migration; do not rerun earlier migrations).
+Build:
+  cd android
+  ./gradlew assembleDebug
 
-The SQL migration included in the user's source ZIP was reviewed but is NOT included for reapplication.
-The migration has already been applied according to the user.
+This migration changes the shared arrow_maze_make_board() function used by new
+multiplayer boards. Existing matches/boards are not rewritten.

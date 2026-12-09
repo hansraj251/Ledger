@@ -15,6 +15,7 @@ object SlidingEscapePuzzleGenerator {
             var scrambled = scramble(base) ?: return@repeat
 
             if (!SlidingEscapeEngine.isValidLevel(scrambled)) return@repeat
+            if (!hasValidOneByTwoPointFivePlacement(scrambled)) return@repeat
             if (!isTargetFarFromExit(scrambled)) return@repeat
 
             val solution = SlidingEscapeSolver.solve(
@@ -122,7 +123,20 @@ object SlidingEscapePuzzleGenerator {
                     it.y + it.height > block.y
                 }
 
-                if (!overlaps) {
+                val specialBlocks = blocks.filter {
+                    isOneByTwoPointFive(it)
+                }
+
+                val specialPlacementAllowed = if (isOneByTwoPointFive(block)) {
+                    specialBlocks.size < 2 &&
+                        specialBlocks.none {
+                            it.x == block.x || it.y == block.y
+                        }
+                } else {
+                    true
+                }
+
+                if (!overlaps && specialPlacementAllowed) {
                     blocks.add(block)
                     placed = true
                     break
@@ -213,6 +227,37 @@ object SlidingEscapePuzzleGenerator {
 
     private fun createFallback(): SlidingPuzzleLevel {
         val base = createSolvedLayout()
-        return scramble(base) ?: base
+        val scrambled = scramble(base)
+
+        return scrambled?.takeIf {
+            hasValidOneByTwoPointFivePlacement(it)
+        } ?: base
     }
+
+    private fun isOneByTwoPointFive(block: SlidingBlock): Boolean {
+        return (block.width == 2 && block.height == 5) ||
+            (block.width == 5 && block.height == 2)
+    }
+
+    private fun hasValidOneByTwoPointFivePlacement(
+        level: SlidingPuzzleLevel
+    ): Boolean {
+        val blocks = level.blocks.filter {
+            isOneByTwoPointFive(it)
+        }
+
+        if (blocks.size > 2) return false
+
+        if (blocks.size == 2) {
+            val first = blocks[0]
+            val second = blocks[1]
+
+            if (first.x == second.x || first.y == second.y) {
+                return false
+            }
+        }
+
+        return true
+    }
+
 }

@@ -87,10 +87,7 @@ private val BlockShapes: List<List<Pair<Int, Int>>> = listOf(
 
 @Composable
 fun BlockPuzzleGameScreen(
-    onBack: () -> Unit,
-    currentDisplayName: String?,
-    isPlayerProfileResolved: Boolean,
-    onRequestPlayerName: () -> Unit
+    onBack: () -> Unit
 ) {
     val context = LocalContext.current
     val prefs = remember(context) {
@@ -205,8 +202,8 @@ fun BlockPuzzleGameScreen(
         }
     }
 
-    LaunchedEffect(onlineUserId, gameSessionId, currentDisplayName, retrySyncTrigger) {
-        if (onlineUserId != null && !currentDisplayName.isNullOrBlank()) {
+    LaunchedEffect(onlineUserId, gameSessionId, retrySyncTrigger) {
+        if (onlineUserId != null) {
             // Observe score changes without cancelling an in-flight network request.
             // Multiple rapid moves are coalesced; the latest score for this same
             // game session is submitted, keeping one game record per session.
@@ -227,12 +224,6 @@ fun BlockPuzzleGameScreen(
                     }
                 }
             }
-        }
-    }
-
-    LaunchedEffect(onlineUserId, currentDisplayName, isPlayerProfileResolved) {
-        if (onlineUserId != null && isPlayerProfileResolved && currentDisplayName.isNullOrBlank()) {
-            onRequestPlayerName()
         }
     }
 
@@ -264,9 +255,6 @@ fun BlockPuzzleGameScreen(
         Card(
             modifier = Modifier.fillMaxWidth().clickable {
                 screen = "leaderboard"
-                if (onlineUserId != null && isPlayerProfileResolved && currentDisplayName.isNullOrBlank()) {
-                    onRequestPlayerName()
-                }
             },
             shape = RoundedCornerShape(18.dp),
             colors = CardDefaults.cardColors(containerColor = Color(0xFFF2F6FF)),

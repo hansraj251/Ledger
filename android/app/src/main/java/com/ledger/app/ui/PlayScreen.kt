@@ -127,13 +127,8 @@ fun PlayScreen(
     var isOnlineConnected by remember { mutableStateOf<Boolean?>(null) }
     var connectionCheckError by remember { mutableStateOf<String?>(null) }
     var connectionCheckTrigger by remember { mutableStateOf(0) }
-    var shouldCheckOnline by remember { mutableStateOf(false) }
+    var shouldCheckOnline by remember { mutableStateOf(true) }
     var authenticatedUserId by remember { mutableStateOf<String?>(null) }
-    var displayName by remember { mutableStateOf<String?>(null) }
-    var isPlayerProfileResolved by remember { mutableStateOf(false) }
-    var nameInput by rememberSaveable { mutableStateOf("") }
-    var nameMessage by rememberSaveable { mutableStateOf<String?>(null) }
-    var showNameDialog by remember { mutableStateOf(false) }
     var leaderboard by remember { mutableStateOf<List<TicTacToeLeaderboardEntry>>(emptyList()) }
     var leaderboardLoading by remember { mutableStateOf(false) }
 
@@ -151,43 +146,11 @@ fun PlayScreen(
         preferences.edit().remove("active_game_id").apply()
     }
 
-    fun saveDisplayName() {
-        val cleaned = nameInput.trim()
-        if (cleaned.length !in 2..24) {
-            errorMessage = "Player name must be 2 to 24 characters."
-            return
-        }
-        scope.launch {
-            busy = true
-            errorMessage = null
-            nameMessage = null
-            try {
-                repository.setProfileName(cleaned)
-                displayName = cleaned
-                nameMessage = null
-                showNameDialog = false
-            } catch (error: CancellationException) {
-                throw error
-            } catch (error: Exception) {
-                val details = error.message.orEmpty()
-                val duplicateName = details.contains("already taken", ignoreCase = true) ||
-                    details.contains("duplicate key", ignoreCase = true) ||
-                    details.contains("23505", ignoreCase = true)
-                if (duplicateName) {
-                    nameMessage = "Name already exists. Please choose another name."
-                } else {
-                    errorMessage = details.ifBlank { "Could not save player name." }
-                }
-            } finally {
-                busy = false
-            }
-        }
-    }
-
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME && shouldCheckOnline) {
+            if (event == Lifecycle.Event.ON_RESUME) {
+                shouldCheckOnline = true
                 connectionCheckTrigger++
             }
         }
@@ -198,7 +161,6 @@ fun PlayScreen(
     LaunchedEffect(currentUserId, connectionCheckTrigger, shouldCheckOnline) {
         if (!shouldCheckOnline) return@LaunchedEffect
         isConnectionChecking = true
-        isPlayerProfileResolved = false
         connectionCheckError = null
         try {
             val restoredUser = withContext(Dispatchers.IO) {
@@ -212,24 +174,21 @@ fun PlayScreen(
                 isOnlineConnected = false
                 connectionCheckError = "Connect your Ledger Online account to play."
             } else {
-                withContext(Dispatchers.IO) { cloudGroupRepository.loadGroups() }
-                authenticatedUserId = restoredUser.userId
-                isOnlineConnected = true
-
                 try {
-                    displayName = withContext(Dispatchers.IO) { repository.getProfileName() }
-                    isPlayerProfileResolved = true
-                    if (displayName.isNullOrBlank()) {
-                        nameInput = ""
-                        showNameDialog = true
+                    withContext(Dispatchers.IO) {
+                        cloudGroupRepository.loadGroups()
                     }
                 } catch (error: CancellationException) {
                     throw error
-                } catch (error: CancellationException) {
-                throw error
-            } catch (error: Exception) {
-                    errorMessage = error.message ?: "Could not load your player profile."
+                } catch (error: Exception) {
+                    android.util.Log.w(
+                        "PlayScreen",
+                        "Cloud groups could not be preloaded; continuing.",
+                        error
+                    )
                 }
+                authenticatedUserId = restoredUser.userId
+                isOnlineConnected = true
 
                 val savedId = preferences.getString("active_game_id", null)
                 if (game == null && !savedId.isNullOrBlank()) {
@@ -452,7 +411,7 @@ fun PlayScreen(
                 .fillMaxSize()
                 .padding(padding)
                 .then(
-                    if (page == "home") Modifier.verticalScroll(rememberScrollState())
+                    if (page == "home" || page == "leaderboard") Modifier.verticalScroll(rememberScrollState())
                     else Modifier
                 )
                 .padding(horizontal = if (page == "norse_online" || page == "sliding_escape" || page == "arrow_maze" || page == "arrow_maze_online") 0.dp else if (page == "block_puzzle") 16.dp else 20.dp, vertical = if (page == "sudoku" || page == "block_puzzle" || page == "norse_online" || page == "sliding_escape" || page == "arrow_maze" || page == "arrow_maze_online") 0.dp else 16.dp),
@@ -460,69 +419,6 @@ fun PlayScreen(
         ) {
             when (page) {
                 "home" -> {
-                    Card(
-                        modifier = Modifier.fillMaxWidth().clickable {
-                            nameInput = displayName.orEmpty()
-                            nameMessage = null
-                            showNameDialog = true
-                        },
-                        colors = CardDefaults.cardColors(containerColor = Color.White),
-                        border = BorderStroke(1.dp, Color(0xFFDCE7F5)),
-                        shape = RoundedCornerShape(20.dp),
-                        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
-                    ) {
-                        Row(
-                            Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 16.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(14.dp)
-                        ) {
-                            Surface(
-                                shape = RoundedCornerShape(16.dp),
-                                color = Color(0xFFEAF2FF)
-                            ) {
-                                Box(
-                                    modifier = Modifier.size(52.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        displayName?.firstOrNull()?.uppercaseChar()?.toString() ?: "P",
-                                        color = PlayBlue,
-                                        fontSize = 23.sp,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
-                            }
-                            Column(
-                                modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(3.dp)
-                            ) {
-                                Text(
-                                    "PLAYER PROFILE",
-                                    color = PlayBlue,
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    letterSpacing = 1.sp
-                                )
-                                Text(
-                                    displayName?.takeIf { it.isNotBlank() } ?: "Set your player name",
-                                    color = PlayInk,
-                                    fontSize = 17.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Text(
-                                    if (displayName.isNullOrBlank()) "Create your gaming identity" else "Your gaming identity · Tap to edit",
-                                    color = PlayMuted,
-                                    fontSize = 12.sp
-                                )
-                            }
-                            Icon(
-                                imageVector = Icons.Outlined.ChevronRight,
-                                contentDescription = "Edit player profile",
-                                tint = PlayBlue,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
-                    }
                     Card(
                         modifier = Modifier.fillMaxWidth().clickable {
                             errorMessage = null
@@ -677,16 +573,12 @@ fun PlayScreen(
                             }
                         }
                     }
-                    if (displayName != null) {
-                        Text("Playing as ${displayName}", color = PlayMuted, fontSize = 13.sp)
-                    }
                 }
 
                 "modes" -> {
                     TopLeaderboardCard(
                         topPlayer = leaderboard.firstOrNull(),
                         currentPlayer = leaderboard.firstOrNull { it.userId == authenticatedUserId },
-                        currentDisplayName = displayName,
                         loading = leaderboardLoading,
                         onViewAll = { page = "leaderboard" }
                     )
@@ -742,7 +634,7 @@ fun PlayScreen(
                             }
                         },
                         modifier = Modifier.fillMaxWidth(),
-                        enabled = !busy && displayName != null && isOnlineConnected == true
+                        enabled = !busy && isOnlineConnected == true
                     ) { Text("Find Random Match") }
                     OutlinedButton(
                         onClick = {
@@ -760,12 +652,12 @@ fun PlayScreen(
                             }
                         },
                         modifier = Modifier.fillMaxWidth(),
-                        enabled = !busy && displayName != null && isOnlineConnected == true
+                        enabled = !busy && isOnlineConnected == true
                     ) { Text("Create Room") }
                     OutlinedButton(
                         onClick = { errorMessage = null; page = "join" },
                         modifier = Modifier.fillMaxWidth(),
-                        enabled = !busy && displayName != null && isOnlineConnected == true
+                        enabled = !busy && isOnlineConnected == true
                     ) { Text("Join Room with Code") }
                     OutlinedButton(
                         onClick = { page = "leaderboard" },
@@ -801,7 +693,7 @@ fun PlayScreen(
                                 } finally { busy = false }
                             }
                         },
-                        enabled = !busy && isOnlineConnected == true && displayName != null && roomCode.length == 6,
+                        enabled = !busy && isOnlineConnected == true && roomCode.length == 6,
                         modifier = Modifier.fillMaxWidth()
                     ) { Text("Join Game") }
                 }
@@ -933,7 +825,9 @@ fun PlayScreen(
                             CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally))
                             Text("Checking Ledger Online account…", color = PlayMuted, fontSize = 13.sp)
                         }
-                        isOnlineConnected == true -> ArrowMazeOnlineScreen(onBack = { page = "arrow_maze_modes" })
+                        isOnlineConnected == true -> ArrowMazeOnlineScreen(
+                            onBack = { page = "arrow_maze_modes" },
+                        )
                         else -> Text(
                             connectionCheckError ?: "Connect your Ledger Online account to play multiplayer.",
                             color = MaterialTheme.colorScheme.error, fontSize = 14.sp
@@ -944,14 +838,6 @@ fun PlayScreen(
                 "block_puzzle" -> {
                     BlockPuzzleGameScreen(
                         onBack = { page = "home" },
-                        currentDisplayName = displayName,
-                        isPlayerProfileResolved = isPlayerProfileResolved,
-                        onRequestPlayerName = {
-                            if (isPlayerProfileResolved && displayName.isNullOrBlank()) {
-                                nameInput = ""
-                                showNameDialog = true
-                            }
-                        }
                     )
                 }
 
@@ -986,72 +872,6 @@ fun PlayScreen(
                 Text(it, color = MaterialTheme.colorScheme.error, fontSize = 13.sp)
             }
         }
-    }
-
-    if (showNameDialog) {
-        AlertDialog(
-            onDismissRequest = { if (!displayName.isNullOrBlank()) showNameDialog = false },
-            shape = RoundedCornerShape(28.dp),
-            containerColor = Color.White,
-            titleContentColor = PlayInk,
-            textContentColor = PlayMuted,
-            tonalElevation = 10.dp,
-            title = {
-                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Text(
-                        "PLAYER PROFILE",
-                        color = PlayBlue,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        "Set your player name",
-                        color = PlayInk,
-                        fontSize = 20.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        "Choose a unique name that other players will see on the global leaderboard.",
-                        color = PlayMuted,
-                        fontSize = 13.sp
-                    )
-                    OutlinedTextField(
-                        value = nameInput,
-                        onValueChange = {
-                            nameInput = it.take(24)
-                            nameMessage = null
-                        },
-                        label = { Text("Player name") },
-                        singleLine = true,
-                        shape = RoundedCornerShape(14.dp),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = PlayBlue,
-                            unfocusedBorderColor = Color(0xFFD8E1EE),
-                            focusedLabelColor = PlayBlue,
-                            cursorColor = PlayBlue,
-                            focusedTextColor = PlayInk,
-                            unfocusedTextColor = PlayInk
-                        )
-                    )
-                    Text("2–24 characters • Must be unique", color = PlayMuted, fontSize = 12.sp)
-                    nameMessage?.let {
-                        Text(it, color = PlayBlue, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(enabled = !busy, onClick = ::saveDisplayName) { Text("Save Name") }
-            },
-            dismissButton = {
-                if (!displayName.isNullOrBlank()) {
-                    TextButton(onClick = { showNameDialog = false }) { Text("Cancel") }
-                }
-            }
-        )
     }
 
     if (showForfeitConfirmation) {
@@ -1093,7 +913,6 @@ fun PlayScreen(
 private fun TopLeaderboardCard(
     topPlayer: TicTacToeLeaderboardEntry?,
     currentPlayer: TicTacToeLeaderboardEntry?,
-    currentDisplayName: String?,
     loading: Boolean,
     onViewAll: () -> Unit
 ) {
@@ -1179,7 +998,7 @@ private fun TopLeaderboardCard(
                                 color = PlayBlue, fontWeight = FontWeight.Bold, fontSize = 10.sp)
                         }
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(currentDisplayName ?: currentPlayer?.displayName ?: "Your profile",
+                            Text(currentPlayer?.displayName ?: "Unknown",
                                 color = PlayInk, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                             Text(
                                 currentPlayer?.let { "Rank #${it.rank}  •  ${it.wins} wins  •  ${it.matches} matches" }
@@ -1222,7 +1041,10 @@ private fun ModeCard(
 }
 
 @Composable
-private fun LeaderboardRow(entry: TicTacToeLeaderboardEntry, isMe: Boolean) {
+private fun LeaderboardRow(
+    entry: TicTacToeLeaderboardEntry,
+    isMe: Boolean
+) {
     Card(
         colors = CardDefaults.cardColors(
             containerColor = if (isMe) Color(0xFFEAF2FF) else Color(0xFFF7F9FC)

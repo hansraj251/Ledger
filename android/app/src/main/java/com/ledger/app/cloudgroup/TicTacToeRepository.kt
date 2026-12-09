@@ -68,22 +68,6 @@ class TicTacToeRepository(
         }
     }
 
-    suspend fun getProfileName(): String? {
-        requireUser()
-        val result = supabase.postgrest.rpc(
-            "ttt_get_profile",
-            buildJsonObject {}
-        ).decodeAs<JsonObject>()
-        return result.optionalString("display_name")
-    }
-
-    suspend fun setProfileName(name: String) {
-        requireUser()
-        supabase.postgrest.rpc(
-            "ttt_set_display_name",
-            buildJsonObject { put("p_display_name", name.trim()) }
-        ).decodeAs<JsonObject>()
-    }
 
     suspend fun getLeaderboard(): List<TicTacToeLeaderboardEntry> {
         requireUser()

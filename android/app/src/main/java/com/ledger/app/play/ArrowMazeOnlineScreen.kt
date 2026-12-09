@@ -196,7 +196,9 @@ fun ArrowMazeOnlineScreen(onBack: () -> Unit) {
                         Text("🏆", fontSize = 26.sp)
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text("LEADERBOARD", color = OnlineBlue, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                            Text(if (leaderboardLoading && top == null) "Loading…" else top?.displayName ?: "No champion yet", color = OnlineText, fontWeight = FontWeight.Bold, fontSize = 16.sp, maxLines = 1)
+                            Text(
+                                if (leaderboardLoading && top == null) "Loading…"
+                                else top?.displayName ?: "No champion yet", color = OnlineText, fontWeight = FontWeight.Bold, fontSize = 16.sp, maxLines = 1)
                             if (top != null) Text("#1 · ${top.wins} wins · ${top.matches} matches", color = OnlineMuted, fontSize = 11.sp)
                         }
                         Column(horizontalAlignment = Alignment.End) {

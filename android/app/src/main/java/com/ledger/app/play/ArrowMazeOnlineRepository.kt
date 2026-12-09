@@ -76,7 +76,7 @@ class ArrowMazeOnlineRepository(
             ArrowMazeLeaderboardEntry(
                 rank = value("rank")?.toIntOrNull() ?: 0,
                 userId = value("user_id") ?: "",
-                displayName = value("display_name") ?: "Player",
+                displayName = value("display_name")?.takeIf { it.isNotBlank() } ?: "Unknown",
                 score = value("score")?.toIntOrNull() ?: 0,
                 wins = value("wins")?.toIntOrNull() ?: 0,
                 losses = value("losses")?.toIntOrNull() ?: 0,

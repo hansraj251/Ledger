@@ -581,6 +581,8 @@ onSalesClick: () -> Unit = {},
         mutableStateOf(loadCachedHomeApprovalInbox(approvalInboxPrefs, approvalInboxCacheUserId, "attendance"))
     }
     var updatesInboxLoading by remember { mutableStateOf(false) }
+    var updatesBlueLoading by remember { mutableStateOf(false) }
+    var updatesInboxRefreshCompleted by remember { mutableStateOf(0) }
     var updatesInboxError by remember { mutableStateOf<String?>(null) }
 
     var adminOnlineStats by remember {
@@ -1352,6 +1354,7 @@ onSalesClick: () -> Unit = {},
 
         updatesInboxLoading = true
         updatesInboxError = null
+        var inboxRefreshFinished = false
         try {
             val result = withContext(Dispatchers.IO) {
                 val userId = onlinePartyRepository.currentUserId()
@@ -1476,14 +1479,36 @@ onSalesClick: () -> Unit = {},
             saveCachedHomeApprovalInbox(approvalInboxPrefs, sessionUserId, "online_party", result.first)
             saveCachedHomeApprovalInbox(approvalInboxPrefs, sessionUserId, "online_groups", result.second)
             saveCachedHomeApprovalInbox(approvalInboxPrefs, sessionUserId, "attendance", result.third)
+            inboxRefreshFinished = true
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
             // Keep the cached inbox visible; a temporary refresh failure must not
             // turn a previously populated Updates screen into an empty one.
             updatesInboxError = "Couldn't refresh updates. Check your internet connection and try again."
+            inboxRefreshFinished = true
         } finally {
             updatesInboxLoading = false
+            if (inboxRefreshFinished) {
+                updatesInboxRefreshCompleted++
+            }
+        }
+    }
+
+    // After the gold header animation completes, show a second blue sweep
+    // over the same header border to cover the final Updates list refresh.
+    LaunchedEffect(updatesInboxRefreshCompleted, updatesInboxLoading, showAttendanceInvitesInUpdates) {
+        if (!showAttendanceInvitesInUpdates || updatesInboxRefreshCompleted == 0 || updatesInboxLoading) {
+            updatesBlueLoading = false
+            return@LaunchedEffect
+        }
+        try {
+            kotlinx.coroutines.delay(1_000L)
+            if (updatesInboxLoading) return@LaunchedEffect
+            updatesBlueLoading = true
+            kotlinx.coroutines.delay(3_000L)
+        } finally {
+            updatesBlueLoading = false
         }
     }
 
@@ -2248,6 +2273,77 @@ onSalesClick: () -> Unit = {},
                                                     Color(0xFFFFF4D6),
                                                     Color(0xFFD4AF37),
                                                     Color(0xFFFFE8A3)
+                                                )
+                                            ),
+                                            style = Stroke(
+                                                width = 1.5.dp.toPx(),
+                                                cap = StrokeCap.Round
+                                            )
+                                        )
+                                    }
+                                } else if (showAttendanceInvitesInUpdates && updatesBlueLoading) {
+                                    val borderPath = Path().apply {
+                                        addRoundRect(
+                                            RoundRect(
+                                                left = 1.5.dp.toPx(),
+                                                top = 1.5.dp.toPx(),
+                                                right = size.width - 1.5.dp.toPx(),
+                                                bottom = size.height - 1.5.dp.toPx(),
+                                                cornerRadius = CornerRadius(16.dp.toPx())
+                                            )
+                                        )
+                                    }
+                                    val pathMeasure = PathMeasure().apply {
+                                        setPath(borderPath, false)
+                                    }
+                                    val perimeter = pathMeasure.length
+
+                                    if (perimeter > 0f) {
+                                        val startDistance =
+                                            (updatesBorderRotation / 360f) * perimeter
+                                        val segmentLength = perimeter * 0.14f
+                                        val endDistance = startDistance + segmentLength
+                                        val lightPath = Path()
+
+                                        if (endDistance <= perimeter) {
+                                            pathMeasure.getSegment(
+                                                startDistance,
+                                                endDistance,
+                                                lightPath,
+                                                true
+                                            )
+                                        } else {
+                                            pathMeasure.getSegment(
+                                                startDistance,
+                                                perimeter,
+                                                lightPath,
+                                                true
+                                            )
+                                            pathMeasure.getSegment(
+                                                0f,
+                                                endDistance - perimeter,
+                                                lightPath,
+                                                true
+                                            )
+                                        }
+
+                                        drawPath(
+                                            path = lightPath,
+                                            color = Color(0xFF2196F3).copy(alpha = 0.22f),
+                                            style = Stroke(
+                                                width = 3.5.dp.toPx(),
+                                                cap = StrokeCap.Round
+                                            )
+                                        )
+                                        drawPath(
+                                            path = lightPath,
+                                            brush = Brush.linearGradient(
+                                                colors = listOf(
+                                                    Color(0xFF1565C0),
+                                                    Color(0xFF42A5F5),
+                                                    Color(0xFFE3F2FD),
+                                                    Color(0xFF2196F3),
+                                                    Color(0xFF90CAF9)
                                                 )
                                             ),
                                             style = Stroke(

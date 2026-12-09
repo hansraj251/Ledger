@@ -1396,7 +1396,27 @@ fun StaffAttendanceScreen(onBack: () -> Unit) {
                 repository.currentOnlineAccountUserId()?.let { saveStaffAttendanceCache(it) }
             }
         } catch (e: Exception) {
-            error = e.message ?: "Unable to mark attendance or send approval request."
+            // A repeated GPS tap can reach the server after today's attendance
+            // has already been inserted. Re-read the server record before showing
+            // the raw database error to the staff member.
+            val refreshedRecords = runCatching { repository.fetchMyRecords() }.getOrNull()
+            val attendanceAlreadyMarked = refreshedRecords?.any {
+                it.staffId == staffId && it.attendanceDate == today.toString()
+            } == true
+
+            if (attendanceAlreadyMarked) {
+                myRecords = refreshedRecords.orEmpty()
+                runCatching {
+                    myRequests = repository.fetchMyAttendanceRequests()
+                }
+                repository.currentOnlineAccountUserId()?.let { userId ->
+                    runCatching { saveStaffAttendanceCache(userId) }
+                }
+                error = null
+                info = "Attendance already marked for today."
+            } else {
+                error = e.message ?: "Unable to mark attendance or send approval request."
+            }
         } finally {
             busy = false
         }

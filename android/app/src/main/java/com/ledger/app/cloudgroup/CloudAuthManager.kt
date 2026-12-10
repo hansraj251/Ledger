@@ -214,6 +214,7 @@ class CloudAuthManager(
 
     suspend fun signOut() {
         try {
+            FcmTokenRepository.deactivateCurrentDevice()
             supabase.auth.signOut()
         } finally {
             // This method is called only for an explicit user sign-out.

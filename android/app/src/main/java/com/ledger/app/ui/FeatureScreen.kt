@@ -201,15 +201,17 @@ private val featureCatalog = listOf(
         id = "find",
         icon = "🔎",
         title = "Find",
-        subtitle = "Discover properties and other items listed by the community.",
+        subtitle = "Discover properties, other items and services listed by the community.",
         details = listOf(
             FeatureDetail("Properties", "Explore property listings and browse available residential and commercial options."),
             FeatureDetail("Other Items", "Discover products and other items listed by users across different categories."),
-            FeatureDetail("Search and filters", "Search listings and narrow results using available filters such as category, location, type and price."),
-            FeatureDetail("Listing details", "View listing descriptions, photos, pricing and available location information."),
-            FeatureDetail("Post listings", "Add a property or list other items for interested buyers to discover."),
+            FeatureDetail("Services", "Discover services offered by listed businesses, including online services and services available at a business or customer location."),
+            FeatureDetail("Search and filters", "Search properties, other items and services. Narrow results using available filters such as category, location, type and price; service results also support service-specific location filters."),
+            FeatureDetail("Listing and service details", "View descriptions, photos, pricing or quote information and location details. Service pages can also show business information, ratings and customer reviews."),
+            FeatureDetail("Enquiries", "Send an enquiry about a service to its provider through Ledger Chat."),
+            FeatureDetail("Post listings", "Add a property or list other items. To offer services, create a business profile and submit service listings through Add Services; submitted service listings go through admin approval."),
             FeatureDetail("Saved listings", "Save listings and revisit them later."),
-            FeatureDetail("My Listings", "Manage and review the properties and other items you have posted."),
+            FeatureDetail("My Listings & Services", "Manage the properties and other items you have posted. Manage business profiles and service listings separately through Add Services."),
             FeatureDetail("Alerts", "View marketplace notifications and listing-related alerts.")
         )
     ),
@@ -229,11 +231,13 @@ private val featureCatalog = listOf(
         id = "calculator",
         icon = "🧮",
         title = "Calculators",
-        subtitle = "Find a calculator using the built-in calculator search.",
+        subtitle = "19 useful calculators for loans, investments, savings, business and everyday financial calculations.",
         details = listOf(
-            FeatureDetail("Search calculators", "Search the calculator catalogue by name and open the calculator you need."),
-            FeatureDetail("Input-based results", "Enter the required values in the selected calculator and review its calculated result."),
-            FeatureDetail("Calculator catalogue", "Browse the available calculators and their category and description before opening one.")
+            FeatureDetail("Loans", "EMI Calculator and Loan Eligibility to estimate monthly instalments and borrowing capacity."),
+            FeatureDetail("Investments", "SIP Calculator, Step-up SIP, Lumpsum Calculator, SWP Calculator and CAGR Calculator to plan investments and track potential returns."),
+            FeatureDetail("Savings", "FD Calculator, RD Calculator and PPF Calculator to estimate maturity values and savings growth."),
+            FeatureDetail("Business", "GST Calculator, Discount Calculator, Profit & Loss and Profit Margin to handle everyday business calculations."),
+            FeatureDetail("Everyday Finance", "Simple Interest, Compound Interest, Percentage, Average and Inflation Calculator for common financial calculations.")
         )
     ),
     FeatureInfo(
@@ -255,8 +259,10 @@ private val featureCatalog = listOf(
         details = listOf(
             FeatureDetail("Tic Tac Toe", "Play online multiplayer Tic Tac Toe on 3×3 and 4×4 boards."),
             FeatureDetail("Sudoku", "Play an offline number-logic puzzle with difficulty levels from Easy to Expert."),
+            FeatureDetail("Arrow Maze", "Solve arrow-based maze puzzles in single-player offline mode or multiplayer on a shared 10×7 online board."),
+            FeatureDetail("Sliding Escape", "Solve sliding block logic puzzles across multiple levels, playable offline."),
             FeatureDetail("Block Puzzle", "Play the classic block puzzle game."),
-            FeatureDetail("Norse Dice Arena", "Enter online Viking dice matches, including private rooms and random matches.")
+            FeatureDetail("Norse Dice Arena", "Enter online Viking dice battles, including private rooms and random matches.")
         )
     ),
 )

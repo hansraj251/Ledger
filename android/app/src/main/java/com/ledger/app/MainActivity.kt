@@ -182,6 +182,9 @@ class MainActivity : ComponentActivity() {
     private val notificationAttendanceDecisionState = mutableStateOf<String?>(null)
     private val notificationStaffIdState = mutableStateOf<String?>(null)
     private val notificationWorkplaceIdState = mutableStateOf<String?>(null)
+    private val notificationOrderIdState = mutableStateOf<String?>(null)
+    private val notificationPropertyIdState = mutableStateOf<String?>(null)
+    private val notificationServiceIdState = mutableStateOf<String?>(null)
     private val notificationOnlinePartyConnectionIdState = mutableStateOf<String?>(null)
     private val notificationOnlinePartyRequestIdState = mutableStateOf<String?>(null)
     private val notificationChatConversationIdState = mutableStateOf<String?>(null)
@@ -200,6 +203,9 @@ override fun onNewIntent(intent: Intent) {
         notificationAttendanceDecisionState.value = intent.getStringExtra("attendance_decision")
         notificationStaffIdState.value = intent.getStringExtra("staff_id")
         notificationWorkplaceIdState.value = intent.getStringExtra("workplace_id")
+        notificationOrderIdState.value = intent.getStringExtra("order_id")
+        notificationPropertyIdState.value = intent.getStringExtra("property_id")
+        notificationServiceIdState.value = intent.getStringExtra("service_id")
         notificationOnlinePartyConnectionIdState.value = intent.getStringExtra("connection_id")
         notificationOnlinePartyRequestIdState.value =
             intent.getStringExtra("online_party_request_id")
@@ -274,6 +280,9 @@ override fun onNewIntent(intent: Intent) {
         notificationAttendanceDecisionState.value = intent?.getStringExtra("attendance_decision")
         notificationStaffIdState.value = intent?.getStringExtra("staff_id")
         notificationWorkplaceIdState.value = intent?.getStringExtra("workplace_id")
+        notificationOrderIdState.value = intent?.getStringExtra("order_id")
+        notificationPropertyIdState.value = intent?.getStringExtra("property_id")
+        notificationServiceIdState.value = intent?.getStringExtra("service_id")
         notificationOnlinePartyConnectionIdState.value = intent?.getStringExtra("connection_id")
         notificationOnlinePartyRequestIdState.value =
             intent?.getStringExtra("online_party_request_id")
@@ -673,11 +682,13 @@ override fun onNewIntent(intent: Intent) {
                 var propertyDetailId by remember { mutableStateOf<String?>(null) }
                 var propertyDetailReturnMode by remember { mutableStateOf<String?>(null) }
                 var propertyAccountMode by remember { mutableStateOf<String?>(null) }
+                var propertyAdminInitialTab by remember { mutableStateOf("pending") }
                 var propertyEditId by remember { mutableStateOf<String?>(null) }
                 var pendingChatConversationId by remember { mutableStateOf<String?>(null) }
                 var pendingChatMessageDraft by remember { mutableStateOf<String?>(null) }
                 var showSupportDraftChat by remember { mutableStateOf(false) }
                 var createOrderForSupplierConnectionId by remember { mutableStateOf<String?>(null) }
+                var openSupplierOrderIdFromNotification by remember { mutableStateOf<String?>(null) }
                 var onlineAccountUserId by remember(startupFooterSection) {
                     mutableStateOf(if (startupFooterSection == "play") CloudAuthManager(this@MainActivity).currentUser()?.userId.orEmpty() else null)
                 }
@@ -845,6 +856,7 @@ fun setDailyExpenseScreenVisible(visible: Boolean) {
 
                 val openPropertySection: () -> Unit = {
                     resetFooterSectionState()
+                    propertyAdminInitialTab = "pending"
                     showPropertyScreen = true
                 }
 
@@ -1204,6 +1216,65 @@ LaunchedEffect(showOnePartyReport, selectedReportParty?.id) {
 
                 LaunchedEffect(
                     notificationTypeState.value,
+                    notificationOrderIdState.value,
+                    notificationPropertyIdState.value,
+                    notificationServiceIdState.value
+                ) {
+                    val type = notificationTypeState.value.orEmpty()
+                    val orderId = notificationOrderIdState.value
+                    val propertyId = notificationPropertyIdState.value
+                    val serviceId = notificationServiceIdState.value
+
+                    when {
+                        type.startsWith("supplier_order_") && !orderId.isNullOrBlank() -> {
+                            openSalesSection()
+                            openSupplierOrderIdFromNotification = orderId
+                            notificationOrderIdState.value = null
+                            notificationTypeState.value = null
+                        }
+
+                        type == "service_approval_required" -> {
+                            openPropertySection()
+                            propertyDetailId = null
+                            serviceDetailId = null
+                            propertyAccountMode = "admin"
+                            propertyAdminInitialTab = "services"
+                            notificationServiceIdState.value = null
+                            notificationTypeState.value = null
+                        }
+
+                        type.startsWith("service_") && !serviceId.isNullOrBlank() -> {
+                            openPropertySection()
+                            propertyAccountMode = null
+                            propertyDetailId = null
+                            serviceDetailId = serviceId
+                            notificationServiceIdState.value = null
+                            notificationTypeState.value = null
+                        }
+
+                        type.startsWith("property_") && !propertyId.isNullOrBlank() -> {
+                            openPropertySection()
+                            propertyAccountMode = null
+                            serviceDetailId = null
+                            propertyDetailId = propertyId
+                            notificationPropertyIdState.value = null
+                            notificationTypeState.value = null
+                        }
+
+                        type.startsWith("property_") -> {
+                            openPropertySection()
+                            propertyDetailId = null
+                            serviceDetailId = null
+                            propertyAccountMode = "notifications"
+                            notificationPropertyIdState.value = null
+                            notificationTypeState.value = null
+                        }
+                    }
+                }
+
+
+                LaunchedEffect(
+                    notificationTypeState.value,
                     notificationOnlinePartyConnectionIdState.value,
                     notificationOnlinePartyRequestIdState.value
                 ) {
@@ -1289,6 +1360,10 @@ LaunchedEffect(showOnePartyReport, selectedReportParty?.id) {
                         createOrderForSupplierConnectionId = createOrderForSupplierConnectionId,
                         onSupplierOrderScreenOpened = {
                             createOrderForSupplierConnectionId = null
+                        },
+                        openOrderIdFromNotification = openSupplierOrderIdFromNotification,
+                        onNotificationOrderOpened = {
+                            openSupplierOrderIdFromNotification = null
                         }
                     )
                 } else if (showReportTypeSelection) {
@@ -1562,7 +1637,8 @@ LaunchedEffect(showOnePartyReport, selectedReportParty?.id) {
                                 propertyDetailId = id
                                 propertyAccountMode = null
                             },
-                            bottomBar = propertyBottomBar
+                            bottomBar = propertyBottomBar,
+                            initialTab = propertyAdminInitialTab
                         )
                         propertyAccountMode == "notifications" -> PropertyNotificationsScreen(
                             onBack = { propertyAccountMode = null },

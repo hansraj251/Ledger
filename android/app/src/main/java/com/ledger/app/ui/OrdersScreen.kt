@@ -52,7 +52,10 @@ import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun OrdersScreen(onBack: () -> Unit) {
+fun OrdersScreen(
+    onBack: () -> Unit,
+    initialOrderId: String? = null
+) {
     val repository = remember { SupplierOrderRepository() }
     val scope = rememberCoroutineScope()
     var orders by remember { mutableStateOf(emptyList<SupplierOrderRecord>()) }
@@ -95,6 +98,15 @@ fun OrdersScreen(onBack: () -> Unit) {
     }
 
     LaunchedEffect(Unit) { refreshOrders() }
+
+    LaunchedEffect(initialOrderId, orders) {
+        val targetOrderId = initialOrderId
+        if (!targetOrderId.isNullOrBlank() && orders.any { it.orderId == targetOrderId }) {
+            selectedFilter = "All"
+            expandedOrderId = targetOrderId
+        }
+    }
+
     BackHandler(onBack = onBack)
 
     val filteredOrders = orders.filter { order ->

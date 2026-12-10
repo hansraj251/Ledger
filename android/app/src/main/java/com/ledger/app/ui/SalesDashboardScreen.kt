@@ -61,7 +61,9 @@ fun SalesDashboardScreen(
     onBack: () -> Unit,
     onDataChanged: () -> Unit = {},
     createOrderForSupplierConnectionId: String? = null,
-    onSupplierOrderScreenOpened: () -> Unit = {}
+    onSupplierOrderScreenOpened: () -> Unit = {},
+    openOrderIdFromNotification: String? = null,
+    onNotificationOrderOpened: () -> Unit = {}
 ) {
     var showSalesEntries by rememberSaveable { mutableStateOf(false) }
     var showPurchaseEntries by rememberSaveable { mutableStateOf(false) }
@@ -78,6 +80,18 @@ fun SalesDashboardScreen(
             pendingSupplierOrderId = supplierId
             showStockManagement = true
             onSupplierOrderScreenOpened()
+        }
+    }
+
+    LaunchedEffect(openOrderIdFromNotification) {
+        val orderId = openOrderIdFromNotification
+        if (!orderId.isNullOrBlank()) {
+            pendingSupplierOrderId = orderId
+            showStockManagement = false
+            showSalesEntries = false
+            showPurchaseEntries = false
+            showOrdersScreen = true
+            onNotificationOrderOpened()
         }
     }
 
@@ -130,7 +144,13 @@ fun SalesDashboardScreen(
             onInitialSupplierLoaded = { pendingSupplierOrderId = null }
         )
     } else if (showOrdersScreen) {
-        OrdersScreen(onBack = { showOrdersScreen = false })
+        OrdersScreen(
+            onBack = {
+                showOrdersScreen = false
+                pendingSupplierOrderId = null
+            },
+            initialOrderId = pendingSupplierOrderId
+        )
     } else {
         BackHandler(onBack = onBack)
         Scaffold(

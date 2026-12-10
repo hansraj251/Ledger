@@ -61,7 +61,8 @@ import java.util.Locale
 fun PropertyAdminScreen(
     onBack: () -> Unit,
     bottomBar: @Composable () -> Unit = {},
-    onPropertyClick: (String) -> Unit = {}
+    onPropertyClick: (String) -> Unit = {},
+    initialTab: String = "pending"
 ) {
     val repository = remember { PropertyRepository() }
     val serviceRepository = remember { ServiceRepository() }
@@ -76,7 +77,9 @@ fun PropertyAdminScreen(
     var error by remember { mutableStateOf<String?>(null) }
     var rejectTarget by remember { mutableStateOf<PropertyAdminListing?>(null) }
     var rejectionReason by remember { mutableStateOf("") }
-    var selectedTab by remember { mutableStateOf("pending") }
+    var selectedTab by remember(initialTab) {
+        mutableStateOf(initialTab.takeIf { it in setOf("pending", "reports", "services") } ?: "pending")
+    }
     var pendingServices by remember { mutableStateOf<List<ServiceListing>>(emptyList()) }
     var servicePhotos by remember { mutableStateOf<Map<String, List<String>>>(emptyMap()) }
     var serviceRejectTarget by remember { mutableStateOf<Pair<String, String>?>(null) }

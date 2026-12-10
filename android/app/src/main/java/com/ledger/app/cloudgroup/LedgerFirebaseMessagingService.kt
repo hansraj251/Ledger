@@ -111,6 +111,8 @@ class LedgerFirebaseMessagingService : FirebaseMessagingService() {
         val workplaceId = data["workplace_id"]
         val connectionId = data["connection_id"]
         val orderId = data["order_id"]
+        val propertyId = data["property_id"]
+        val serviceId = data["service_id"]
         val onlinePartyRequestId = data["online_party_request_id"]
         val conversationId = data["conversation_id"]
         val messageId = data["message_id"]
@@ -143,6 +145,8 @@ class LedgerFirebaseMessagingService : FirebaseMessagingService() {
             workplaceId = workplaceId,
             connectionId = connectionId,
             orderId = orderId,
+            propertyId = propertyId,
+            serviceId = serviceId,
             onlinePartyRequestId = onlinePartyRequestId,
             conversationId = conversationId,
             messageId = messageId,
@@ -200,6 +204,8 @@ class LedgerFirebaseMessagingService : FirebaseMessagingService() {
         workplaceId: String?,
         connectionId: String?,
         orderId: String?,
+        propertyId: String?,
+        serviceId: String?,
         onlinePartyRequestId: String?,
         conversationId: String?,
         messageId: String?,
@@ -238,6 +244,8 @@ class LedgerFirebaseMessagingService : FirebaseMessagingService() {
             }
             if (!connectionId.isNullOrBlank()) putExtra("connection_id", connectionId)
             if (!orderId.isNullOrBlank()) putExtra("order_id", orderId)
+            if (!propertyId.isNullOrBlank()) putExtra("property_id", propertyId)
+            if (!serviceId.isNullOrBlank()) putExtra("service_id", serviceId)
             if (!onlinePartyRequestId.isNullOrBlank()) {
                 putExtra("online_party_request_id", onlinePartyRequestId)
             }
@@ -255,6 +263,8 @@ class LedgerFirebaseMessagingService : FirebaseMessagingService() {
             workplaceId,
             connectionId,
             orderId,
+            propertyId,
+            serviceId,
             onlinePartyRequestId,
             conversationId,
             messageId

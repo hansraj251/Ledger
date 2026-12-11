@@ -541,6 +541,10 @@ fun OnlinePartyScreen(
 
     val userId = currentUserId
     val activeConnection = selected
+    val autoApprovalActive = autoApprovalEnabled &&
+        ledger?.autoApprovalPermissions.orEmpty().any {
+            it.requesterId == userId && it.status == "approved"
+        }
     val deleteCheck = ledger?.let { data ->
         val viewerId = userId.orEmpty()
         val receivable = data.transactions.sumOf { transaction ->
@@ -601,6 +605,7 @@ fun OnlinePartyScreen(
             transaction = editingTransaction!!,
             currentUserId = userId.orEmpty(),
             busy = busy,
+            autoApprovalActive = autoApprovalActive,
             onBack = { editingTransaction = null },
             onSave = { draft -> submitEntry(draft); editingTransaction = null },
             onDelete = { id -> submitEntry(PartyEntryDraft(kind = "delete_transaction", targetId = id)); editingTransaction = null }
@@ -614,6 +619,7 @@ fun OnlinePartyScreen(
             transactions = ledger?.transactions.orEmpty(),
             settlements = ledger?.settlements.orEmpty(),
             busy = busy,
+            autoApprovalActive = autoApprovalActive,
             onBack = { settlementDraft = null },
             onSave = { updated -> submitEntry(updated); settlementDraft = null },
             onDelete = { id -> submitEntry(PartyEntryDraft(kind = "delete_settlement", targetId = id)); settlementDraft = null }
@@ -735,6 +741,7 @@ fun OnlinePartyScreen(
                 data = ledger!!,
                 currentUserId = userId,
                 busy = busy,
+                autoApprovalActive = autoApprovalActive,
                 errorMessage = error,
                 errorIsNetwork = errorIsNetwork,
                 errorIsFriendly = errorIsFriendly,
@@ -771,6 +778,9 @@ fun OnlinePartyScreen(
             } else if (ledger != null) {
                 val data = ledger!!
                 val viewerId = userId.orEmpty()
+                val hasAutoApprovalConsent = data.autoApprovalPermissions.any {
+                    it.requesterId == viewerId && it.status == "approved"
+                }
                 val position = data.interestPosition
                 val receivablePrincipal = data.transactions.sumOf { transaction ->
                     val direction = viewerDirection(transaction.createdBy, transaction.typeFromCreator, viewerId)
@@ -867,6 +877,8 @@ fun OnlinePartyScreen(
 
                 OnlinePartyTransactionComposer(
                     busy = busy,
+                    autoApprovalConsentActive = hasAutoApprovalConsent,
+                    autoApprovalEnabled = autoApprovalEnabled,
                     onSubmit = { draft -> submitEntry(draft) }
                 )
 
@@ -906,13 +918,6 @@ fun OnlinePartyScreen(
                 if (pendingForMe.isNotEmpty()) {
                     Text("Approval required from you", fontWeight = FontWeight.Bold,
                         style = MaterialTheme.typography.titleMedium)
-                    OutlinedTextField(
-                        value = responseNote,
-                        onValueChange = { responseNote = it },
-                        modifier = Modifier.fillMaxWidth(),
-                        label = { Text("Response note (optional)") },
-                        singleLine = true
-                    )
                     itemsForApprovals(
                         pending = pendingForMe,
                         respondingToRequestId = respondingToRequestId,
@@ -996,20 +1001,18 @@ fun OnlinePartyScreen(
                     it.approverId == userId && it.status == "pending"
                 }
                 val outgoingAutoApproval = permissionRows.filter {
-                    it.requesterId == userId && it.status in setOf("pending", "approved", "rejected", "revoked")
-                }
-                val grantedToOtherParty = permissionRows.filter {
-                    it.approverId == userId && it.status == "approved"
+                    it.requesterId == userId && it.status in setOf("pending", "rejected")
                 }
 
-                if (incomingAutoApproval.isNotEmpty() || outgoingAutoApproval.isNotEmpty() ||
-                    grantedToOtherParty.isNotEmpty()) {
-                    Text("Auto Approval Permissions", fontWeight = FontWeight.Bold,
-                        style = MaterialTheme.typography.titleMedium)
-                }
 
                 incomingAutoApproval.forEach { permission ->
-                    Card(Modifier.fillMaxWidth()) {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(18.dp),
+                        border = BorderStroke(1.dp, Color(0xFF8AA7D8).copy(alpha = 0.65f)),
+                        colors = CardDefaults.cardColors(containerColor = Color.White),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+                    ) {
                         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text("Auto Approval permission requested",
                                 fontWeight = FontWeight.SemiBold)
@@ -1060,23 +1063,25 @@ fun OnlinePartyScreen(
                 }
 
                 outgoingAutoApproval.forEach { permission ->
-                    Card(Modifier.fillMaxWidth()) {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(18.dp),
+                        border = BorderStroke(1.dp, Color(0xFF8AA7D8).copy(alpha = 0.65f)),
+                        colors = CardDefaults.cardColors(containerColor = Color.White),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+                    ) {
                         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(
                                 when (permission.status) {
                                     "pending" -> "Auto Approval request awaiting consent"
-                                    "approved" -> "Auto Approval permission active"
-                                    "rejected" -> "Auto Approval request rejected"
-                                    else -> "Auto Approval permission revoked"
+                                    else -> "Auto Approval request rejected"
                                 },
                                 fontWeight = FontWeight.SemiBold
                             )
                             Text(
                                 when (permission.status) {
                                     "pending" -> "Auto Approval remains OFF until the other party allows it."
-                                    "approved" -> "The other party has consented. Your own Auto Approval switch controls whether eligible requests are applied automatically."
-                                    "rejected" -> "The other party did not allow Auto Approval. Your setting remains OFF."
-                                    else -> "The other party revoked permission. Auto Approval is now OFF."
+                                    else -> "The other party did not allow Auto Approval. Your setting remains OFF."
                                 },
                                 style = MaterialTheme.typography.bodySmall
                             )
@@ -1084,32 +1089,6 @@ fun OnlinePartyScreen(
                     }
                 }
 
-                grantedToOtherParty.forEach { permission ->
-                    Card(Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("You have allowed Auto Approval", fontWeight = FontWeight.SemiBold)
-                            Text("The other party's eligible requests may be applied automatically. You can revoke this permission at any time.")
-                            OutlinedButton(
-                                enabled = !busy,
-                                onClick = {
-                                    if (!busy) scope.launch {
-                                        busy = true
-                                        try {
-                                            withContext(Dispatchers.IO) {
-                                                repository.revokeAutoApproval(activeConnection.id, permission.requesterId)
-                                            }
-                                            ledger = withContext(Dispatchers.IO) {
-                                                repository.loadLedger(activeConnection.id)
-                                            }
-                                        } catch (e: Exception) {
-                                            handleOnlinePartyError(e, "Unable to revoke Auto Approval.")
-                                        } finally { busy = false }
-                                    }
-                                }
-                            ) { Text("Revoke permission") }
-                        }
-                    }
-                }
 
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.End,
                     modifier = Modifier.fillMaxWidth()) {
@@ -1271,9 +1250,44 @@ fun OnlinePartyScreen(
                     }
                 }
                 val autoApprovedUpdates = data.requests.filter { it.autoApproved }
-                if (autoApprovedUpdates.isNotEmpty()) {
+                val revokedAutoApprovalPermissions = permissionRows.filter {
+                    it.requesterId == userId && it.status == "revoked"
+                }
+                if (autoApprovedUpdates.isNotEmpty() || revokedAutoApprovalPermissions.isNotEmpty()) {
                     Text("Auto Approved Updates", fontWeight = FontWeight.Bold,
                         style = MaterialTheme.typography.titleMedium)
+
+                    revokedAutoApprovalPermissions.forEach { permission ->
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(18.dp),
+                            border = BorderStroke(1.dp, Color(0xFFE05252).copy(alpha = 0.65f)),
+                            colors = CardDefaults.cardColors(containerColor = Color.White),
+                            elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+                        ) {
+                            Column(
+                                Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(
+                                    "Auto Approval permission revoked",
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color(0xFFB91C1C)
+                                )
+                                val revokedDate = permission.revokedAt?.let { rawDate ->
+                                    runCatching {
+                                        formatPartyDate(Instant.parse(rawDate).toEpochMilli())
+                                    }.getOrDefault(rawDate)
+                                } ?: "Date unavailable"
+                                Text(
+                                    "Revoked on $revokedDate",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+
                     autoApprovedUpdates.take(10).forEach { request ->
                         Card(
                             modifier = Modifier.fillMaxWidth(),
@@ -1308,55 +1322,111 @@ fun OnlinePartyScreen(
     }
 
     if (showAutoApprovalSettings) {
+        val permissionToRevoke = ledger?.autoApprovalPermissions?.firstOrNull {
+            it.approverId == currentUserId && it.status == "approved"
+        }
+
         AlertDialog(
-            onDismissRequest = { if (!autoApprovalLoading && !busy) showAutoApprovalSettings = false },
-            title = { Text("Auto Approval") },
+            onDismissRequest = {
+                if (!autoApprovalLoading && !busy) showAutoApprovalSettings = false
+            },
+            shape = RoundedCornerShape(28.dp),
+            containerColor = Color.White,
+            tonalElevation = 8.dp,
+            titleContentColor = Color(0xFF172033),
+            textContentColor = Color(0xFF64748B),
+            title = {
+                Text("Auto Approval", fontWeight = FontWeight.Bold)
+            },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Auto Approval applies only to your own eligible Transaction, Settlement and Interest Add/Edit/Delete requests. When you switch it ON, the other party must first allow your request. It remains OFF until they consent. They can revoke permission later.")
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Enable Auto Approval", Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
-                        androidx.compose.material3.Switch(
-                            checked = autoApprovalEnabled,
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Button(
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = !autoApprovalLoading && !busy,
+                        onClick = {
+                            val connection = selected ?: return@Button
+                            scope.launch {
+                                busy = true
+                                autoApprovalLoading = true
+                                try {
+                                    if (autoApprovalEnabled) {
+                                        autoApprovalEnabled = withContext(Dispatchers.IO) {
+                                            repository.setAutoApproval(connection.id, false)
+                                        }
+                                    } else {
+                                        val hasApprovedConsent = ledger?.autoApprovalPermissions?.any {
+                                            it.requesterId == currentUserId && it.status == "approved"
+                                        } == true
+
+                                        if (hasApprovedConsent) {
+                                            autoApprovalEnabled = withContext(Dispatchers.IO) {
+                                                repository.setAutoApproval(connection.id, true)
+                                            }
+                                        } else {
+                                            withContext(Dispatchers.IO) {
+                                                repository.requestAutoApproval(connection.id)
+                                            }
+                                            autoApprovalEnabled = false
+                                        }
+                                    }
+
+                                    ledger = withContext(Dispatchers.IO) {
+                                        repository.loadLedger(connection.id)
+                                    }
+                                    showAutoApprovalSettings = false
+                                } catch (e: Exception) {
+                                    handleOnlinePartyError(e, "Unable to update Auto Approval.")
+                                } finally {
+                                    autoApprovalLoading = false
+                                    busy = false
+                                }
+                            }
+                        }
+                    ) {
+                        Text(if (autoApprovalEnabled) "Disable Auto Approval" else "Enable Auto Approval")
+                    }
+
+                    permissionToRevoke?.let { permission ->
+                        OutlinedButton(
+                            modifier = Modifier.fillMaxWidth(),
                             enabled = !autoApprovalLoading && !busy,
-                            onCheckedChange = { enabled ->
-                                val connectionId = selected?.id ?: return@Switch
+                            onClick = {
+                                val connection = selected ?: return@OutlinedButton
                                 scope.launch {
                                     busy = true
                                     autoApprovalLoading = true
                                     try {
-                                        if (enabled) {
-                                            withContext(Dispatchers.IO) {
-                                                repository.requestAutoApproval(connectionId)
-                                            }
-                                            autoApprovalEnabled = false
-                                        } else {
-                                            val saved = withContext(Dispatchers.IO) {
-                                                repository.setAutoApproval(connectionId, false)
-                                            }
-                                            autoApprovalEnabled = saved
+                                        withContext(Dispatchers.IO) {
+                                            repository.revokeAutoApproval(
+                                                connection.id,
+                                                permission.requesterId
+                                            )
                                         }
-                                        showAutoApprovalSettings = false
-                                        refreshLedger(selected ?: return@launch)
+                                        ledger = withContext(Dispatchers.IO) {
+                                            repository.loadLedger(connection.id)
+                                        }
+                                        autoApprovalEnabled = withContext(Dispatchers.IO) {
+                                            repository.getAutoApproval(connection.id)
+                                        }
                                     } catch (e: Exception) {
-                                        handleOnlinePartyError(e, "Unable to update Auto Approval.")
+                                        handleOnlinePartyError(e, "Unable to revoke Auto Approval.")
                                     } finally {
                                         autoApprovalLoading = false
                                         busy = false
                                     }
                                 }
                             }
-                        )
+                        ) {
+                            Text("Revoke Permission")
+                        }
                     }
-                    Text(
-                        "This setting applies only to your account and this Online Party connection. Existing pending requests are not changed.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
                 }
             },
             confirmButton = {
-                TextButton(onClick = { showAutoApprovalSettings = false }, enabled = !autoApprovalLoading) {
+                TextButton(
+                    onClick = { showAutoApprovalSettings = false },
+                    enabled = !autoApprovalLoading && !busy
+                ) {
                     Text("Close")
                 }
             }
@@ -1669,6 +1739,7 @@ fun OnlinePartyScreen(
             draft = draft,
             transactions = ledger?.transactions.orEmpty(),
             busy = busy,
+            autoApprovalActive = autoApprovalActive,
             errorMessage = error,
             errorIsNetwork = errorIsNetwork,
             errorIsFriendly = errorIsFriendly,
@@ -1684,6 +1755,8 @@ fun OnlinePartyScreen(
 @Composable
 private fun OnlinePartyTransactionComposer(
     busy: Boolean,
+    autoApprovalConsentActive: Boolean,
+    autoApprovalEnabled: Boolean,
     onSubmit: (PartyEntryDraft) -> Unit
 ) {
     var amount by remember { mutableStateOf("") }
@@ -1707,13 +1780,26 @@ private fun OnlinePartyTransactionComposer(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("New transaction", modifier = Modifier.weight(1f),
                     style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                val badgeBackground = when {
+                    autoApprovalConsentActive && autoApprovalEnabled -> Color(0xFFDCFCE7)
+                    autoApprovalConsentActive -> Color(0xFFFEE2E2)
+                    else -> MaterialTheme.colorScheme.primaryContainer
+                }
+                val badgeTextColor = when {
+                    autoApprovalConsentActive && autoApprovalEnabled -> Color(0xFF166534)
+                    autoApprovalConsentActive -> Color(0xFFB91C1C)
+                    else -> MaterialTheme.colorScheme.onPrimaryContainer
+                }
                 Surface(
                     shape = RoundedCornerShape(50),
-                    color = MaterialTheme.colorScheme.primaryContainer
+                    color = badgeBackground
                 ) {
-                    Text("Approval required", modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                    Text(
+                        if (autoApprovalConsentActive) "Auto-approved" else "Approval required",
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer)
+                        color = badgeTextColor
+                    )
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1762,7 +1848,13 @@ private fun OnlinePartyTransactionComposer(
                     note = ""
                 },
                 modifier = Modifier.fillMaxWidth(), enabled = canSubmit
-            ) { Text(if (busy) "Submitting..." else "Send for Approval") }
+            ) { Text(
+                    when {
+                        busy -> "Submitting..."
+                        autoApprovalConsentActive && autoApprovalEnabled -> "Add"
+                        else -> "Send for Approval"
+                    }
+                ) }
         }
     }
 }
@@ -1774,6 +1866,7 @@ private fun OnlinePartyInterestAccountPage(
     data: OnlinePartyLedgerData,
     currentUserId: String,
     busy: Boolean,
+    autoApprovalActive: Boolean,
     errorMessage: String?,
     errorIsNetwork: Boolean,
     errorIsFriendly: Boolean,
@@ -1937,7 +2030,13 @@ private fun OnlinePartyInterestAccountPage(
                         },
                         modifier = Modifier.fillMaxWidth(),
                         enabled = canSubmit
-                    ) { Text(if (busy) "Submitting..." else "Send for Approval") }
+                    ) { Text(
+                        when {
+                            busy -> "Submitting..."
+                            autoApprovalActive -> "Add"
+                            else -> "Send for Approval"
+                        }
+                    ) }
                 }
             }
         }
@@ -2040,6 +2139,7 @@ private fun PartyEntryDialog(
     draft: PartyEntryDraft,
     transactions: List<OnlinePartyTransaction>,
     busy: Boolean,
+    autoApprovalActive: Boolean,
     errorMessage: String?,
     errorIsNetwork: Boolean,
     errorIsFriendly: Boolean,
@@ -2075,7 +2175,7 @@ private fun PartyEntryDialog(
         title = {
             Text(
                 when {
-                    isInterestDelete -> "Request Interest Deletion"
+                    isInterestDelete -> if (autoApprovalActive) "Delete Interest Entry?" else "Request Interest Deletion"
                     isInterestEdit -> "Edit Interest Entry"
                     else -> title
                 },
@@ -2096,7 +2196,10 @@ private fun PartyEntryDialog(
                 if (isDelete) {
                     Text(
                         if (isInterestDelete) {
-                            "This interest entry will be sent to the other party for approval. It will be removed only after approval."
+                            if (autoApprovalActive)
+                                "This interest entry will be deleted automatically. No further approval is required."
+                            else
+                                "This interest entry will be sent to the other party for approval. It will be removed only after approval."
                         } else {
                             "This change will take effect only after the other party approves it."
                         }
@@ -2146,9 +2249,10 @@ private fun PartyEntryDialog(
             ) {
                 Text(
                     when {
-                        isInterestDelete -> "Send delete request"
-                        isInterestEdit -> "Send for Approval"
+                        isInterestDelete -> if (autoApprovalActive) "Delete" else "Send delete request"
                         isDelete -> "Submit delete request"
+                        autoApprovalActive -> if (draft.targetId == null) "Add" else "Update"
+                        isInterestEdit -> "Send for Approval"
                         else -> "Submit for approval"
                     }
                 )
@@ -2305,6 +2409,7 @@ private fun OnlinePartyTransactionEditPage(
     transaction: OnlinePartyTransaction,
     currentUserId: String,
     busy: Boolean,
+    autoApprovalActive: Boolean,
     onBack: () -> Unit,
     onSave: (PartyEntryDraft) -> Unit,
     onDelete: (String) -> Unit
@@ -2449,7 +2554,13 @@ private fun OnlinePartyTransactionEditPage(
                         enabled = !busy && valid && hasChanges,
                         shape = RoundedCornerShape(14.dp)
                     ) {
-                        Text(if (busy) "Sending..." else "Send for Approval")
+                        Text(
+                            when {
+                                busy -> "Sending..."
+                                autoApprovalActive -> "Update"
+                                else -> "Send for Approval"
+                            }
+                        )
                     }
                 }
             }
@@ -2465,10 +2576,15 @@ private fun OnlinePartyTransactionEditPage(
             titleContentColor = Color(0xFF172033),
             textContentColor = Color(0xFF64748B),
             title = {
-                Text("Request transaction deletion?", fontWeight = FontWeight.Bold)
+                Text(if (autoApprovalActive) "Delete transaction?" else "Request transaction deletion?", fontWeight = FontWeight.Bold)
             },
             text = {
-                Text("This transaction will be deleted only after the connected party approves the request.")
+                Text(
+                    if (autoApprovalActive)
+                        "This transaction will be deleted automatically. No further approval is required."
+                    else
+                        "This transaction will be deleted only after the connected party approves the request."
+                )
             },
             confirmButton = {
                 TextButton(
@@ -2478,7 +2594,7 @@ private fun OnlinePartyTransactionEditPage(
                     },
                     enabled = !busy
                 ) {
-                    Text("Send Delete Request", color = Color(0xFFDC2626), fontWeight = FontWeight.SemiBold)
+                    Text(if (autoApprovalActive) "Delete" else "Send Delete Request", color = Color(0xFFDC2626), fontWeight = FontWeight.SemiBold)
                 }
             },
             dismissButton = {
@@ -2598,6 +2714,7 @@ private fun OnlinePartySettlementEditPage(
     transactions: List<OnlinePartyTransaction>,
     settlements: List<OnlinePartySettlement>,
     busy: Boolean,
+    autoApprovalActive: Boolean,
     onBack: () -> Unit,
     onSave: (PartyEntryDraft) -> Unit,
     onDelete: (String) -> Unit
@@ -2704,7 +2821,13 @@ private fun OnlinePartySettlementEditPage(
                         enabled = !busy && valid && hasChanges,
                         shape = RoundedCornerShape(14.dp)
                     ) {
-                        Text(if (busy) "Sending..." else "Send for Approval")
+                        Text(
+                            when {
+                                busy -> "Sending..."
+                                autoApprovalActive -> "Update"
+                                else -> "Send for Approval"
+                            }
+                        )
                     }
                 }
             }
@@ -2720,10 +2843,15 @@ private fun OnlinePartySettlementEditPage(
             titleContentColor = Color(0xFF172033),
             textContentColor = Color(0xFF64748B),
             title = {
-                Text("Request settlement deletion?", fontWeight = FontWeight.Bold)
+                Text(if (autoApprovalActive) "Delete settlement?" else "Request settlement deletion?", fontWeight = FontWeight.Bold)
             },
             text = {
-                Text("This settlement will be sent to the connected party for approval. It will be removed only after approval.")
+                Text(
+                    if (autoApprovalActive)
+                        "This settlement will be deleted automatically. No further approval is required."
+                    else
+                        "This settlement will be sent to the connected party for approval. It will be removed only after approval."
+                )
             },
             confirmButton = {
                 TextButton(
@@ -2733,7 +2861,7 @@ private fun OnlinePartySettlementEditPage(
                     },
                     enabled = !busy
                 ) {
-                    Text("Send Delete Request", color = Color(0xFFDC2626), fontWeight = FontWeight.SemiBold)
+                    Text(if (autoApprovalActive) "Delete" else "Send Delete Request", color = Color(0xFFDC2626), fontWeight = FontWeight.SemiBold)
                 }
             },
             dismissButton = {

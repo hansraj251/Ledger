@@ -37,6 +37,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -654,7 +655,8 @@ fun OnlinePartyScreen(
             androidx.compose.material3.SnackbarHost(hostState = snackbarHostState)
         },
         topBar = {
-            TopAppBar(
+            Column {
+                TopAppBar(
                 title = {
                     Column {
                         Text(
@@ -730,7 +732,15 @@ fun OnlinePartyScreen(
                         }
                     }
                 }
-            )
+                )
+                if (loading) {
+                    LinearProgressIndicator(
+                        modifier = Modifier.fillMaxWidth().height(2.dp),
+                        color = Color(0xFF38BDF8),
+                        trackColor = Color.Transparent
+                    )
+                }
+            }
         },
     ) { padding ->
         val contentModifier = Modifier.fillMaxSize().padding(padding).padding(top = 12.dp).padding(horizontal = 16.dp)
@@ -1261,10 +1271,9 @@ fun OnlinePartyScreen(
                 }
 
                 val recentMyRequests = data.requests.filter {
-                    it.requesterId == userId &&
-                        it.status != "pending" &&
+                    it.status != "pending" &&
                         !it.autoApproved
-                }.take(5)
+                }
                 if (recentMyRequests.isNotEmpty()) {
                     Text("Recent updates", fontWeight = FontWeight.Bold,
                         style = MaterialTheme.typography.titleMedium)
@@ -1291,6 +1300,15 @@ fun OnlinePartyScreen(
                                         style = MaterialTheme.typography.labelMedium)
                                 }
                                 Text(requestSummary(request), style = MaterialTheme.typography.bodySmall)
+                                Text(
+                                    if (request.requesterId == userId) {
+                                        "Created by You"
+                                    } else {
+                                        "Created by ${partyDisplayName?.takeIf { it.isNotBlank() } ?: "Other Party"}"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
                                 request.rejectionReason?.takeIf { it.isNotBlank() }?.let {
                                     Text(it, style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.error)

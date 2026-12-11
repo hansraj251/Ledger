@@ -434,7 +434,10 @@ fun OnlinePartyScreen(
                     clearOnlinePartyError()
                     onBack()
                 } else if (refreshedLedger == null) {
-                    error = "This Online Party could not be opened. Please return to Home and try again."
+                    error = "This Online Party could not be opened. Please retry. If it still cannot be opened, return to Ledger Home."
+                    errorIsNetwork = false
+                    errorIsFriendly = false
+                    retryAction = null
                 } else {
                     repository.cacheLedger(resolvedUserId, initialConnectionId, refreshedLedger)
                     val refreshedOtherUserId = if (refreshedConnection.inviterUserId == resolvedUserId) {
@@ -580,19 +583,26 @@ fun OnlinePartyScreen(
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 val routeError = error
-                if (routeError != null && (errorIsNetwork || errorIsFriendly)) {
-                    OnlinePartyMessageBanner(
-                        message = routeError,
-                        showRetry = errorIsNetwork,
-                        onRetry = { retryOnlinePartyAction() }
-                    )
-                } else {
-                    Text(
-                        routeError ?: "This Online Party could not be opened.",
-                        color = MaterialTheme.colorScheme.error
-                    )
+                Text(
+                    routeError ?: "This Online Party could not be opened.",
+                    color = MaterialTheme.colorScheme.error
+                )
+                Button(
+                    onClick = {
+                        clearOnlinePartyError()
+                        loadRetryToken += 1
+                    },
+                    enabled = !loading,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Retry")
                 }
-                TextButton(onClick = onBack) { Text("Back to Ledger Home") }
+                TextButton(
+                    onClick = onBack,
+                    enabled = !loading
+                ) {
+                    Text("Back to Ledger Home")
+                }
             }
         } else {
             // Show a centered loader while the first server lookup is in progress.

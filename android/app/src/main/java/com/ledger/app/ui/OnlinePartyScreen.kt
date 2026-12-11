@@ -595,8 +595,18 @@ fun OnlinePartyScreen(
                 TextButton(onClick = onBack) { Text("Back to Ledger Home") }
             }
         } else {
-            // Keep the destination surface stable while background lookup runs.
-            Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background))
+            // Show a centered loader while the first server lookup is in progress.
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.background),
+                contentAlignment = Alignment.Center
+            ) {
+                CircularProgressIndicator(
+                    color = Color(0xFF38BDF8),
+                    strokeWidth = 3.dp
+                )
+            }
         }
         return
     }

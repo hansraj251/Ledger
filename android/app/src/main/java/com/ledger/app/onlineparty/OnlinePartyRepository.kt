@@ -43,6 +43,7 @@ data class OnlinePartyRequest(
     val revision: Int = 1,
     @SerialName("resulting_record_id") val resultingRecordId: String? = null,
     @SerialName("rejection_reason") val rejectionReason: String? = null,
+    @SerialName("auto_approved") val autoApproved: Boolean = false,
     @SerialName("created_at") val createdAt: String = ""
 )
 
@@ -104,13 +105,26 @@ data class OnlinePartyInterestPosition(
 )
 
 @Serializable
+data class OnlinePartyAutoApprovalPermission(
+    val id: String,
+    @SerialName("connection_id") val connectionId: String,
+    @SerialName("requester_id") val requesterId: String,
+    @SerialName("approver_id") val approverId: String,
+    val status: String,
+    @SerialName("created_at") val createdAt: String = "",
+    @SerialName("decided_at") val decidedAt: String? = null,
+    @SerialName("revoked_at") val revokedAt: String? = null
+)
+
+@Serializable
 data class OnlinePartyLedgerData(
     val transactions: List<OnlinePartyTransaction>,
     val settlements: List<OnlinePartySettlement>,
     val interestEntries: List<OnlinePartyInterestEntry>,
     val requests: List<OnlinePartyRequest>,
     val approvals: List<OnlinePartyApproval>,
-    val interestPosition: OnlinePartyInterestPosition
+    val interestPosition: OnlinePartyInterestPosition,
+    val autoApprovalPermissions: List<OnlinePartyAutoApprovalPermission> = emptyList()
 )
 
 @Serializable
@@ -496,6 +510,10 @@ class OnlinePartyRepository(context: Context) {
             filter { eq("connection_id", connectionId) }
         }.decodeList<OnlinePartyApproval>()
 
+        val autoApprovalPermissions = client.from("online_party_auto_approval_permissions").select {
+            filter { eq("connection_id", connectionId) }
+        }.decodeList<OnlinePartyAutoApprovalPermission>()
+
         val position = client.postgrest.rpc(
             "get_online_party_interest_position",
             buildJsonObject { put("p_connection_id", connectionId) }
@@ -508,8 +526,59 @@ class OnlinePartyRepository(context: Context) {
             interestEntries.sortedByDescending { it.transactionDateMs },
             requests.sortedByDescending { it.createdAt },
             approvals,
-            position
+            position,
+            autoApprovalPermissions.sortedByDescending { it.createdAt }
         )
+    }
+
+
+    suspend fun getAutoApproval(connectionId: String): Boolean {
+        restoreAuthenticatedSession()
+        return client.postgrest.rpc(
+            "get_online_party_auto_approval",
+            buildJsonObject { put("p_connection_id", connectionId) }
+        ).decodeAs<Boolean>()
+    }
+
+    suspend fun requestAutoApproval(connectionId: String): String {
+        restoreAuthenticatedSession()
+        return client.postgrest.rpc(
+            "request_online_party_auto_approval",
+            buildJsonObject { put("p_connection_id", connectionId) }
+        ).decodeAs<String>()
+    }
+
+    suspend fun respondAutoApprovalRequest(permissionRequestId: String, approve: Boolean): String {
+        restoreAuthenticatedSession()
+        return client.postgrest.rpc(
+            "respond_online_party_auto_approval_request",
+            buildJsonObject {
+                put("p_permission_request_id", permissionRequestId)
+                put("p_approve", approve)
+            }
+        ).decodeAs<String>()
+    }
+
+    suspend fun revokeAutoApproval(connectionId: String, requesterId: String): Boolean {
+        restoreAuthenticatedSession()
+        return client.postgrest.rpc(
+            "revoke_online_party_auto_approval",
+            buildJsonObject {
+                put("p_connection_id", connectionId)
+                put("p_requester_id", requesterId)
+            }
+        ).decodeAs<Boolean>()
+    }
+
+    suspend fun setAutoApproval(connectionId: String, enabled: Boolean): Boolean {
+        restoreAuthenticatedSession()
+        return client.postgrest.rpc(
+            "set_online_party_auto_approval",
+            buildJsonObject {
+                put("p_connection_id", connectionId)
+                put("p_enabled", enabled)
+            }
+        ).decodeAs<Boolean>()
     }
 
     suspend fun submitRequest(

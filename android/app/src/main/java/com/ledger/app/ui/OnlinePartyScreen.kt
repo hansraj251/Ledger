@@ -26,6 +26,7 @@ import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.PersonAdd
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.ReceiptLong
 import androidx.compose.material.icons.outlined.DateRange
 import androidx.compose.material.icons.outlined.Payments
@@ -156,6 +157,9 @@ fun OnlinePartyScreen(
     var editingTransaction by remember { mutableStateOf<OnlinePartyTransaction?>(null) }
     var settlementDraft by remember { mutableStateOf<PartyEntryDraft?>(null) }
     var showDeleteDialog by remember { mutableStateOf(false) }
+    var showAutoApprovalSettings by remember { mutableStateOf(false) }
+    var autoApprovalEnabled by remember { mutableStateOf(false) }
+    var autoApprovalLoading by remember { mutableStateOf(false) }
 
     fun clearOnlinePartyError() {
         error = null
@@ -465,6 +469,33 @@ fun OnlinePartyScreen(
         }
     }
 
+    LaunchedEffect(selected?.id, currentUserId) {
+        val connectionId = selected?.id ?: return@LaunchedEffect
+        currentUserId ?: return@LaunchedEffect
+        autoApprovalLoading = true
+        try {
+            autoApprovalEnabled = withContext(Dispatchers.IO) {
+                repository.getAutoApproval(connectionId)
+            }
+        } catch (e: Exception) {
+            handleOnlinePartyError(e, "Unable to load Auto Approval setting.")
+        } finally {
+            autoApprovalLoading = false
+        }
+    }
+
+    LaunchedEffect(selected?.id, ledger?.autoApprovalPermissions) {
+        val connectionId = selected?.id ?: return@LaunchedEffect
+        if (ledger == null) return@LaunchedEffect
+        try {
+            autoApprovalEnabled = withContext(Dispatchers.IO) {
+                repository.getAutoApproval(connectionId)
+            }
+        } catch (_: Exception) {
+            // The primary ledger refresh reports actionable network/auth errors.
+        }
+    }
+
     // Keep an already-open Online Party route aware of permanent deletion by
     // the other participant. Network failures are ignored here; the next poll
     // retries, while a confirmed missing/non-accepted connection returns Home.
@@ -684,6 +715,12 @@ fun OnlinePartyScreen(
                                 contentDescription = "Delete Online Party",
                                 tint = MaterialTheme.colorScheme.error
                             )
+                        }
+                        IconButton(
+                            enabled = !busy && !loading,
+                            onClick = { showAutoApprovalSettings = true }
+                        ) {
+                            Icon(Icons.Outlined.Settings, contentDescription = "Auto Approval Settings")
                         }
                     }
                 }
@@ -954,6 +991,126 @@ fun OnlinePartyScreen(
                     )
                 }
 
+                val permissionRows = data.autoApprovalPermissions
+                val incomingAutoApproval = permissionRows.filter {
+                    it.approverId == userId && it.status == "pending"
+                }
+                val outgoingAutoApproval = permissionRows.filter {
+                    it.requesterId == userId && it.status in setOf("pending", "approved", "rejected", "revoked")
+                }
+                val grantedToOtherParty = permissionRows.filter {
+                    it.approverId == userId && it.status == "approved"
+                }
+
+                if (incomingAutoApproval.isNotEmpty() || outgoingAutoApproval.isNotEmpty() ||
+                    grantedToOtherParty.isNotEmpty()) {
+                    Text("Auto Approval Permissions", fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.titleMedium)
+                }
+
+                incomingAutoApproval.forEach { permission ->
+                    Card(Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("Auto Approval permission requested",
+                                fontWeight = FontWeight.SemiBold)
+                            Text("The other party wants their own eligible changes to be applied automatically. Allow only if you agree.")
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(
+                                    enabled = !busy,
+                                    onClick = {
+                                        if (!busy) scope.launch {
+                                            busy = true
+                                            try {
+                                                withContext(Dispatchers.IO) {
+                                                    repository.respondAutoApprovalRequest(permission.id, true)
+                                                }
+                                                ledger = withContext(Dispatchers.IO) {
+                                                    repository.loadLedger(activeConnection.id)
+                                                }
+                                                autoApprovalEnabled = withContext(Dispatchers.IO) {
+                                                    repository.getAutoApproval(activeConnection.id)
+                                                }
+                                            } catch (e: Exception) {
+                                                handleOnlinePartyError(e, "Unable to allow Auto Approval.")
+                                            } finally { busy = false }
+                                        }
+                                    }
+                                ) { Text("Allow") }
+                                OutlinedButton(
+                                    enabled = !busy,
+                                    onClick = {
+                                        if (!busy) scope.launch {
+                                            busy = true
+                                            try {
+                                                withContext(Dispatchers.IO) {
+                                                    repository.respondAutoApprovalRequest(permission.id, false)
+                                                }
+                                                ledger = withContext(Dispatchers.IO) {
+                                                    repository.loadLedger(activeConnection.id)
+                                                }
+                                            } catch (e: Exception) {
+                                                handleOnlinePartyError(e, "Unable to reject Auto Approval.")
+                                            } finally { busy = false }
+                                        }
+                                    }
+                                ) { Text("Reject") }
+                            }
+                        }
+                    }
+                }
+
+                outgoingAutoApproval.forEach { permission ->
+                    Card(Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                when (permission.status) {
+                                    "pending" -> "Auto Approval request awaiting consent"
+                                    "approved" -> "Auto Approval permission active"
+                                    "rejected" -> "Auto Approval request rejected"
+                                    else -> "Auto Approval permission revoked"
+                                },
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                when (permission.status) {
+                                    "pending" -> "Auto Approval remains OFF until the other party allows it."
+                                    "approved" -> "The other party has consented. Your own Auto Approval switch controls whether eligible requests are applied automatically."
+                                    "rejected" -> "The other party did not allow Auto Approval. Your setting remains OFF."
+                                    else -> "The other party revoked permission. Auto Approval is now OFF."
+                                },
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                    }
+                }
+
+                grantedToOtherParty.forEach { permission ->
+                    Card(Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("You have allowed Auto Approval", fontWeight = FontWeight.SemiBold)
+                            Text("The other party's eligible requests may be applied automatically. You can revoke this permission at any time.")
+                            OutlinedButton(
+                                enabled = !busy,
+                                onClick = {
+                                    if (!busy) scope.launch {
+                                        busy = true
+                                        try {
+                                            withContext(Dispatchers.IO) {
+                                                repository.revokeAutoApproval(activeConnection.id, permission.requesterId)
+                                            }
+                                            ledger = withContext(Dispatchers.IO) {
+                                                repository.loadLedger(activeConnection.id)
+                                            }
+                                        } catch (e: Exception) {
+                                            handleOnlinePartyError(e, "Unable to revoke Auto Approval.")
+                                        } finally { busy = false }
+                                    }
+                                }
+                            ) { Text("Revoke permission") }
+                        }
+                    }
+                }
+
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.End,
                     modifier = Modifier.fillMaxWidth()) {
                     Text("${data.transactions.size} records", style = MaterialTheme.typography.bodySmall,
@@ -1113,11 +1270,97 @@ fun OnlinePartyScreen(
                         }
                     }
                 }
+                val autoApprovedUpdates = data.requests.filter { it.autoApproved }
+                if (autoApprovedUpdates.isNotEmpty()) {
+                    Text("Auto Approved Updates", fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.titleMedium)
+                    autoApprovedUpdates.take(10).forEach { request ->
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(18.dp),
+                            colors = CardDefaults.cardColors(containerColor = Color.White),
+                            elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+                        ) {
+                            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        request.requestType.replace('_', ' ').replaceFirstChar { it.uppercase() },
+                                        Modifier.weight(1f), fontWeight = FontWeight.SemiBold
+                                    )
+                                    Text("Auto-approved", color = MaterialTheme.colorScheme.tertiary,
+                                        style = MaterialTheme.typography.labelMedium)
+                                }
+                                Text(requestSummary(request), style = MaterialTheme.typography.bodySmall)
+                                Text(
+                                    if (request.requesterId == userId) "Added by you" else "Added by other party",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
                 Spacer(Modifier.height(76.dp))
             } else if (loading) {
                 CircularProgressIndicator()
             }
         }
+    }
+
+    if (showAutoApprovalSettings) {
+        AlertDialog(
+            onDismissRequest = { if (!autoApprovalLoading && !busy) showAutoApprovalSettings = false },
+            title = { Text("Auto Approval") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Auto Approval applies only to your own eligible Transaction, Settlement and Interest Add/Edit/Delete requests. When you switch it ON, the other party must first allow your request. It remains OFF until they consent. They can revoke permission later.")
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Enable Auto Approval", Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                        androidx.compose.material3.Switch(
+                            checked = autoApprovalEnabled,
+                            enabled = !autoApprovalLoading && !busy,
+                            onCheckedChange = { enabled ->
+                                val connectionId = selected?.id ?: return@Switch
+                                scope.launch {
+                                    busy = true
+                                    autoApprovalLoading = true
+                                    try {
+                                        if (enabled) {
+                                            withContext(Dispatchers.IO) {
+                                                repository.requestAutoApproval(connectionId)
+                                            }
+                                            autoApprovalEnabled = false
+                                        } else {
+                                            val saved = withContext(Dispatchers.IO) {
+                                                repository.setAutoApproval(connectionId, false)
+                                            }
+                                            autoApprovalEnabled = saved
+                                        }
+                                        showAutoApprovalSettings = false
+                                        refreshLedger(selected ?: return@launch)
+                                    } catch (e: Exception) {
+                                        handleOnlinePartyError(e, "Unable to update Auto Approval.")
+                                    } finally {
+                                        autoApprovalLoading = false
+                                        busy = false
+                                    }
+                                }
+                            }
+                        )
+                    }
+                    Text(
+                        "This setting applies only to your account and this Online Party connection. Existing pending requests are not changed.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showAutoApprovalSettings = false }, enabled = !autoApprovalLoading) {
+                    Text("Close")
+                }
+            }
+        )
     }
 
     if (inviteDialog) {

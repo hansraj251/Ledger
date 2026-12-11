@@ -899,7 +899,8 @@ fun OnlinePartyScreen(
                     busy = busy,
                     autoApprovalConsentActive = hasAutoApprovalConsent,
                     autoApprovalEnabled = autoApprovalEnabled,
-                    onSubmit = { draft -> submitEntry(draft) }
+                    onSubmit = { draft -> submitEntry(draft) },
+                    onApprovalStatusClick = { showAutoApprovalSettings = true }
                 )
 
                 val myPendingRequests = data.requests.filter {
@@ -1021,7 +1022,7 @@ fun OnlinePartyScreen(
                     it.approverId == userId && it.status == "pending"
                 }
                 val outgoingAutoApproval = permissionRows.filter {
-                    it.requesterId == userId && it.status in setOf("pending", "rejected")
+                    it.requesterId == userId && it.status == "pending"
                 }
 
 
@@ -1285,8 +1286,6 @@ fun OnlinePartyScreen(
                         !it.autoApproved
                 }
                 if (recentMyRequests.isNotEmpty()) {
-                    Text("Recent updates", fontWeight = FontWeight.Bold,
-                        style = MaterialTheme.typography.titleMedium)
                     recentMyRequests.forEach { request ->
                         val requestBorder = when (request.status.lowercase()) {
                             "approved" -> Color(0xFF2E9B57)
@@ -1331,9 +1330,45 @@ fun OnlinePartyScreen(
                 val revokedAutoApprovalPermissions = permissionRows.filter {
                     it.requesterId == userId && it.status == "revoked"
                 }
-                if (autoApprovedUpdates.isNotEmpty() || revokedAutoApprovalPermissions.isNotEmpty()) {
-                    Text("Auto Approved Updates", fontWeight = FontWeight.Bold,
-                        style = MaterialTheme.typography.titleMedium)
+                val rejectedAutoApprovalRequests = permissionRows.filter {
+                    it.requesterId == userId && it.status == "rejected"
+                }
+                if (
+                    autoApprovedUpdates.isNotEmpty() ||
+                    revokedAutoApprovalPermissions.isNotEmpty() ||
+                    rejectedAutoApprovalRequests.isNotEmpty()
+                ) {
+
+                    rejectedAutoApprovalRequests.forEach { permission ->
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(18.dp),
+                            border = BorderStroke(1.dp, Color(0xFFE05252).copy(alpha = 0.65f)),
+                            colors = CardDefaults.cardColors(containerColor = Color.White),
+                            elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+                        ) {
+                            Column(
+                                Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(
+                                    "Auto Approval request rejected",
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color(0xFFB91C1C)
+                                )
+                                val rejectedDate = permission.decidedAt?.let { rawDate ->
+                                    runCatching {
+                                        formatPartyDate(Instant.parse(rawDate).toEpochMilli())
+                                    }.getOrDefault(rawDate)
+                                } ?: "Date unavailable"
+                                Text(
+                                    "Rejected on $rejectedDate",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
 
                     revokedAutoApprovalPermissions.forEach { permission ->
                         Card(
@@ -1835,7 +1870,8 @@ private fun OnlinePartyTransactionComposer(
     busy: Boolean,
     autoApprovalConsentActive: Boolean,
     autoApprovalEnabled: Boolean,
-    onSubmit: (PartyEntryDraft) -> Unit
+    onSubmit: (PartyEntryDraft) -> Unit,
+    onApprovalStatusClick: () -> Unit
 ) {
     var amount by remember { mutableStateOf("") }
     var direction by remember { mutableStateOf("GAVE") }
@@ -1869,6 +1905,10 @@ private fun OnlinePartyTransactionComposer(
                     else -> MaterialTheme.colorScheme.onPrimaryContainer
                 }
                 Surface(
+                    modifier = Modifier.clickable(
+                        enabled = !busy,
+                        onClick = onApprovalStatusClick
+                    ),
                     shape = RoundedCornerShape(50),
                     color = badgeBackground
                 ) {

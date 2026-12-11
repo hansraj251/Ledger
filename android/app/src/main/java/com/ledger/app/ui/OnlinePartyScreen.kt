@@ -1034,7 +1034,31 @@ fun OnlinePartyScreen(
                                                     repository.getAutoApproval(activeConnection.id)
                                                 }
                                             } catch (e: Exception) {
-                                                handleOnlinePartyError(e, "Unable to allow Auto Approval.")
+                                                if (isAutoApprovalRequestAlreadyResolved(e)) {
+                                                    clearOnlinePartyError()
+                                                    try {
+                                                        ledger = withContext(Dispatchers.IO) {
+                                                            repository.loadLedger(activeConnection.id)
+                                                        }
+                                                        autoApprovalEnabled = withContext(Dispatchers.IO) {
+                                                            repository.getAutoApproval(activeConnection.id)
+                                                        }
+                                                        snackbarHostState.showSnackbar(
+                                                            message = "Action already taken. This request has already been processed.",
+                                                            withDismissAction = true,
+                                                            duration = androidx.compose.material3.SnackbarDuration.Long
+                                                        )
+                                                    } catch (refreshError: Exception) {
+                                                        handleOnlinePartyError(
+                                                            refreshError,
+                                                            "Unable to refresh this party ledger."
+                                                        ) {
+                                                            refreshLedger(activeConnection)
+                                                        }
+                                                    }
+                                                } else {
+                                                    handleOnlinePartyError(e, "Unable to allow Auto Approval.")
+                                                }
                                             } finally { busy = false }
                                         }
                                     }
@@ -1052,7 +1076,31 @@ fun OnlinePartyScreen(
                                                     repository.loadLedger(activeConnection.id)
                                                 }
                                             } catch (e: Exception) {
-                                                handleOnlinePartyError(e, "Unable to reject Auto Approval.")
+                                                if (isAutoApprovalRequestAlreadyResolved(e)) {
+                                                    clearOnlinePartyError()
+                                                    try {
+                                                        ledger = withContext(Dispatchers.IO) {
+                                                            repository.loadLedger(activeConnection.id)
+                                                        }
+                                                        autoApprovalEnabled = withContext(Dispatchers.IO) {
+                                                            repository.getAutoApproval(activeConnection.id)
+                                                        }
+                                                        snackbarHostState.showSnackbar(
+                                                            message = "Action already taken. This request has already been processed.",
+                                                            withDismissAction = true,
+                                                            duration = androidx.compose.material3.SnackbarDuration.Long
+                                                        )
+                                                    } catch (refreshError: Exception) {
+                                                        handleOnlinePartyError(
+                                                            refreshError,
+                                                            "Unable to refresh this party ledger."
+                                                        ) {
+                                                            refreshLedger(activeConnection)
+                                                        }
+                                                    }
+                                                } else {
+                                                    handleOnlinePartyError(e, "Unable to reject Auto Approval.")
+                                                }
                                             } finally { busy = false }
                                         }
                                     }
@@ -1213,7 +1261,9 @@ fun OnlinePartyScreen(
                 }
 
                 val recentMyRequests = data.requests.filter {
-                    it.requesterId == userId && it.status != "pending"
+                    it.requesterId == userId &&
+                        it.status != "pending" &&
+                        !it.autoApproved
                 }.take(5)
                 if (recentMyRequests.isNotEmpty()) {
                     Text("Recent updates", fontWeight = FontWeight.Bold,
@@ -1306,7 +1356,7 @@ fun OnlinePartyScreen(
                                 }
                                 Text(requestSummary(request), style = MaterialTheme.typography.bodySmall)
                                 Text(
-                                    if (request.requesterId == userId) "Added by you" else "Added by other party",
+                                    if (request.requesterId == userId) "Created by You" else "Created by ${partyDisplayName?.takeIf { it.isNotBlank() } ?: "Other Party"}",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -2944,6 +2994,16 @@ private fun isOnlinePartyNetworkError(error: Throwable): Boolean {
         "offline"
     ).any { it in messages }
 }
+
+private fun isAutoApprovalRequestAlreadyResolved(error: Throwable): Boolean =
+    generateSequence(error) { it.cause }
+        .mapNotNull { it.message }
+        .any {
+            it.contains(
+                "This Auto Approval request is no longer pending",
+                ignoreCase = true
+            )
+        }
 
 private fun friendlyOnlinePartyValidationMessage(error: Throwable): String? {
     val messages = generateSequence(error) { it.cause }

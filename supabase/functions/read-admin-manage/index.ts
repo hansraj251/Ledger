@@ -120,20 +120,24 @@ Deno.serve(async (req) => {
     const bookId = body.book_id ? String(body.book_id) : null;
     const title = String(body.title ?? "").trim();
     const author = String(body.author ?? "").trim();
-    const fullPath = String(body.full_epub_path ?? "");
+    const fullPath = String(body.full_epub_path ?? "").trim();
     const samplePath = String(body.sample_epub_path ?? "");
     const coverPath = body.cover_path ? String(body.cover_path) : null;
     if (!title || !author) return jsonResponse({ error: "Title and author are required." }, 400);
-    if (!fullPath.startsWith("books/") || !fullPath.toLowerCase().endsWith(".epub") ||
-        !samplePath.startsWith("books/") || !samplePath.toLowerCase().endsWith(".epub")) {
-      return jsonResponse({ error: "Select both Full EPUB and Sample EPUB files from books/." }, 400);
+    if (fullPath && (!fullPath.startsWith("books/") || !fullPath.toLowerCase().endsWith(".epub"))) {
+      return jsonResponse({ error: "Select a valid Full EPUB from books/ or leave it empty for a free sample-only book." }, 400);
     }
-    if (fullPath === samplePath) return jsonResponse({ error: "Full and Sample EPUB must be separate files." }, 400);
+    if (!samplePath.startsWith("books/") || !samplePath.toLowerCase().endsWith(".epub")) {
+      return jsonResponse({ error: "A Sample EPUB is required. Select it from books/." }, 400);
+    }
+    if (fullPath && fullPath === samplePath) return jsonResponse({ error: "Full and Sample EPUB must be separate files." }, 400);
     if (coverPath && (!coverPath.startsWith("covers/") || !/\.(jpg|jpeg|png|webp)$/i.test(coverPath))) {
       return jsonResponse({ error: "Invalid cover path." }, 400);
     }
     const [fullExists, sampleExists, coverExists] = await Promise.all([
-      objectExists(fullPath), objectExists(samplePath), coverPath ? objectExists(coverPath) : Promise.resolve(true),
+      fullPath ? objectExists(fullPath) : Promise.resolve(true),
+      objectExists(samplePath),
+      coverPath ? objectExists(coverPath) : Promise.resolve(true),
     ]);
     if (!fullExists || !sampleExists || !coverExists) return jsonResponse({ error: "One or more selected Storage files do not exist. Refresh the list and select them again." }, 400);
 
@@ -141,7 +145,7 @@ Deno.serve(async (req) => {
       title, author, description: String(body.description ?? "").trim(),
       category: String(body.category ?? "General").trim() || "General",
       language: String(body.language ?? "en").trim() || "en",
-      full_epub_path: fullPath, sample_epub_path: samplePath, cover_path: coverPath,
+      full_epub_path: fullPath || null, sample_epub_path: samplePath, cover_path: coverPath,
       updated_at: new Date().toISOString(),
     };
     if (bookId) {

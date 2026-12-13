@@ -28,6 +28,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.AdminPanelSettings
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.Button
@@ -94,16 +96,22 @@ fun ReadScreen(
     var showAdmin by rememberSaveable { mutableStateOf(false) }
     var selectedBook by remember { mutableStateOf<ReadBook?>(null) }
     var showPremiumDialog by rememberSaveable { mutableStateOf(false) }
+    var favoriteIds by remember { mutableStateOf(repository.getCachedFavoriteIds(context)) }
+    var showFavoritesOnly by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         isAdmin = adminRepository.isAdmin()
+        if (repository.hasOnlineAccount()) {
+            runCatching { repository.refreshFavoriteIds(context) }
+                .onSuccess { favoriteIds = it }
+        }
     }
 
     LaunchedEffect(reloadKey) {
         loading = true
         error = null
         try {
-            books = repository.getPublishedBooks()
+            books = repository.getPublishedBooks(context)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (t: Throwable) {
@@ -119,8 +127,9 @@ fun ReadScreen(
     }
 
     val filteredBooks = books.filter { book ->
-        query.isBlank() || listOf(book.title, book.author, book.category, book.description)
-            .any { it.contains(query.trim(), ignoreCase = true) }
+        (!showFavoritesOnly || book.id in favoriteIds) &&
+            (query.isBlank() || listOf(book.title, book.author, book.category, book.description)
+                .any { it.contains(query.trim(), ignoreCase = true) })
     }
 
     Scaffold(
@@ -158,6 +167,20 @@ fun ReadScreen(
                             unfocusedBorderColor = Color(0xFFE1E5ED)
                         )
                     )
+                    IconButton(
+                        onClick = { showFavoritesOnly = !showFavoritesOnly },
+                        modifier = Modifier
+                            .size(52.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(if (showFavoritesOnly) Color(0xFFFFF0F2) else Color.White)
+                            .border(1.dp, Color(0xFFE1E5ED), RoundedCornerShape(16.dp))
+                    ) {
+                        Icon(
+                            imageVector = if (showFavoritesOnly) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+                            contentDescription = if (showFavoritesOnly) "Show all books" else "Show favorite books",
+                            tint = if (showFavoritesOnly) Color(0xFFD84A62) else Color(0xFF687386)
+                        )
+                    }
                     if (isAdmin) {
                         IconButton(
                             onClick = { showAdmin = true },
@@ -196,7 +219,11 @@ fun ReadScreen(
                 }
             } else if (filteredBooks.isEmpty()) item {
                 Text(
-                    if (books.isEmpty()) "No books have been published yet." else "No books match your search.",
+                    when {
+                        books.isEmpty() -> "No books have been published yet."
+                        showFavoritesOnly && query.isBlank() -> "You have no favorite books yet."
+                        else -> "No books match your search."
+                    },
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             } else {
@@ -213,6 +240,28 @@ fun ReadScreen(
                             modifier = Modifier.fillMaxWidth().padding(14.dp),
                             verticalArrangement = Arrangement.spacedBy(13.dp)
                         ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.End
+                            ) {
+                                IconButton(
+                                    onClick = {
+                                        val nextFavorite = book.id !in favoriteIds
+                                        favoriteIds = if (nextFavorite) favoriteIds + book.id else favoriteIds - book.id
+                                        scope.launch {
+                                            runCatching { repository.setFavorite(context, book.id, nextFavorite) }
+                                                .onFailure { sampleError = readConnectionMessage(it, repository.hasOnlineAccount()) }
+                                        }
+                                    },
+                                    modifier = Modifier.size(34.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = if (book.id in favoriteIds) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+                                        contentDescription = if (book.id in favoriteIds) "Remove from favorites" else "Add to favorites",
+                                        tint = if (book.id in favoriteIds) Color(0xFFD84A62) else Color(0xFF8993A3)
+                                    )
+                                }
+                            }
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(13.dp),
@@ -303,11 +352,8 @@ fun ReadScreen(
                                 }
                             }
 
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                OutlinedButton(
+                            if (!book.hasFullContent) {
+                                Button(
                                     onClick = {
                                         sampleError = null
                                         openingBookId = book.id
@@ -328,29 +374,28 @@ fun ReadScreen(
                                         }
                                     },
                                     enabled = openingBookId == null,
-                                    modifier = Modifier.weight(1f)
+                                    modifier = Modifier.fillMaxWidth()
                                 ) {
-                                    if (openingBookId == book.id) {
-                                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                                    } else {
-                                        Text("Sample")
-                                    }
+                                    if (openingBookId == book.id) CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                                    else Text("Read")
                                 }
-                                Button(
-                                    onClick = {
-                                        if (!isPremium) {
-                                            showPremiumDialog = true
-                                        } else {
+                            } else {
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    OutlinedButton(
+                                        onClick = {
                                             sampleError = null
                                             openingBookId = book.id
                                             scope.launch {
                                                 try {
-                                                    val signedUrl = repository.getFullEpubUrl(book.id)
+                                                    val signedUrl = repository.getSampleEpubUrl(book.id)
                                                     context.startActivity(
                                                         Intent(context, EpubReaderActivity::class.java)
                                                             .setData(Uri.parse(signedUrl))
                                                             .putExtra(EpubReaderActivity.EXTRA_BOOK_ID, book.id)
-                                                            .putExtra(EpubReaderActivity.EXTRA_EDITION, "full")
+                                                            .putExtra(EpubReaderActivity.EXTRA_EDITION, "sample")
                                                     )
                                                 } catch (t: Throwable) {
                                                     sampleError = readConnectionMessage(t, repository.hasOnlineAccount())
@@ -358,12 +403,40 @@ fun ReadScreen(
                                                     openingBookId = null
                                                 }
                                             }
-                                        }
-                                    },
-                                    enabled = openingBookId == null,
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    Text("Read")
+                                        },
+                                        enabled = openingBookId == null,
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        if (openingBookId == book.id) CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                                        else Text("Sample")
+                                    }
+                                    Button(
+                                        onClick = {
+                                            if (!isPremium) {
+                                                showPremiumDialog = true
+                                            } else {
+                                                sampleError = null
+                                                openingBookId = book.id
+                                                scope.launch {
+                                                    try {
+                                                        val signedUrl = repository.getFullEpubUrl(book.id)
+                                                        context.startActivity(
+                                                            Intent(context, EpubReaderActivity::class.java)
+                                                                .setData(Uri.parse(signedUrl))
+                                                                .putExtra(EpubReaderActivity.EXTRA_BOOK_ID, book.id)
+                                                                .putExtra(EpubReaderActivity.EXTRA_EDITION, "full")
+                                                        )
+                                                    } catch (t: Throwable) {
+                                                        sampleError = readConnectionMessage(t, repository.hasOnlineAccount())
+                                                    } finally {
+                                                        openingBookId = null
+                                                    }
+                                                }
+                                            }
+                                        },
+                                        enabled = openingBookId == null,
+                                        modifier = Modifier.weight(1f)
+                                    ) { Text("Read") }
                                 }
                             }
                         }

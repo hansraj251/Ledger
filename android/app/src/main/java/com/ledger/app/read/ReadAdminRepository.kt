@@ -21,7 +21,7 @@ data class ReadAdminBook(
     val category: String = "General",
     val language: String = "en",
     @SerialName("cover_path") val coverPath: String? = null,
-    @SerialName("full_epub_path") val fullEpubPath: String,
+    @SerialName("full_epub_path") val fullEpubPath: String? = null,
     @SerialName("sample_epub_path") val sampleEpubPath: String,
     val status: String = "draft",
     @SerialName("display_order") val displayOrder: Int = 0,
@@ -74,7 +74,7 @@ class ReadAdminRepository {
 
     suspend fun saveBook(
         bookId: String?, title: String, author: String, description: String,
-        category: String, language: String, fullPath: String, samplePath: String, coverPath: String?
+        category: String, language: String, fullPath: String?, samplePath: String, coverPath: String?
     ): String {
         val response = invoke("save_book", buildJsonObject {
             bookId?.let { put("book_id", it) }
@@ -83,7 +83,7 @@ class ReadAdminRepository {
             put("description", description.trim())
             put("category", category.trim().ifBlank { "General" })
             put("language", language.trim().ifBlank { "en" })
-            put("full_epub_path", fullPath)
+            if (fullPath.isNullOrBlank()) put("full_epub_path", kotlinx.serialization.json.JsonNull) else put("full_epub_path", fullPath)
             put("sample_epub_path", samplePath)
             coverPath?.let { put("cover_path", it) }
         })

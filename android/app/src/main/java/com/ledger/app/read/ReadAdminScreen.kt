@@ -117,7 +117,7 @@ fun ReadAdminScreen(onBack: () -> Unit) {
         description = book.description
         category = book.category
         language = book.language
-        fullPath = book.fullEpubPath
+        fullPath = book.fullEpubPath.orEmpty()
         samplePath = book.sampleEpubPath
         coverPath = book.coverPath.orEmpty()
         error = null
@@ -418,7 +418,7 @@ fun ReadAdminScreen(onBack: () -> Unit) {
                             shape = RoundedCornerShape(14.dp)
                         ) {
                             Text(
-                                if (fullPath.isBlank()) "Choose Full EPUB"
+                                if (fullPath.isBlank()) "Choose Full EPUB (optional)"
                                 else "Full: ${fullPath.substringAfterLast('/')}",
                                 maxLines = 1
                             )
@@ -426,6 +426,11 @@ fun ReadAdminScreen(onBack: () -> Unit) {
                         DropdownMenu(expanded = showFullMenu, onDismissRequest = { showFullMenu = false }) {
                             assets.filter { it.kind == "full" }.forEach { asset ->
                                 DropdownMenuItem(text = { Text(asset.name) }, onClick = { fullPath = asset.path; showFullMenu = false })
+                            }
+                        }
+                        if (fullPath.isNotBlank()) {
+                            TextButton(onClick = { fullPath = "" }, modifier = Modifier.fillMaxWidth()) {
+                                Text("Remove Full EPUB")
                             }
                         }
                     }
@@ -478,7 +483,7 @@ fun ReadAdminScreen(onBack: () -> Unit) {
                             try {
                                 repository.saveBook(
                                     selectedBookId, title, author, description, category, language,
-                                    fullPath, samplePath, coverPath.ifBlank { null }
+                                    fullPath.ifBlank { null }, samplePath, coverPath.ifBlank { null }
                                 )
                                 message = "Book details saved."
                                 clearEditor()
@@ -488,7 +493,7 @@ fun ReadAdminScreen(onBack: () -> Unit) {
                             } finally { busy = false }
                         }
                     },
-                    enabled = !busy && title.isNotBlank() && author.isNotBlank() && fullPath.isNotBlank() && samplePath.isNotBlank(),
+                    enabled = !busy && title.isNotBlank() && author.isNotBlank() && samplePath.isNotBlank(),
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(14.dp)
                 ) {

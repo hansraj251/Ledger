@@ -1,6 +1,8 @@
 package com.ledger.app.read
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -45,9 +47,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -226,6 +230,12 @@ fun ReadAdminScreen(onBack: () -> Unit) {
                 },
                 actions = {
                     if (!inEditor) {
+                        IconButton(
+                            onClick = { startNewBook() },
+                            enabled = !busy
+                        ) {
+                            Icon(Icons.Outlined.Add, contentDescription = "Add book")
+                        }
                         IconButton(onClick = { scope.launch { refresh() } }, enabled = !busy && !loading) {
                             Icon(Icons.Outlined.Refresh, contentDescription = "Refresh")
                         }
@@ -235,7 +245,7 @@ fun ReadAdminScreen(onBack: () -> Unit) {
         }
     ) { padding ->
         Column(
-            modifier = Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(16.dp),
+            modifier = Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
@@ -244,23 +254,29 @@ fun ReadAdminScreen(onBack: () -> Unit) {
             if (!inEditor) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Text("Books", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                        Text("${books.size} total", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    listOf(
+                        "all" to "All",
+                        "draft" to "Draft",
+                        "published" to "Published",
+                        "unpublished" to "Unpublished"
+                    ).forEach { (value, label) ->
+                        FilterChip(
+                            selected = statusFilter == value,
+                            onClick = { statusFilter = value },
+                            modifier = Modifier.weight(1f).heightIn(min = 34.dp),
+                            label = {
+                                Text(
+                                    label,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            }
+                        )
                     }
-                    Button(onClick = { startNewBook() }, enabled = !busy) {
-                        Icon(Icons.Outlined.Add, contentDescription = null)
-                        Text(" Add book")
-                    }
-                }
-
-                Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                    FilterChip(selected = statusFilter == "all", onClick = { statusFilter = "all" }, label = { Text("All") })
-                    FilterChip(selected = statusFilter == "draft", onClick = { statusFilter = "draft" }, label = { Text("Draft") })
-                    FilterChip(selected = statusFilter == "published", onClick = { statusFilter = "published" }, label = { Text("Published") })
-                    FilterChip(selected = statusFilter == "unpublished", onClick = { statusFilter = "unpublished" }, label = { Text("Unpublished") })
                 }
 
                 if (loading) {
@@ -275,10 +291,13 @@ fun ReadAdminScreen(onBack: () -> Unit) {
                     visibleBooks.forEach { book ->
                         Card(
                             modifier = Modifier.fillMaxWidth().clickable { openBook(book) },
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+                            shape = RoundedCornerShape(18.dp),
+                            colors = CardDefaults.cardColors(containerColor = Color.White),
+                            border = BorderStroke(1.dp, Color(0xFFE8ECF2)),
+                            elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
                         ) {
                             Row(
-                                modifier = Modifier.fillMaxWidth().padding(16.dp),
+                                modifier = Modifier.fillMaxWidth().padding(15.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -297,31 +316,82 @@ fun ReadAdminScreen(onBack: () -> Unit) {
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold
                 )
-                OutlinedTextField(title, { title = it }, label = { Text("Title") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-                OutlinedTextField(author, { author = it }, label = { Text("Author") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-                OutlinedTextField(description, { description = it }, label = { Text("Description") }, modifier = Modifier.fillMaxWidth(), minLines = 3)
-                OutlinedTextField(category, { category = it }, label = { Text("Category") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-                OutlinedTextField(language, { language = it }, label = { Text("Language code (e.g. en, hi)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    OutlinedTextField(
+                        title, { title = it }, label = { Text("Title") },
+                        modifier = Modifier.weight(1f), singleLine = true,
+                        shape = RoundedCornerShape(14.dp)
+                    )
+                    OutlinedTextField(
+                        author, { author = it }, label = { Text("Author") },
+                        modifier = Modifier.weight(1f), singleLine = true,
+                        shape = RoundedCornerShape(14.dp)
+                    )
+                }
+                OutlinedTextField(
+                    description, { description = it }, label = { Text("Description") },
+                    modifier = Modifier.fillMaxWidth(), minLines = 3,
+                    shape = RoundedCornerShape(14.dp)
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    OutlinedTextField(
+                        category, { category = it }, label = { Text("Category") },
+                        modifier = Modifier.weight(1f), singleLine = true,
+                        shape = RoundedCornerShape(14.dp)
+                    )
+                    OutlinedTextField(
+                        language, { language = it }, label = { Text("Language") },
+                        modifier = Modifier.weight(1f), singleLine = true,
+                        shape = RoundedCornerShape(14.dp)
+                    )
+                }
 
                 Divider()
                 Text("Book files", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                Column {
-                    OutlinedButton(onClick = { showFullMenu = true }, modifier = Modifier.fillMaxWidth()) {
-                        Text(if (fullPath.isBlank()) "Choose Full EPUB" else "Full EPUB: ${fullPath.substringAfterLast('/')}")
-                    }
-                    DropdownMenu(expanded = showFullMenu, onDismissRequest = { showFullMenu = false }) {
-                        assets.filter { it.kind == "full" }.forEach { asset ->
-                            DropdownMenuItem(text = { Text(asset.name) }, onClick = { fullPath = asset.path; showFullMenu = false })
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        OutlinedButton(
+                            onClick = { showFullMenu = true },
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(14.dp)
+                        ) {
+                            Text(
+                                if (fullPath.isBlank()) "Choose Full EPUB"
+                                else "Full: ${fullPath.substringAfterLast('/')}",
+                                maxLines = 1
+                            )
+                        }
+                        DropdownMenu(expanded = showFullMenu, onDismissRequest = { showFullMenu = false }) {
+                            assets.filter { it.kind == "full" }.forEach { asset ->
+                                DropdownMenuItem(text = { Text(asset.name) }, onClick = { fullPath = asset.path; showFullMenu = false })
+                            }
                         }
                     }
-                }
-                Column {
-                    OutlinedButton(onClick = { showSampleMenu = true }, modifier = Modifier.fillMaxWidth()) {
-                        Text(if (samplePath.isBlank()) "Choose Sample EPUB" else "Sample EPUB: ${samplePath.substringAfterLast('/')}")
-                    }
-                    DropdownMenu(expanded = showSampleMenu, onDismissRequest = { showSampleMenu = false }) {
-                        assets.filter { it.kind == "sample" }.forEach { asset ->
-                            DropdownMenuItem(text = { Text(asset.name) }, onClick = { samplePath = asset.path; showSampleMenu = false })
+                    Column(modifier = Modifier.weight(1f)) {
+                        OutlinedButton(
+                            onClick = { showSampleMenu = true },
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(14.dp)
+                        ) {
+                            Text(
+                                if (samplePath.isBlank()) "Choose Sample"
+                                else "Sample: ${samplePath.substringAfterLast('/')}",
+                                maxLines = 1
+                            )
+                        }
+                        DropdownMenu(expanded = showSampleMenu, onDismissRequest = { showSampleMenu = false }) {
+                            assets.filter { it.kind == "sample" }.forEach { asset ->
+                                DropdownMenuItem(text = { Text(asset.name) }, onClick = { samplePath = asset.path; showSampleMenu = false })
+                            }
                         }
                     }
                 }
@@ -339,7 +409,8 @@ fun ReadAdminScreen(onBack: () -> Unit) {
                             }
                         },
                         modifier = Modifier.fillMaxWidth(),
-                        enabled = !busy
+                        enabled = !busy,
+                        shape = RoundedCornerShape(14.dp)
                     ) {
                         Text(if (coverPath.isBlank()) "Choose cover from Supabase (optional)" else "Selected cover: ${coverPath.substringAfterLast('/')}")
                     }
@@ -370,36 +441,47 @@ fun ReadAdminScreen(onBack: () -> Unit) {
                         }
                     },
                     enabled = !busy && title.isNotBlank() && author.isNotBlank() && fullPath.isNotBlank() && samplePath.isNotBlank(),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp)
                 ) {
                     if (busy) CircularProgressIndicator() else Text(if (isCreating) "Save as Draft" else "Save changes")
                 }
 
                 if (!isCreating && selectedBook != null) {
-                    when (selectedBook.status.lowercase()) {
-                        "draft" -> Button(
-                            onClick = { changeStatus(selectedBook.id, true, repository, scope, { busy = it }, { error = it }, { refresh() }) },
-                            enabled = !busy,
-                            modifier = Modifier.fillMaxWidth()
-                        ) { Text("Publish") }
-                        "published" -> OutlinedButton(
-                            onClick = { changeStatus(selectedBook.id, false, repository, scope, { busy = it }, { error = it }, { refresh() }) },
-                            enabled = !busy,
-                            modifier = Modifier.fillMaxWidth()
-                        ) { Text("Unpublish") }
-                        "unpublished" -> Button(
-                            onClick = { changeStatus(selectedBook.id, true, repository, scope, { busy = it }, { error = it }, { refresh() }) },
-                            enabled = !busy,
-                            modifier = Modifier.fillMaxWidth()
-                        ) { Text("Publish again") }
-                    }
-                    OutlinedButton(
-                        onClick = { deleteTarget = selectedBook },
-                        enabled = !busy,
-                        modifier = Modifier.fillMaxWidth()
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Icon(Icons.Outlined.Delete, contentDescription = null)
-                        Text(" Delete book")
+                        when (selectedBook.status.lowercase()) {
+                            "draft" -> Button(
+                                onClick = { changeStatus(selectedBook.id, true, repository, scope, { busy = it }, { error = it }, { refresh() }) },
+                                enabled = !busy,
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(14.dp)
+                            ) { Text("Publish", maxLines = 1) }
+                            "published" -> OutlinedButton(
+                                onClick = { changeStatus(selectedBook.id, false, repository, scope, { busy = it }, { error = it }, { refresh() }) },
+                                enabled = !busy,
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(14.dp)
+                            ) { Text("Unpublish", maxLines = 1) }
+                            "unpublished" -> Button(
+                                onClick = { changeStatus(selectedBook.id, true, repository, scope, { busy = it }, { error = it }, { refresh() }) },
+                                enabled = !busy,
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(14.dp)
+                            ) { Text("Publish again", maxLines = 1) }
+                            else -> Spacer(Modifier.weight(1f))
+                        }
+                        OutlinedButton(
+                            onClick = { deleteTarget = selectedBook },
+                            enabled = !busy,
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(14.dp)
+                        ) {
+                            Icon(Icons.Outlined.Delete, contentDescription = null)
+                            Text(" Delete", maxLines = 1)
+                        }
                     }
                 }
                 TextButton(onClick = { clearEditor() }, modifier = Modifier.fillMaxWidth()) { Text("Back to books") }

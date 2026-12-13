@@ -11,8 +11,6 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import java.net.HttpURLConnection
-import java.net.URL
 
 @Serializable
 data class ReadAdminBook(
@@ -54,16 +52,22 @@ class ReadAdminRepository {
     private val client = CloudSupabaseClient.client
     private val json = Json { ignoreUnknownKeys = true }
 
-    // Preserve the existing Admin visibility contract used by PropertyRepository.
     suspend fun isAdmin(): Boolean {
         if (client.auth.currentUserOrNull() == null) return false
         return runCatching { client.postgrest.rpc("is_property_admin").decodeAs<Boolean>() }.getOrDefault(false)
     }
 
     suspend fun listBooks(): List<ReadAdminBook> = invoke("list_books").books
+
     suspend fun listAssets(): Pair<List<ReadStorageAsset>, List<ReadStorageAsset>> {
         val response = invoke("list_assets")
         return response.assets to response.covers
+    }
+
+    suspend fun getCoverUrl(path: String): String {
+        require(path.startsWith("covers/")) { "Invalid cover path." }
+        return invoke("cover_url", buildJsonObject { put("path", path) }).signedUrl
+            ?: error("The server did not return a cover preview link.")
     }
 
     suspend fun saveBook(
@@ -92,7 +96,10 @@ class ReadAdminRepository {
         invoke("delete_book", buildJsonObject { put("book_id", bookId) })
     }
 
-    private suspend fun invoke(action: String, payload: kotlinx.serialization.json.JsonObject = buildJsonObject {}): AdminActionResponse {
+    private suspend fun invoke(
+        action: String,
+        payload: kotlinx.serialization.json.JsonObject = buildJsonObject {}
+    ): AdminActionResponse {
         check(client.auth.currentUserOrNull() != null) { "Please sign in to your Ledger Online account." }
         val body = buildJsonObject {
             put("action", action)
@@ -105,7 +112,7 @@ class ReadAdminRepository {
         if (response.status.value !in 200..299 || decoded.error != null) {
             error(buildString {
                 append(decoded.error ?: "Admin request failed (HTTP ${response.status.value}).")
-                decoded.details?.let { append("\nDetails: ").append(it) }
+                decoded.details?.let { append("\\nDetails: ").append(it) }
             })
         }
         return decoded

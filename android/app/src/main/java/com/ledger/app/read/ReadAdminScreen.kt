@@ -1,5 +1,12 @@
 package com.ledger.app.read
 
+import androidx.activity.compose.BackHandler
+
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -13,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -41,6 +49,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -55,6 +64,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import android.graphics.BitmapFactory
+import java.net.URL
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -166,6 +179,15 @@ fun ReadAdminScreen(onBack: () -> Unit) {
 
     val selectedBook = books.firstOrNull { it.id == selectedBookId }
     val inEditor = isCreating || selectedBook != null
+
+    // Handle Android system back / edge-swipe navigation at the correct level.
+    BackHandler(enabled = true) {
+        if (inEditor) {
+            clearEditor()
+        } else {
+            onBack()
+        }
+    }
     val visibleBooks = books.filter {
         statusFilter == "all" || it.status.equals(statusFilter, ignoreCase = true)
     }
@@ -304,9 +326,38 @@ fun ReadAdminScreen(onBack: () -> Unit) {
                             elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
                         ) {
                             Row(
-                                modifier = Modifier.fillMaxWidth().padding(15.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween
+                                modifier = Modifier.fillMaxWidth().padding(12.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
+                                val coverBitmap = produceState<android.graphics.Bitmap?>(
+                                    initialValue = null, book.id, book.coverPath
+                                ) {
+                                    value = if (book.coverPath.isNullOrBlank()) null else withContext(Dispatchers.IO) {
+                                        runCatching {
+                                            val coverUrl = repository.getCoverUrl(book.coverPath)
+                                            URL(coverUrl).openConnection().apply {
+                                                connectTimeout = 10_000
+                                                readTimeout = 15_000
+                                            }.getInputStream().use { BitmapFactory.decodeStream(it) }
+                                        }.getOrNull()
+                                    }
+                                }.value
+                                if (coverBitmap != null) {
+                                    Image(
+                                        bitmap = coverBitmap.asImageBitmap(),
+                                        contentDescription = "${book.title} cover",
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.size(76.dp, 104.dp).clip(RoundedCornerShape(10.dp))
+                                    )
+                                } else {
+                                    Box(
+                                        modifier = Modifier.size(76.dp, 104.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(Color(0xFFF0F2F6)),
+                                        contentAlignment = Alignment.Center
+                                    ) { Text("No cover", style = MaterialTheme.typography.labelSmall) }
+                                }
                                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Text(book.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                                     Text(book.author, style = MaterialTheme.typography.bodyMedium)
@@ -318,11 +369,6 @@ fun ReadAdminScreen(onBack: () -> Unit) {
                     }
                 }
             } else {
-                Text(
-                    if (isCreating) "New book · Draft" else "Edit book",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold
-                )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -419,13 +465,8 @@ fun ReadAdminScreen(onBack: () -> Unit) {
                         enabled = !busy,
                         shape = RoundedCornerShape(14.dp)
                     ) {
-                        Text(if (coverPath.isBlank()) "Choose cover from Supabase (optional)" else "Selected cover: ${coverPath.substringAfterLast('/')}")
+                        Text("Choose Cover")
                     }
-                    Text(
-                        "Select an image already uploaded in Storage → read-books → covers.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
                 }
 
                 Button(
@@ -491,7 +532,6 @@ fun ReadAdminScreen(onBack: () -> Unit) {
                         }
                     }
                 }
-                TextButton(onClick = { clearEditor() }, modifier = Modifier.fillMaxWidth()) { Text("Back to books") }
             }
             Spacer(Modifier.height(20.dp))
         }

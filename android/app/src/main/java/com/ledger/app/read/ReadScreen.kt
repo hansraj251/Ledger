@@ -5,10 +5,14 @@ import android.content.Intent
 import android.net.Uri
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -23,6 +27,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.AdminPanelSettings
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.Button
@@ -37,7 +42,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.produceState
@@ -48,6 +55,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -82,6 +91,7 @@ fun ReadScreen(
     var sampleError by remember { mutableStateOf<String?>(null) }
     var isAdmin by remember { mutableStateOf(false) }
     var showAdmin by rememberSaveable { mutableStateOf(false) }
+    var selectedBook by remember { mutableStateOf<ReadBook?>(null) }
 
     LaunchedEffect(Unit) {
         isAdmin = adminRepository.isAdmin()
@@ -191,6 +201,7 @@ fun ReadScreen(
             } else {
                 items(filteredBooks, key = { it.id }) { book ->
                     Card(
+                        onClick = { selectedBook = book },
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(20.dp),
                         colors = CardDefaults.cardColors(containerColor = Color.White),
@@ -285,7 +296,7 @@ fun ReadScreen(
                                             book.description,
                                             style = MaterialTheme.typography.bodySmall,
                                             color = Color(0xFF687386),
-                                            maxLines = 4
+                                            maxLines = 3
                                         )
                                     }
                                 }
@@ -357,4 +368,85 @@ fun ReadScreen(
             item { Spacer(Modifier.height(4.dp)) }
         }
     }
+
+    selectedBook?.let { book ->
+        Dialog(
+            onDismissRequest = { selectedBook = null },
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                val dialogMaxHeight = maxHeight * 0.88f
+
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = dialogMaxHeight),
+                    shape = RoundedCornerShape(26.dp),
+                    color = Color.White,
+                    shadowElevation = 16.dp
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(20.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                "DESCRIPTION",
+                                modifier = Modifier.weight(1f),
+                                style = MaterialTheme.typography.titleMedium,
+                                color = Color(0xFF315D9B),
+                                fontWeight = FontWeight.Bold
+                            )
+
+                            IconButton(
+                                onClick = { selectedBook = null }
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Close,
+                                    contentDescription = "Close description",
+                                    tint = Color(0xFF465266)
+                                )
+                            }
+                        }
+
+                        Spacer(
+                            Modifier
+                                .fillMaxWidth()
+                                .height(1.dp)
+                                .background(Color(0xFFE8ECF2))
+                        )
+
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(
+                                    max = (dialogMaxHeight - 90.dp).coerceAtLeast(100.dp)
+                                )
+                                .verticalScroll(rememberScrollState())
+                        ) {
+                            Text(
+                                text = book.description.ifBlank {
+                                    "No description available."
+                                },
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = Color(0xFF465266),
+                                lineHeight = MaterialTheme.typography.bodyLarge.lineHeight
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
 }

@@ -1654,7 +1654,8 @@ LaunchedEffect(showOnePartyReport, selectedReportParty?.id) {
                                 onFeatureClick = openFeatureSection,
                                 onLedgerClick = openLedgerSection,
                                 onBusinessClick = openBusinessSection,
-                                onPropertyClick = openPropertySection
+                                onPropertyClick = openPropertySection,
+                                onReadClick = openReadSection
                             )
                         }
                     }
@@ -2131,6 +2132,7 @@ LaunchedEffect(showOnePartyReport, selectedReportParty?.id) {
                         onLedgerClick = openLedgerSection,
                         onBusinessClick = openBusinessSection,
                         onPropertyClick = openPropertySection,
+                        onReadClick = openReadSection,
                         onProfileClick = { showProfileScreen = true },
                         onExpenseDataChanged = {
                             googleDriveSyncCoordinator.requestAutoSync()

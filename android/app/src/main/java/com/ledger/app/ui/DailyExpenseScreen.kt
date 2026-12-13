@@ -324,16 +324,17 @@ fun LedgerBottomNavigation(
                 editor.putBoolean("show_play", true)
                 editor.putBoolean("show_ledger", true)
                 editor.putBoolean("show_business", true)
-                editor.putString("footer_order", "home,ledger,business,expenses,chat,calculate,write,play,feature")
+                editor.putString("footer_order", "home,ledger,business,expenses,chat,calculate,write,play,property,feature,read")
                 editor.putBoolean("footer_settings_initialized_v2", true)
                 editor.apply()
             }
             if (!prefs.contains("show_ledger") || !prefs.contains("show_business") ||
-                !prefs.contains("show_feature")) {
+                !prefs.contains("show_feature") || !prefs.contains("show_read")) {
                 prefs.edit()
                     .putBoolean("show_ledger", prefs.getBoolean("show_ledger", true))
                     .putBoolean("show_business", prefs.getBoolean("show_business", true))
                     .putBoolean("show_feature", prefs.getBoolean("show_feature", true))
+                    .putBoolean("show_read", prefs.getBoolean("show_read", true))
                     .apply()
             }
         }
@@ -348,6 +349,7 @@ fun LedgerBottomNavigation(
     var showBusiness by remember { mutableStateOf(preferences.getBoolean("show_business", true)) }
     var showProperty by remember { mutableStateOf(preferences.getBoolean("show_property", true)) }
     var showFeature by remember { mutableStateOf(preferences.getBoolean("show_feature", true)) }
+    var showRead by remember { mutableStateOf(preferences.getBoolean("show_read", true)) }
     var footerOrder by remember {
         mutableStateOf(
             preferences.getString("footer_order", defaultFooterOrder.joinToString(","))
@@ -379,7 +381,7 @@ fun LedgerBottomNavigation(
             "calculate" -> showCalculate
             "play" -> showPlay
             "property" -> showProperty
-            "read" -> true
+            "read" -> showRead
             "feature" -> showFeature
             "ledger" -> showLedger
             "business" -> showBusiness
@@ -525,7 +527,7 @@ fun LedgerBottomNavigation(
                         "write" -> Icons.Outlined.EditNote
                         "calculate" -> Icons.Outlined.Calculate
                         "play" -> Icons.Outlined.SportsEsports
-                        "ledger" -> Icons.Outlined.MenuBook
+                        "ledger" -> Icons.Outlined.PointOfSale
                         "business" -> Icons.Outlined.BusinessCenter
                         "property" -> Icons.Outlined.Search
                         "read" -> Icons.Outlined.MenuBook
@@ -604,6 +606,7 @@ fun LedgerBottomNavigation(
                 "calculate" -> "Calculate"
                 "write" -> "Write"
                 "play" -> "Play"
+                "read" -> "Read"
                 else -> "Feature"
             }
         }
@@ -619,6 +622,7 @@ fun LedgerBottomNavigation(
                 "calculate" -> showCalculate
                 "write" -> showWrite
                 "play" -> showPlay
+                "read" -> showRead
                 else -> false
             }
         }
@@ -749,6 +753,7 @@ fun LedgerBottomNavigation(
                                                         "play" -> { showPlay = enabled; preferences.edit().putBoolean("show_play", enabled).apply() }
                                                         "property" -> { showProperty = enabled; preferences.edit().putBoolean("show_property", enabled).apply() }
                                                         "feature" -> { showFeature = enabled; preferences.edit().putBoolean("show_feature", enabled).apply() }
+                                                        "read" -> { showRead = enabled; preferences.edit().putBoolean("show_read", enabled).apply() }
                                                     }
                                                     if (!enabled && defaultOpeningSection == section) {
                                                         val fallbackSection = if (showLedger) "ledger" else "home"
@@ -806,6 +811,7 @@ fun LedgerBottomNavigation(
                 "write" -> "Write"
                 "play" -> "Play"
                 "property" -> "Find"
+                "read" -> "Read"
                 else -> "Feature"
             }
         }
@@ -821,6 +827,7 @@ fun LedgerBottomNavigation(
                 "write" -> showWrite
                 "play" -> showPlay
                 "property" -> showProperty
+                "read" -> showRead
                 else -> false
             }
         }
@@ -886,6 +893,7 @@ fun DailyExpenseScreen(
     onLedgerClick: () -> Unit = {},
     onBusinessClick: () -> Unit = {},
     onPropertyClick: () -> Unit = {},
+    onReadClick: () -> Unit = {},
     onProfileClick: () -> Unit,
     onExpenseDataChanged: () -> Unit,
     onDriveConnectionRequired: () -> Unit = {},
@@ -1932,7 +1940,8 @@ var isReportLimitReached by remember { mutableStateOf(false) }
                 onFeatureClick = onFeatureClick,
                 onLedgerClick = onLedgerClick,
                 onBusinessClick = onBusinessClick,
-                onPropertyClick = onPropertyClick
+                onPropertyClick = onPropertyClick,
+                onReadClick = onReadClick
             )
         },
         floatingActionButton = {

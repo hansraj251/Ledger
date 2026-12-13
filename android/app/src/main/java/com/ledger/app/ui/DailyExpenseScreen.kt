@@ -296,6 +296,7 @@ fun LedgerBottomNavigation(
     onLedgerClick: () -> Unit = {},
     onBusinessClick: () -> Unit = {},
     onPropertyClick: () -> Unit = {},
+    onReadClick: () -> Unit = {},
     openFooterSettings: Boolean = false,
     onFooterSettingsRequestHandled: () -> Unit = {}
 ) {
@@ -337,7 +338,7 @@ fun LedgerBottomNavigation(
             }
         }
     }
-    val defaultFooterOrder = listOf("home", "ledger", "business", "expenses", "chat", "calculate", "write", "play", "property", "feature")
+    val defaultFooterOrder = listOf("home", "ledger", "business", "expenses", "chat", "calculate", "write", "play", "property", "feature", "read")
     var showExpense by remember { mutableStateOf(preferences.getBoolean("show_expense", true)) }
     var showWrite by remember { mutableStateOf(preferences.getBoolean("show_write", true)) }
     var showCalculate by remember { mutableStateOf(preferences.getBoolean("show_calculate", true)) }
@@ -351,7 +352,7 @@ fun LedgerBottomNavigation(
         mutableStateOf(
             preferences.getString("footer_order", defaultFooterOrder.joinToString(","))
                 .orEmpty().split(",")
-                .filter { it in setOf("home", "ledger", "business", "chat", "expenses", "write", "calculate", "play", "property", "feature") }
+                .filter { it in setOf("home", "ledger", "business", "chat", "expenses", "write", "calculate", "play", "property", "feature", "read") }
                 .let { saved -> (saved + defaultFooterOrder).distinct() }
         )
     }
@@ -378,6 +379,7 @@ fun LedgerBottomNavigation(
             "calculate" -> showCalculate
             "play" -> showPlay
             "property" -> showProperty
+            "read" -> true
             "feature" -> showFeature
             "ledger" -> showLedger
             "business" -> showBusiness
@@ -451,6 +453,7 @@ fun LedgerBottomNavigation(
                     "ledger" -> "ledger"
                     "business" -> "business"
                     "property" -> "property"
+                    "read" -> "read"
                     else -> "home"
                 }
             ).coerceAtLeast(0)
@@ -497,6 +500,7 @@ fun LedgerBottomNavigation(
                         "ledger" -> selectedTab == "ledger"
                         "business" -> selectedTab == "business"
                         "property" -> selectedTab == "property"
+                        "read" -> selectedTab == "read"
                         "settings" -> showFooterSettings
                         else -> selectedTab == "feature"
                     }
@@ -510,6 +514,7 @@ fun LedgerBottomNavigation(
                         "ledger" -> "Ledger"
                         "business" -> "Business"
                         "property" -> "Find"
+                        "read" -> "Read"
                         "settings" -> "Settings"
                         else -> "Feature"
                     }
@@ -523,6 +528,7 @@ fun LedgerBottomNavigation(
                         "ledger" -> Icons.Outlined.MenuBook
                         "business" -> Icons.Outlined.BusinessCenter
                         "property" -> Icons.Outlined.Search
+                        "read" -> Icons.Outlined.MenuBook
                         "settings" -> Icons.Outlined.Settings
                         else -> Icons.Outlined.Extension
                     }
@@ -536,6 +542,7 @@ fun LedgerBottomNavigation(
                         "ledger" -> onLedgerClick
                         "business" -> onBusinessClick
                         "property" -> onPropertyClick
+                        "read" -> onReadClick
                         "settings" -> { { showFooterSettings = true } }
                         else -> onFeatureClick
                     }

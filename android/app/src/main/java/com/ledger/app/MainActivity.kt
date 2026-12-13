@@ -138,6 +138,7 @@ import com.ledger.app.ui.StaffAttendanceScreen
 import com.ledger.app.attendance.AttendanceRepository
 import com.ledger.app.attendance.AttendanceInviteRecord
 import com.ledger.app.billing.PremiumBillingManager
+import com.ledger.app.read.ReadScreen
 
 class MainActivity : ComponentActivity() {
 
@@ -643,6 +644,7 @@ override fun onNewIntent(intent: Intent) {
                         "ledger" -> footerStartupPrefs.getBoolean("show_ledger", true)
                         "business" -> footerStartupPrefs.getBoolean("show_business", true)
                         "property" -> footerStartupPrefs.getBoolean("show_property", true)
+                        "read" -> true
                         "home", "feature" -> true
                         else -> false
                     }
@@ -661,6 +663,7 @@ override fun onNewIntent(intent: Intent) {
                 var showLedgerScreen by rememberSaveable { mutableStateOf(startupFooterSection == "ledger") }
                 var showBusinessScreen by rememberSaveable { mutableStateOf(startupFooterSection == "business") }
                 var showPropertyScreen by rememberSaveable { mutableStateOf(startupFooterSection == "property") }
+                var showReadScreen by rememberSaveable { mutableStateOf(startupFooterSection == "read") }
 
                 // Keep the entire Play section in portrait, then restore the
                 // Activity's previous orientation when leaving that section.
@@ -779,6 +782,7 @@ fun setDailyExpenseScreenVisible(visible: Boolean) {
                     showLedgerScreen = false
                     showBusinessScreen = false
                     showPropertyScreen = false
+                    showReadScreen = false
                     showOnlinePartyScreen = false
                     openOnlinePartyInviteOnOpen = false
                     selectedOnlinePartyConnectionId = null
@@ -854,6 +858,11 @@ fun setDailyExpenseScreenVisible(visible: Boolean) {
                     showBusinessScreen = true
                 }
 
+                val openReadSection: () -> Unit = {
+                    resetFooterSectionState()
+                    showReadScreen = true
+                }
+
                 val openPropertySection: () -> Unit = {
                     resetFooterSectionState()
                     propertyAdminInitialTab = "pending"
@@ -883,6 +892,7 @@ fun setDailyExpenseScreenVisible(visible: Boolean) {
                         "ledger" -> footerStartupPrefs.getBoolean("show_ledger", true)
                         "business" -> footerStartupPrefs.getBoolean("show_business", true)
                         "property" -> footerStartupPrefs.getBoolean("show_property", true)
+                        "read" -> true
                         "home", "feature" -> true
                         else -> false
                     }
@@ -910,6 +920,7 @@ fun setDailyExpenseScreenVisible(visible: Boolean) {
                     showLedgerScreen = target == "ledger"
                     showBusinessScreen = target == "business"
                     showPropertyScreen = target == "property"
+                    showReadScreen = target == "read"
 
                     showOnlinePartyScreen = false
                     openOnlinePartyInviteOnOpen = false
@@ -1489,6 +1500,30 @@ LaunchedEffect(showOnePartyReport, selectedReportParty?.id) {
                                 groupReportOpenedFromSelection = false
                                 showGroupReportModeSelection = true
                             }
+                        }
+                    )
+                } else if (showReadScreen) {
+                    ReadScreen(
+                        isPremium = premiumBillingState.isPremium,
+                        onBack = { showReadScreen = false },
+                        bottomBar = {
+                            LedgerBottomNavigation(
+                                selectedTab = "read",
+                                isPremium = premiumBillingState.isPremium,
+                                onPartiesClick = openHomeSection,
+                                onExpensesClick = openExpenseSection,
+                                onGroupSharingClick = openGroupSharingSection,
+                                onCalculateClick = openCalculateSection,
+                                onWriteClick = openWriteSection,
+                                onSalesClick = openSalesSection,
+                                onPlayClick = openPlaySection,
+                                onChatClick = openChatSection,
+                                onFeatureClick = openFeatureSection,
+                                onLedgerClick = openLedgerSection,
+                                onBusinessClick = openBusinessSection,
+                                onPropertyClick = openPropertySection,
+                                onReadClick = openReadSection
+                            )
                         }
                     )
                 } else if (showActivityScreen) {
@@ -2149,6 +2184,7 @@ LaunchedEffect(showOnePartyReport, selectedReportParty?.id) {
                         onChatClick = openChatSection,
                         onSalesClick = openSalesSection,
                         onPropertyClick = openPropertySection,
+                        onReadClick = openReadSection,
                         navigationSelectedTab = "ledger",
                         ledgerPartyGroupOnlySections = true,
                         hideStaffSection = true,
@@ -2341,6 +2377,7 @@ LaunchedEffect(showOnePartyReport, selectedReportParty?.id) {
                         onChatClick = openChatSection,
                         onSalesClick = openSalesSection,
                         onPropertyClick = openPropertySection,
+                        onReadClick = openReadSection,
                         navigationSelectedTab = "business",
                         onStaffManagementClick = { showStaffManagementScreen = true },
                         hideReceivablePayableCards = true,
@@ -2536,6 +2573,7 @@ LaunchedEffect(showOnePartyReport, selectedReportParty?.id) {
                         onLedgerClick = openLedgerSection,
                         onBusinessClick = openBusinessSection,
                         onPropertyClick = openPropertySection,
+                        onReadClick = openReadSection,
                         onHomeClick = openHomeSection,
                             onDailyExpenseReportClick = {
                                 openDailyExpenseReportOnLaunch = true

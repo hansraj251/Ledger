@@ -266,6 +266,7 @@ onSalesClick: () -> Unit = {},
     onLedgerClick: () -> Unit = {},
     onBusinessClick: () -> Unit = {},
     onPropertyClick: () -> Unit = {},
+    onReadClick: () -> Unit = {},
     onHomeClick: () -> Unit = {}) {
     var profileName by rememberSaveable {
         mutableStateOf("")
@@ -2882,7 +2883,7 @@ onSalesClick = onSalesClick,
                 onChatClick = onChatClick, onFeatureClick = onFeatureClick,
                 onLedgerClick = onLedgerClick,
                 onBusinessClick = onBusinessClick,
-                onPropertyClick = onPropertyClick)
+                onPropertyClick = onPropertyClick, onReadClick = onReadClick)
         },
         floatingActionButton = {
             if (!hideHomeDashboardCards) {

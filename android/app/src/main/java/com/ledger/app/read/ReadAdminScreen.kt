@@ -1,0 +1,448 @@
+package com.ledger.app.read
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Divider
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ReadAdminScreen(onBack: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val repository = remember { ReadAdminRepository() }
+
+    var books by remember { mutableStateOf<List<ReadAdminBook>>(emptyList()) }
+    var assets by remember { mutableStateOf<List<ReadStorageAsset>>(emptyList()) }
+    var covers by remember { mutableStateOf<List<ReadStorageAsset>>(emptyList()) }
+    var loading by remember { mutableStateOf(true) }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var message by remember { mutableStateOf<String?>(null) }
+    var statusFilter by rememberSaveable { mutableStateOf("all") }
+    var selectedBookId by rememberSaveable { mutableStateOf<String?>(null) }
+    var isCreating by rememberSaveable { mutableStateOf(false) }
+
+    var title by rememberSaveable { mutableStateOf("") }
+    var author by rememberSaveable { mutableStateOf("") }
+    var description by rememberSaveable { mutableStateOf("") }
+    var category by rememberSaveable { mutableStateOf("General") }
+    var language by rememberSaveable { mutableStateOf("en") }
+    var fullPath by rememberSaveable { mutableStateOf("") }
+    var samplePath by rememberSaveable { mutableStateOf("") }
+    var coverPath by rememberSaveable { mutableStateOf("") }
+    var showFullMenu by remember { mutableStateOf(false) }
+    var showSampleMenu by remember { mutableStateOf(false) }
+    var showCoverPicker by remember { mutableStateOf(false) }
+    var deleteTarget by remember { mutableStateOf<ReadAdminBook?>(null) }
+    var deleteNewDraft by remember { mutableStateOf(false) }
+
+    fun clearEditor() {
+        selectedBookId = null
+        isCreating = false
+        title = ""; author = ""; description = ""; category = "General"; language = "en"
+        fullPath = ""; samplePath = ""; coverPath = ""
+        message = null
+    }
+
+    fun openBook(book: ReadAdminBook) {
+        selectedBookId = book.id
+        isCreating = false
+        title = book.title
+        author = book.author
+        description = book.description
+        category = book.category
+        language = book.language
+        fullPath = book.fullEpubPath
+        samplePath = book.sampleEpubPath
+        coverPath = book.coverPath.orEmpty()
+        error = null
+        message = null
+    }
+
+    fun startNewBook() {
+        selectedBookId = null
+        isCreating = true
+        title = ""; author = ""; description = ""; category = "General"; language = "en"
+        fullPath = ""; samplePath = ""; coverPath = ""
+        error = null
+        message = null
+    }
+
+    suspend fun refresh() {
+        loading = true
+        error = null
+        try {
+            books = repository.listBooks()
+            val storage = repository.listAssets()
+            assets = storage.first
+            covers = storage.second
+        } catch (t: Throwable) {
+            error = t.message ?: "Unable to load books."
+        } finally {
+            loading = false
+        }
+    }
+
+    LaunchedEffect(Unit) { refresh() }
+
+    if (deleteTarget != null || deleteNewDraft) {
+        val target = deleteTarget
+        AlertDialog(
+            onDismissRequest = { deleteTarget = null; deleteNewDraft = false },
+            title = { Text("Delete book?") },
+            text = { Text("${target?.title ?: "This book"} will be removed from the catalogue. EPUB and cover files in Supabase Storage will remain.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    deleteTarget = null
+                    deleteNewDraft = false
+                    if (target != null) scope.launch {
+                        busy = true
+                        try {
+                            repository.deleteBook(target.id)
+                            clearEditor()
+                            refresh()
+                        } catch (t: Throwable) { error = t.message ?: "Delete failed." }
+                        finally { busy = false }
+                    }
+                }) { Text("Delete") }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteTarget = null; deleteNewDraft = false }) { Text("Cancel") }
+            }
+        )
+    }
+
+    val selectedBook = books.firstOrNull { it.id == selectedBookId }
+    val inEditor = isCreating || selectedBook != null
+    val visibleBooks = books.filter {
+        statusFilter == "all" || it.status.equals(statusFilter, ignoreCase = true)
+    }
+
+    if (showCoverPicker) {
+        AlertDialog(
+            onDismissRequest = { showCoverPicker = false },
+            title = { Text("Choose cover") },
+            text = {
+                Column(
+                    modifier = Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    if (covers.isEmpty()) {
+                        Text(
+                            "No cover images found in read-books/covers. Upload JPG, PNG or WebP files to that folder in Supabase, then tap Refresh.",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else {
+                        covers.forEach { cover ->
+                            TextButton(
+                                onClick = {
+                                    coverPath = cover.path
+                                    showCoverPicker = false
+                                    error = null
+                                    message = "Cover selected: ${cover.name}"
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(cover.name, modifier = Modifier.fillMaxWidth())
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    scope.launch {
+                        try {
+                            covers = repository.listAssets().second
+                            error = null
+                        } catch (t: Throwable) {
+                            error = t.message ?: "Unable to refresh covers."
+                        }
+                    }
+                }) { Text("Refresh") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showCoverPicker = false }) { Text("Close") }
+            }
+        )
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(if (inEditor) "Book details" else "Book management") },
+                navigationIcon = {
+                    IconButton(onClick = {
+                        if (inEditor) clearEditor() else onBack()
+                    }) {
+                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
+                    }
+                },
+                actions = {
+                    if (!inEditor) {
+                        IconButton(onClick = { scope.launch { refresh() } }, enabled = !busy && !loading) {
+                            Icon(Icons.Outlined.Refresh, contentDescription = "Refresh")
+                        }
+                    }
+                }
+            )
+        }
+    ) { padding ->
+        Column(
+            modifier = Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            message?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
+
+            if (!inEditor) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text("Books", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                        Text("${books.size} total", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Button(onClick = { startNewBook() }, enabled = !busy) {
+                        Icon(Icons.Outlined.Add, contentDescription = null)
+                        Text(" Add book")
+                    }
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                    FilterChip(selected = statusFilter == "all", onClick = { statusFilter = "all" }, label = { Text("All") })
+                    FilterChip(selected = statusFilter == "draft", onClick = { statusFilter = "draft" }, label = { Text("Draft") })
+                    FilterChip(selected = statusFilter == "published", onClick = { statusFilter = "published" }, label = { Text("Published") })
+                    FilterChip(selected = statusFilter == "unpublished", onClick = { statusFilter = "unpublished" }, label = { Text("Unpublished") })
+                }
+
+                if (loading) {
+                    CircularProgressIndicator()
+                } else if (visibleBooks.isEmpty()) {
+                    Text(
+                        if (books.isEmpty()) "No books added yet. Tap Add book to create a draft."
+                        else "No ${statusFilter} books.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else {
+                    visibleBooks.forEach { book ->
+                        Card(
+                            modifier = Modifier.fillMaxWidth().clickable { openBook(book) },
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(16.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text(book.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                                    Text(book.author, style = MaterialTheme.typography.bodyMedium)
+                                    Text(book.category, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                StatusLabel(book.status)
+                            }
+                        }
+                    }
+                }
+            } else {
+                Text(
+                    if (isCreating) "New book · Draft" else "Edit book",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold
+                )
+                OutlinedTextField(title, { title = it }, label = { Text("Title") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                OutlinedTextField(author, { author = it }, label = { Text("Author") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                OutlinedTextField(description, { description = it }, label = { Text("Description") }, modifier = Modifier.fillMaxWidth(), minLines = 3)
+                OutlinedTextField(category, { category = it }, label = { Text("Category") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                OutlinedTextField(language, { language = it }, label = { Text("Language code (e.g. en, hi)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+
+                Divider()
+                Text("Book files", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Column {
+                    OutlinedButton(onClick = { showFullMenu = true }, modifier = Modifier.fillMaxWidth()) {
+                        Text(if (fullPath.isBlank()) "Choose Full EPUB" else "Full EPUB: ${fullPath.substringAfterLast('/')}")
+                    }
+                    DropdownMenu(expanded = showFullMenu, onDismissRequest = { showFullMenu = false }) {
+                        assets.filter { it.kind == "full" }.forEach { asset ->
+                            DropdownMenuItem(text = { Text(asset.name) }, onClick = { fullPath = asset.path; showFullMenu = false })
+                        }
+                    }
+                }
+                Column {
+                    OutlinedButton(onClick = { showSampleMenu = true }, modifier = Modifier.fillMaxWidth()) {
+                        Text(if (samplePath.isBlank()) "Choose Sample EPUB" else "Sample EPUB: ${samplePath.substringAfterLast('/')}")
+                    }
+                    DropdownMenu(expanded = showSampleMenu, onDismissRequest = { showSampleMenu = false }) {
+                        assets.filter { it.kind == "sample" }.forEach { asset ->
+                            DropdownMenuItem(text = { Text(asset.name) }, onClick = { samplePath = asset.path; showSampleMenu = false })
+                        }
+                    }
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedButton(
+                        onClick = {
+                            showCoverPicker = true
+                            scope.launch {
+                                try {
+                                    covers = repository.listAssets().second
+                                    error = null
+                                } catch (t: Throwable) {
+                                    error = t.message ?: "Unable to load covers from Supabase."
+                                }
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = !busy
+                    ) {
+                        Text(if (coverPath.isBlank()) "Choose cover from Supabase (optional)" else "Selected cover: ${coverPath.substringAfterLast('/')}")
+                    }
+                    Text(
+                        "Select an image already uploaded in Storage → read-books → covers.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                Button(
+                    onClick = {
+                        scope.launch {
+                            busy = true
+                            error = null
+                            message = null
+                            try {
+                                repository.saveBook(
+                                    selectedBookId, title, author, description, category, language,
+                                    fullPath, samplePath, coverPath.ifBlank { null }
+                                )
+                                message = "Book details saved."
+                                clearEditor()
+                                refresh()
+                            } catch (t: Throwable) {
+                                error = t.message ?: "Unable to save book."
+                            } finally { busy = false }
+                        }
+                    },
+                    enabled = !busy && title.isNotBlank() && author.isNotBlank() && fullPath.isNotBlank() && samplePath.isNotBlank(),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    if (busy) CircularProgressIndicator() else Text(if (isCreating) "Save as Draft" else "Save changes")
+                }
+
+                if (!isCreating && selectedBook != null) {
+                    when (selectedBook.status.lowercase()) {
+                        "draft" -> Button(
+                            onClick = { changeStatus(selectedBook.id, true, repository, scope, { busy = it }, { error = it }, { refresh() }) },
+                            enabled = !busy,
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("Publish") }
+                        "published" -> OutlinedButton(
+                            onClick = { changeStatus(selectedBook.id, false, repository, scope, { busy = it }, { error = it }, { refresh() }) },
+                            enabled = !busy,
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("Unpublish") }
+                        "unpublished" -> Button(
+                            onClick = { changeStatus(selectedBook.id, true, repository, scope, { busy = it }, { error = it }, { refresh() }) },
+                            enabled = !busy,
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("Publish again") }
+                    }
+                    OutlinedButton(
+                        onClick = { deleteTarget = selectedBook },
+                        enabled = !busy,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Outlined.Delete, contentDescription = null)
+                        Text(" Delete book")
+                    }
+                }
+                TextButton(onClick = { clearEditor() }, modifier = Modifier.fillMaxWidth()) { Text("Back to books") }
+            }
+            Spacer(Modifier.height(20.dp))
+        }
+    }
+}
+
+@Composable
+private fun StatusLabel(status: String) {
+    val label = when (status.lowercase()) {
+        "published" -> "Published"
+        "unpublished" -> "Unpublished"
+        else -> "Draft"
+    }
+    val color = when (status.lowercase()) {
+        "published" -> MaterialTheme.colorScheme.primary
+        "unpublished" -> MaterialTheme.colorScheme.tertiary
+        else -> MaterialTheme.colorScheme.secondary
+    }
+    Text(label, color = color, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+}
+
+private fun changeStatus(
+    bookId: String,
+    publish: Boolean,
+    repository: ReadAdminRepository,
+    scope: kotlinx.coroutines.CoroutineScope,
+    setBusy: (Boolean) -> Unit,
+    setError: (String?) -> Unit,
+    refresh: suspend () -> Unit
+) {
+    scope.launch {
+        setBusy(true)
+        setError(null)
+        try {
+            repository.setPublished(bookId, publish)
+            refresh()
+        } catch (t: Throwable) {
+            setError(t.message ?: "Unable to change book status.")
+        } finally {
+            setBusy(false)
+        }
+    }
+}

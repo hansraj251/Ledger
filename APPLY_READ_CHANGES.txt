@@ -1,0 +1,24 @@
+Align Ledger - Read feature minimal patch
+
+This patch contains ONLY 4 required Kotlin files:
+1. MainActivity.kt (Read route and screen integration)
+2. ui/HomeScreen.kt (callback forwarding)
+3. ui/DailyExpenseScreen.kt (Read bottom-navigation item)
+4. read/ReadScreen.kt (new Read screen)
+
+Apply to the EXISTING project root (the folder containing android/), not by
+replacing the whole Ledger project:
+
+  unzip -o AlignLedger_Read_Only_Required_Changes.zip -d ~/Desktop/Ledger
+
+Then build:
+  cd ~/Desktop/Ledger/android
+  ./gradlew assembleDebug
+
+Before applying, keep a backup or commit your current changes. The patch was
+prepared against the uploaded Ledger_Full_Source.zip baseline. If your local
+files have changed since that upload, review/merge the three modified files
+rather than blindly overwriting them.
+
+ReadScreen is currently a UI shell only. Supabase catalogue, EPUB reader,
+admin upload/publish, and secure premium/offline delivery are not implemented.

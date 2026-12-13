@@ -75,6 +75,7 @@ import kotlinx.coroutines.launch
 fun ReadScreen(
     isPremium: Boolean,
     onBack: () -> Unit,
+    onUpgradeClick: () -> Unit,
     bottomBar: @Composable () -> Unit = {}
 ) {
     val context = LocalContext.current
@@ -92,6 +93,7 @@ fun ReadScreen(
     var isAdmin by remember { mutableStateOf(false) }
     var showAdmin by rememberSaveable { mutableStateOf(false) }
     var selectedBook by remember { mutableStateOf<ReadBook?>(null) }
+    var showPremiumDialog by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         isAdmin = adminRepository.isAdmin()
@@ -336,21 +338,25 @@ fun ReadScreen(
                                 }
                                 Button(
                                     onClick = {
-                                        sampleError = null
-                                        openingBookId = book.id
-                                        scope.launch {
-                                            try {
-                                                val signedUrl = repository.getFullEpubUrl(book.id)
-                                                context.startActivity(
-                                                    Intent(context, EpubReaderActivity::class.java)
-                                                        .setData(Uri.parse(signedUrl))
-                                                        .putExtra(EpubReaderActivity.EXTRA_BOOK_ID, book.id)
-                                                        .putExtra(EpubReaderActivity.EXTRA_EDITION, "full")
-                                                )
-                                            } catch (t: Throwable) {
-                                                sampleError = readConnectionMessage(t, repository.hasOnlineAccount())
-                                            } finally {
-                                                openingBookId = null
+                                        if (!isPremium) {
+                                            showPremiumDialog = true
+                                        } else {
+                                            sampleError = null
+                                            openingBookId = book.id
+                                            scope.launch {
+                                                try {
+                                                    val signedUrl = repository.getFullEpubUrl(book.id)
+                                                    context.startActivity(
+                                                        Intent(context, EpubReaderActivity::class.java)
+                                                            .setData(Uri.parse(signedUrl))
+                                                            .putExtra(EpubReaderActivity.EXTRA_BOOK_ID, book.id)
+                                                            .putExtra(EpubReaderActivity.EXTRA_EDITION, "full")
+                                                    )
+                                                } catch (t: Throwable) {
+                                                    sampleError = readConnectionMessage(t, repository.hasOnlineAccount())
+                                                } finally {
+                                                    openingBookId = null
+                                                }
                                             }
                                         }
                                     },
@@ -365,6 +371,99 @@ fun ReadScreen(
                 }
             }
             item { Spacer(Modifier.height(4.dp)) }
+        }
+    }
+
+    if (showPremiumDialog) {
+        Dialog(
+            onDismissRequest = { showPremiumDialog = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 28.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(28.dp),
+                    color = Color.White,
+                    shadowElevation = 20.dp
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 24.dp, vertical = 26.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(58.dp)
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(Color(0xFFFFF5DF)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "♛",
+                                color = Color(0xFFB98524),
+                                style = MaterialTheme.typography.headlineMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+
+                        Text(
+                            text = "PREMIUM ACCESS",
+                            color = Color(0xFFB98524),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+
+                        Text(
+                            text = "Unlock the full book",
+                            color = Color(0xFF202938),
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+
+                        Text(
+                            text = "Upgrade to Premium to read the complete book.",
+                            color = Color(0xFF687386),
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+
+                        Button(
+                            onClick = {
+                                showPremiumDialog = false
+                                onUpgradeClick()
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(50.dp),
+                            shape = RoundedCornerShape(15.dp),
+                            colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                                containerColor = Color(0xFFB98524),
+                                contentColor = Color.White
+                            )
+                        ) {
+                            Text(
+                                text = "Upgrade to Premium",
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+
+                        TextButton(
+                            onClick = { showPremiumDialog = false }
+                        ) {
+                            Text(
+                                text = "Not now",
+                                color = Color(0xFF687386)
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 

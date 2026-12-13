@@ -1507,6 +1507,7 @@ LaunchedEffect(showOnePartyReport, selectedReportParty?.id) {
                     ReadScreen(
                         isPremium = premiumBillingState.isPremium,
                         onBack = { showReadScreen = false },
+                        onUpgradeClick = { launchPremiumPurchase() },
                         bottomBar = {
                             LedgerBottomNavigation(
                                 selectedTab = "read",

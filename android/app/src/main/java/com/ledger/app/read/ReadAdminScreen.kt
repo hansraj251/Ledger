@@ -4,6 +4,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -46,6 +47,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -253,27 +255,32 @@ fun ReadAdminScreen(onBack: () -> Unit) {
 
             if (!inEditor) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().padding(top = 0.dp),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     listOf(
-                        "all" to "All",
-                        "draft" to "Draft",
-                        "published" to "Published",
-                        "unpublished" to "Unpublished"
-                    ).forEach { (value, label) ->
+                        Triple("all", "All", 1.0f),
+                        Triple("draft", "Draft", 1.1f),
+                        Triple("published", "Published", 1.45f),
+                        Triple("unpublished", "Unpublished", 1.75f)
+                    ).forEach { (value, label, widthWeight) ->
                         FilterChip(
                             selected = statusFilter == value,
                             onClick = { statusFilter = value },
-                            modifier = Modifier.weight(1f).heightIn(min = 34.dp),
+                            modifier = Modifier.weight(widthWeight).heightIn(min = 34.dp),
                             label = {
-                                Text(
-                                    label,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Medium
-                                )
+                                Box(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        label,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                }
                             }
                         )
                     }

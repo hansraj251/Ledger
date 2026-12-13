@@ -4,11 +4,17 @@ import android.app.AlertDialog
 import android.net.Uri
 import android.os.Bundle
 import android.view.Gravity
+import android.graphics.Color as AndroidColor
 import android.view.View
 import android.widget.Button
+import android.widget.SeekBar
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.fragment.app.commit
 import androidx.lifecycle.lifecycleScope
@@ -19,6 +25,8 @@ import kotlinx.coroutines.flow.collect
 import org.json.JSONObject
 import org.readium.r2.navigator.epub.EpubNavigatorFactory
 import org.readium.r2.navigator.epub.EpubNavigatorFragment
+import org.readium.r2.navigator.epub.EpubPreferences
+import org.readium.r2.navigator.preferences.Theme
 import org.readium.r2.shared.publication.Link
 import org.readium.r2.shared.publication.Locator
 import org.readium.r2.shared.util.getOrElse
@@ -40,6 +48,11 @@ class EpubReaderActivity : FragmentActivity() {
     private lateinit var status: TextView
     private lateinit var progressText: TextView
     private lateinit var contentsButton: Button
+    private lateinit var fontSizeButton: Button
+    private lateinit var root: LinearLayout
+    private lateinit var toolbar: LinearLayout
+    private var currentFontScale: Int = 100
+    private var currentTheme: Theme = Theme.LIGHT
     private var publication: Publication? = null
     private var navigator: EpubNavigatorFragment? = null
     private var tocLinks: List<Link> = emptyList()
@@ -59,13 +72,29 @@ class EpubReaderActivity : FragmentActivity() {
         progressKey = makeProgressKey(bookId, edition, uri)
         legacyProgressKey = makeLegacyProgressKey(uri)
 
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        window.statusBarColor = AndroidColor.TRANSPARENT
+        window.navigationBarColor = AndroidColor.TRANSPARENT
+        WindowInsetsControllerCompat(window, window.decorView).apply {
+            isAppearanceLightStatusBars = true
+            isAppearanceLightNavigationBars = true
         }
-        val toolbar = LinearLayout(this).apply {
+
+        root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(readerBackgroundColor())
+        }
+        ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            insets
+        }
+        ViewCompat.requestApplyInsets(root)
+        toolbar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(12, 8, 12, 8)
+            setBackgroundColor(readerBackgroundColor())
         }
         progressText = TextView(this).apply {
             text = "Reading progress"
@@ -82,12 +111,25 @@ class EpubReaderActivity : FragmentActivity() {
             LinearLayout.LayoutParams.WRAP_CONTENT,
             LinearLayout.LayoutParams.WRAP_CONTENT
         ))
+        fontSizeButton = Button(this).apply {
+            text = "⚙"
+            textSize = 20f
+            contentDescription = "Reading settings"
+            setOnClickListener { showReadingSettings() }
+        }
+        toolbar.addView(fontSizeButton, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ))
         status = TextView(this).apply {
             text = "Opening EPUB…"
             textSize = 16f
             setPadding(24, 20, 24, 20)
         }
-        container = FrameLayout(this).apply { id = View.generateViewId() }
+        container = FrameLayout(this).apply {
+            id = View.generateViewId()
+            setBackgroundColor(readerBackgroundColor())
+        }
         root.addView(toolbar)
         root.addView(status, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,
@@ -136,6 +178,11 @@ class EpubReaderActivity : FragmentActivity() {
                 tocLinks = flattenToc(opened.tableOfContents)
                     .ifEmpty { opened.readingOrder }
 
+                val preferences = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+                currentFontScale = preferences.getInt(FONT_SCALE_KEY, 100).coerceIn(80, 200)
+                currentTheme = runCatching {
+                    Theme.valueOf(preferences.getString(THEME_KEY, Theme.LIGHT.name) ?: Theme.LIGHT.name)
+                }.getOrDefault(Theme.LIGHT)
                 val initialLocator = loadSavedLocator()
                 val factory = EpubNavigatorFactory(opened)
                 supportFragmentManager.fragmentFactory =
@@ -155,6 +202,7 @@ class EpubReaderActivity : FragmentActivity() {
                 supportFragmentManager.executePendingTransactions()
                 navigator = supportFragmentManager
                     .findFragmentByTag(NAVIGATOR_TAG) as? EpubNavigatorFragment
+                applyReaderPreferences()
                 observeReadingProgress()
                 updateProgress(navigator?.currentLocator?.value)
             } catch (error: Exception) {
@@ -188,6 +236,136 @@ class EpubReaderActivity : FragmentActivity() {
             ?: legacyProgressKey?.let { preferences.getString(it, null) }
             ?: return null
         return runCatching { Locator.fromJSON(JSONObject(json)) }.getOrNull()
+    }
+
+    private fun showReadingSettings() {
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(28, 12, 28, 8)
+        }
+        val sizeLabel = TextView(this).apply {
+            text = "Text size: $currentFontScale%"
+            textSize = 15f
+        }
+        val seek = SeekBar(this).apply {
+            max = 120
+            progress = currentFontScale - 80
+        }
+        fun setFontScale(value: Int) {
+            currentFontScale = value.coerceIn(80, 200)
+            seek.progress = currentFontScale - 80
+            sizeLabel.text = "Text size: $currentFontScale%"
+            saveAndApplyReaderPreferences()
+        }
+        seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(bar: SeekBar?, progress: Int, fromUser: Boolean) {
+                if (fromUser) setFontScale(80 + progress)
+            }
+            override fun onStartTrackingTouch(bar: SeekBar?) = Unit
+            override fun onStopTrackingTouch(bar: SeekBar?) = Unit
+        })
+
+        val sizeButtons = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+        sizeButtons.addView(Button(this).apply {
+            text = "A−"
+            setOnClickListener { setFontScale(currentFontScale - 10) }
+        })
+        sizeButtons.addView(Button(this).apply {
+            text = "Reset"
+            setOnClickListener { setFontScale(100) }
+        })
+        sizeButtons.addView(Button(this).apply {
+            text = "A+"
+            setOnClickListener { setFontScale(currentFontScale + 10) }
+        })
+
+        val themeLabel = TextView(this).apply {
+            text = "Reading theme"
+            textSize = 15f
+            setPadding(0, 18, 0, 6)
+        }
+        val themes = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+        fun themeButton(label: String, theme: Theme) = Button(this).apply {
+            text = label
+            tag = theme.name
+            setOnClickListener {
+                currentTheme = theme
+                saveAndApplyReaderPreferences()
+                themes.childrenButtons().forEach { button ->
+                    button.isSelected = button.tag == theme.name
+                }
+            }
+        }
+        themes.addView(themeButton("Light", Theme.LIGHT))
+        themes.addView(themeButton("Sepia", Theme.SEPIA))
+        themes.addView(themeButton("Dark", Theme.DARK))
+        themes.childrenButtons().forEach { it.isSelected = it.tag == currentTheme.name }
+
+        content.addView(sizeLabel)
+        content.addView(seek)
+        content.addView(sizeButtons)
+        content.addView(themeLabel)
+        content.addView(themes)
+        AlertDialog.Builder(this)
+            .setTitle("Reading settings")
+            .setView(content)
+            .setPositiveButton("Done", null)
+            .show()
+    }
+
+    private fun LinearLayout.childrenButtons(): List<Button> =
+        (0 until childCount).mapNotNull { getChildAt(it) as? Button }
+
+    private fun saveAndApplyReaderPreferences() {
+        getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit()
+            .putInt(FONT_SCALE_KEY, currentFontScale)
+            .putString(THEME_KEY, currentTheme.name)
+            .apply()
+        applyReaderPreferences()
+    }
+
+    private fun readerBackgroundColor(): Int = when (currentTheme) {
+        Theme.LIGHT -> AndroidColor.rgb(255, 255, 255)
+        Theme.SEPIA -> AndroidColor.rgb(244, 236, 216)
+        Theme.DARK -> AndroidColor.rgb(24, 24, 24)
+    }
+
+    private fun readerTextColor(): Int = when (currentTheme) {
+        Theme.LIGHT, Theme.SEPIA -> AndroidColor.rgb(35, 35, 35)
+        Theme.DARK -> AndroidColor.rgb(235, 235, 235)
+    }
+
+    private fun applyReaderPreferences() {
+        navigator?.submitPreferences(
+            EpubPreferences(
+                fontSize = currentFontScale / 100.0,
+                theme = currentTheme
+            )
+        )
+
+        // Apply the selected theme to the complete Activity surface, not just EPUB pages.
+        // The root background is also drawn behind the transparent status/navigation bars.
+        val background = readerBackgroundColor()
+        val foreground = readerTextColor()
+        root.setBackgroundColor(background)
+        toolbar.setBackgroundColor(background)
+        container.setBackgroundColor(background)
+        progressText.setTextColor(foreground)
+        status.setTextColor(foreground)
+        window.statusBarColor = AndroidColor.TRANSPARENT
+        window.navigationBarColor = AndroidColor.TRANSPARENT
+
+        val lightBars = currentTheme != Theme.DARK
+        WindowInsetsControllerCompat(window, window.decorView).apply {
+            isAppearanceLightStatusBars = lightBars
+            isAppearanceLightNavigationBars = lightBars
+        }
     }
 
     private fun updateProgress(locator: Locator?) {
@@ -260,6 +438,8 @@ class EpubReaderActivity : FragmentActivity() {
         const val EXTRA_EDITION = "com.ledger.app.read.EXTRA_EDITION"
 
         private const val PREFS_NAME = "readium_reading_progress"
+        private const val FONT_SCALE_KEY = "epub_font_scale_percent"
+        private const val THEME_KEY = "epub_reader_theme"
         private const val NAVIGATOR_TAG = "readium_epub_navigator"
     }
 }

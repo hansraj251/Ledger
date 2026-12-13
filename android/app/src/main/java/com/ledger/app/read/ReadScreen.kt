@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -32,11 +33,13 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.AdminPanelSettings
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.FilterList
 import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -98,6 +101,15 @@ fun ReadScreen(
     var showPremiumDialog by rememberSaveable { mutableStateOf(false) }
     var favoriteIds by remember { mutableStateOf(repository.getCachedFavoriteIds(context)) }
     var showFavoritesOnly by rememberSaveable { mutableStateOf(false) }
+    var showCategoryDialog by rememberSaveable { mutableStateOf(false) }
+    var selectedCategories by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var draftCategories by remember { mutableStateOf<Set<String>>(emptySet()) }
+    val availableCategories = remember(books) {
+        books.map { it.category.trim() }
+            .filter { it.isNotBlank() }
+            .distinctBy { it.lowercase() }
+            .sortedBy { it.lowercase() }
+    }
 
     LaunchedEffect(Unit) {
         isAdmin = adminRepository.isAdmin()
@@ -128,6 +140,7 @@ fun ReadScreen(
 
     val filteredBooks = books.filter { book ->
         (!showFavoritesOnly || book.id in favoriteIds) &&
+            (selectedCategories.isEmpty() || book.category.trim() in selectedCategories) &&
             (query.isBlank() || listOf(book.title, book.author, book.category, book.description)
                 .any { it.contains(query.trim(), ignoreCase = true) })
     }
@@ -158,7 +171,7 @@ fun ReadScreen(
                         modifier = Modifier.weight(1f),
                         singleLine = true,
                         leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
-                        placeholder = { Text("Search books") },
+                        placeholder = { Text("Search") },
                         shape = RoundedCornerShape(16.dp),
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedContainerColor = Color.White,
@@ -167,6 +180,35 @@ fun ReadScreen(
                             unfocusedBorderColor = Color(0xFFE1E5ED)
                         )
                     )
+                    IconButton(
+                        onClick = {
+                            draftCategories = selectedCategories.toSet()
+                            showCategoryDialog = true
+                        },
+                        modifier = Modifier
+                            .size(52.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(
+                                if (selectedCategories.isNotEmpty()) Color(0xFFEAF1FC)
+                                else Color.White
+                            )
+                            .border(
+                                1.dp,
+                                if (selectedCategories.isNotEmpty()) Color(0xFF9DB7DF)
+                                else Color(0xFFE1E5ED),
+                                RoundedCornerShape(16.dp)
+                            )
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.FilterList,
+                            contentDescription = "Filter by category",
+                            tint = if (selectedCategories.isNotEmpty()) {
+                                Color(0xFF315D9B)
+                            } else {
+                                Color(0xFF687386)
+                            }
+                        )
+                    }
                     IconButton(
                         onClick = { showFavoritesOnly = !showFavoritesOnly },
                         modifier = Modifier
@@ -221,8 +263,8 @@ fun ReadScreen(
                 Text(
                     when {
                         books.isEmpty() -> "No books have been published yet."
-                        showFavoritesOnly && query.isBlank() -> "You have no favorite books yet."
-                        else -> "No books match your search."
+                        showFavoritesOnly && query.isBlank() && selectedCategories.isEmpty() -> "You have no favorite books yet."
+                        else -> "No books match your selected filters."
                     },
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -450,6 +492,146 @@ fun ReadScreen(
                 }
             }
             item { Spacer(Modifier.height(4.dp)) }
+        }
+    }
+
+
+    if (showCategoryDialog) {
+        Dialog(
+            onDismissRequest = { showCategoryDialog = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp),
+                shape = RoundedCornerShape(26.dp),
+                color = Color.White,
+                shadowElevation = 20.dp
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 22.dp, vertical = 22.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                "FILTER BOOKS",
+                                color = Color(0xFFB98524),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                "Choose categories",
+                                color = Color(0xFF202938),
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        IconButton(onClick = { showCategoryDialog = false }) {
+                            Icon(
+                                Icons.Filled.Close,
+                                contentDescription = "Close category filters",
+                                tint = Color(0xFF687386)
+                            )
+                        }
+                    }
+
+                    Text(
+                        if (draftCategories.isEmpty()) {
+                            "All categories"
+                        } else {
+                            "${draftCategories.size} selected"
+                        },
+                        color = Color(0xFF687386),
+                        style = MaterialTheme.typography.bodySmall
+                    )
+
+                    if (availableCategories.isEmpty()) {
+                        Text(
+                            "No categories available.",
+                            color = Color(0xFF687386),
+                            modifier = Modifier.padding(vertical = 18.dp)
+                        )
+                    } else {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 360.dp)
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            availableCategories.forEach { category ->
+                                val checked = category in draftCategories
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable {
+                                            draftCategories =
+                                                if (checked) draftCategories - category
+                                                else draftCategories + category
+                                        }
+                                        .padding(horizontal = 8.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        category,
+                                        modifier = Modifier.weight(1f),
+                                        color = Color(0xFF303B4D),
+                                        style = MaterialTheme.typography.bodyLarge
+                                    )
+                                    Checkbox(
+                                        checked = checked,
+                                        onCheckedChange = { isChecked ->
+                                            draftCategories =
+                                                if (isChecked) draftCategories + category
+                                                else draftCategories - category
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    Spacer(
+                        Modifier
+                            .fillMaxWidth()
+                            .height(1.dp)
+                            .background(Color(0xFFE8ECF2))
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        TextButton(
+                            onClick = { draftCategories = emptySet() },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Clear", color = Color(0xFF687386))
+                        }
+                        Button(
+                            onClick = {
+                                selectedCategories = draftCategories.toSet()
+                                showCategoryDialog = false
+                            },
+                            modifier = Modifier
+                                .weight(1.3f)
+                                .height(48.dp),
+                            shape = RoundedCornerShape(14.dp)
+                        ) {
+                            Text("Apply")
+                        }
+                    }
+                }
+            }
         }
     }
 

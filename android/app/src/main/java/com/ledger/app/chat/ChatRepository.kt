@@ -864,10 +864,29 @@ class ChatRepository(context: Context) {
         requireUser()
         val ids = userIds.filter { it.isNotBlank() }.distinct()
         if (ids.isEmpty()) return emptyMap()
-        val cachedProfiles = ids.mapNotNull { id -> cachedProfile(id)?.let { id to it } }.toMap()
-        val rows = client.postgrest.rpc("chat_get_user_profiles", buildJsonObject {
-            put("p_user_ids", JsonArray(ids.map { kotlinx.serialization.json.JsonPrimitive(it) }))
-        }).decodeAs<JsonArray>()
+
+        // Load local profiles first. Remote profile data is optional enrichment.
+        val cachedProfiles = ids.mapNotNull { id ->
+            cachedProfile(id)?.let { id to it }
+        }.toMap()
+
+        val rows = try {
+            client.postgrest.rpc("chat_get_user_profiles", buildJsonObject {
+                put("p_user_ids", JsonArray(ids.map {
+                    kotlinx.serialization.json.JsonPrimitive(it)
+                }))
+            }).decodeAs<JsonArray>()
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            android.util.Log.w(
+                "ChatRepository",
+                "Profile refresh unavailable; using cached profiles.",
+                error
+            )
+            return cachedProfiles
+        }
+
         val result = rows.mapNotNull { element ->
             val row = element.jsonObject
             val id = row.str("user_id")
@@ -881,22 +900,27 @@ class ChatRepository(context: Context) {
                 isPremium = row["is_premium"]?.toString()?.toBoolean() ?: false
             )
         }.toMap()
-        // A partial profile response must not erase a previously cached display
-        // name or avatar. This is especially important for Home cards rendered
-        // before the profile endpoint has fully populated every field.
+
         val mergedProfiles = cachedProfiles + result.mapValues { (id, fresh) ->
             val cached = cachedProfiles[id]
-            if (cached == null) {
-                fresh
-            } else {
-                fresh.copy(
-                    email = fresh.email.ifBlank { cached.email },
-                    name = fresh.name.ifBlank { cached.name },
-                    avatarUrl = fresh.avatarUrl.ifBlank { cached.avatarUrl }
-                )
-            }
+            if (cached == null) fresh else fresh.copy(
+                email = fresh.email.ifBlank { cached.email },
+                name = fresh.name.ifBlank { cached.name },
+                avatarUrl = fresh.avatarUrl.ifBlank { cached.avatarUrl }
+            )
         }
-        mergedProfiles.values.forEach { profile -> saveProfileCache(profile) }
+
+        mergedProfiles.values.forEach { profile ->
+            runCatching { saveProfileCache(profile) }
+                .onFailure {
+                    android.util.Log.w(
+                        "ChatRepository",
+                        "Unable to save profile cache.",
+                        it
+                    )
+                }
+        }
+
         return mergedProfiles
     }
 

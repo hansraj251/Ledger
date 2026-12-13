@@ -38,6 +38,8 @@ class ReadRepository {
     private val client = CloudSupabaseClient.client
     private val json = Json { ignoreUnknownKeys = true }
 
+    fun hasOnlineAccount(): Boolean = client.auth.currentUserOrNull() != null
+
     suspend fun getPublishedBooks(): List<ReadBook> {
         check(client.auth.currentUserOrNull() != null) {
             "Please connect your Ledger Online account to browse the reading library."

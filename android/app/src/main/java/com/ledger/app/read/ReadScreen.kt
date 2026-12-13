@@ -105,7 +105,7 @@ fun ReadScreen(
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (t: Throwable) {
-            error = t.message ?: "Unable to load the reading library."
+            error = readConnectionMessage(t, repository.hasOnlineAccount())
         } finally {
             loading = false
         }
@@ -176,7 +176,7 @@ fun ReadScreen(
             }
 
             if (sampleError != null) item {
-                Text(sampleError.orEmpty(), color = MaterialTheme.colorScheme.error)
+                ReadConnectionNotice(message = sampleError.orEmpty(), onRetry = { reloadKey++ }, retryLabel = "Reload library")
             }
             if (loading) item {
                 Column(
@@ -190,8 +190,7 @@ fun ReadScreen(
             } else if (error != null) item {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Books could not be loaded", fontWeight = FontWeight.SemiBold)
-                    Text(error.orEmpty(), color = MaterialTheme.colorScheme.error)
-                    androidx.compose.material3.TextButton(onClick = { reloadKey++ }) { Text("Try again") }
+                    ReadConnectionNotice(message = error.orEmpty(), onRetry = { reloadKey++ })
                 }
             } else if (filteredBooks.isEmpty()) item {
                 Text(
@@ -320,7 +319,7 @@ fun ReadScreen(
                                                         .putExtra(EpubReaderActivity.EXTRA_EDITION, "sample")
                                                 )
                                             } catch (t: Throwable) {
-                                                sampleError = t.message ?: "Unable to open this sample."
+                                                sampleError = readConnectionMessage(t, repository.hasOnlineAccount())
                                             } finally {
                                                 openingBookId = null
                                             }
@@ -349,7 +348,7 @@ fun ReadScreen(
                                                         .putExtra(EpubReaderActivity.EXTRA_EDITION, "full")
                                                 )
                                             } catch (t: Throwable) {
-                                                sampleError = t.message ?: "Unable to open the full book."
+                                                sampleError = readConnectionMessage(t, repository.hasOnlineAccount())
                                             } finally {
                                                 openingBookId = null
                                             }

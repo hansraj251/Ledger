@@ -52,6 +52,8 @@ class ReadAdminRepository {
     private val client = CloudSupabaseClient.client
     private val json = Json { ignoreUnknownKeys = true }
 
+    fun hasOnlineAccount(): Boolean = client.auth.currentUserOrNull() != null
+
     suspend fun isAdmin(): Boolean {
         if (client.auth.currentUserOrNull() == null) return false
         return runCatching { client.postgrest.rpc("is_property_admin").decodeAs<Boolean>() }.getOrDefault(false)

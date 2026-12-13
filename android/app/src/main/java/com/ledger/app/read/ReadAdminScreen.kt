@@ -142,7 +142,7 @@ fun ReadAdminScreen(onBack: () -> Unit) {
             assets = storage.first
             covers = storage.second
         } catch (t: Throwable) {
-            error = t.message ?: "Unable to load books."
+            error = readConnectionMessage(t, repository.hasOnlineAccount())
         } finally {
             loading = false
         }
@@ -166,7 +166,7 @@ fun ReadAdminScreen(onBack: () -> Unit) {
                             repository.deleteBook(target.id)
                             clearEditor()
                             refresh()
-                        } catch (t: Throwable) { error = t.message ?: "Delete failed." }
+                        } catch (t: Throwable) { error = readConnectionMessage(t, repository.hasOnlineAccount()) }
                         finally { busy = false }
                     }
                 }) { Text("Delete") }
@@ -230,7 +230,7 @@ fun ReadAdminScreen(onBack: () -> Unit) {
                             covers = repository.listAssets().second
                             error = null
                         } catch (t: Throwable) {
-                            error = t.message ?: "Unable to refresh covers."
+                            error = readConnectionMessage(t, repository.hasOnlineAccount())
                         }
                     }
                 }) { Text("Refresh") }
@@ -272,7 +272,7 @@ fun ReadAdminScreen(onBack: () -> Unit) {
             modifier = Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            error?.let { ReadConnectionNotice(message = it, onRetry = { scope.launch { refresh() } }) }
             message?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
 
             if (!inEditor) {
@@ -457,7 +457,7 @@ fun ReadAdminScreen(onBack: () -> Unit) {
                                     covers = repository.listAssets().second
                                     error = null
                                 } catch (t: Throwable) {
-                                    error = t.message ?: "Unable to load covers from Supabase."
+                                    error = readConnectionMessage(t, repository.hasOnlineAccount())
                                 }
                             }
                         },
@@ -484,7 +484,7 @@ fun ReadAdminScreen(onBack: () -> Unit) {
                                 clearEditor()
                                 refresh()
                             } catch (t: Throwable) {
-                                error = t.message ?: "Unable to save book."
+                                error = readConnectionMessage(t, repository.hasOnlineAccount())
                             } finally { busy = false }
                         }
                     },
@@ -569,7 +569,7 @@ private fun changeStatus(
             repository.setPublished(bookId, publish)
             refresh()
         } catch (t: Throwable) {
-            setError(t.message ?: "Unable to change book status.")
+            setError(readConnectionMessage(t, repository.hasOnlineAccount()))
         } finally {
             setBusy(false)
         }

@@ -147,6 +147,7 @@ fun ChatScreen(
     onLedgerClick: () -> Unit = {},
     onBusinessClick: () -> Unit = {},
     onPropertyClick: () -> Unit = {},
+    onReadClick: () -> Unit = {},
     onMenuClick: () -> Unit = {},
     onProfileClick: () -> Unit = {},
     isPremium: Boolean = false,
@@ -2985,7 +2986,8 @@ fun ChatScreen(
                 onFeatureClick = onFeatureClick,
                 onLedgerClick = onLedgerClick,
                 onBusinessClick = onBusinessClick,
-                onPropertyClick = onPropertyClick
+                onPropertyClick = onPropertyClick,
+                onReadClick = onReadClick
             )
         },
         floatingActionButton = {

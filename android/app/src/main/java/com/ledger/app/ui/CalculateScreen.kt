@@ -74,7 +74,8 @@ fun CalculateScreen(isPremium: Boolean, onHomeClick: () -> Unit, onExpensesClick
     onChatClick: () -> Unit = {},
     onLedgerClick: () -> Unit = {},
     onBusinessClick: () -> Unit = {},
-    onPropertyClick: () -> Unit = {}) {
+    onPropertyClick: () -> Unit = {},
+    onReadClick: () -> Unit = {}) {
     var search by remember { mutableStateOf("") }
     var category by remember { mutableStateOf("All") }
     var selected by remember { mutableStateOf<CalcDef?>(null) }
@@ -118,7 +119,7 @@ fun CalculateScreen(isPremium: Boolean, onHomeClick: () -> Unit, onExpensesClick
                 onCalculateClick = { selected = null },
                 onWriteClick = onWriteClick
             ,
-onSalesClick = onSalesClick, onPlayClick = onPlayClick, onChatClick = onChatClick, onFeatureClick = onFeatureClick, onLedgerClick = onLedgerClick, onBusinessClick = onBusinessClick, onPropertyClick = onPropertyClick)
+onSalesClick = onSalesClick, onPlayClick = onPlayClick, onChatClick = onChatClick, onFeatureClick = onFeatureClick, onLedgerClick = onLedgerClick, onBusinessClick = onBusinessClick, onPropertyClick = onPropertyClick, onReadClick = onReadClick)
         }
     ) { inset ->
         if (selected == null) {

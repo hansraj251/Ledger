@@ -107,7 +107,8 @@ fun PlayScreen(
     onFeatureClick: () -> Unit = {},
     onLedgerClick: () -> Unit = {},
     onBusinessClick: () -> Unit = {},
-    onPropertyClick: () -> Unit = {}
+    onPropertyClick: () -> Unit = {},
+    onReadClick: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val repository = remember { TicTacToeRepository() }
@@ -401,7 +402,8 @@ fun PlayScreen(
                 onFeatureClick = onFeatureClick,
                 onLedgerClick = onLedgerClick,
                 onBusinessClick = onBusinessClick,
-                onPropertyClick = onPropertyClick
+                onPropertyClick = onPropertyClick,
+                onReadClick = onReadClick
                 )
             }
         }

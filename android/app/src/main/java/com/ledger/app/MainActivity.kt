@@ -1359,7 +1359,8 @@ LaunchedEffect(showOnePartyReport, selectedReportParty?.id) {
                         onFeatureClick = openFeatureSection,
                         onLedgerClick = openLedgerSection,
                         onBusinessClick = openBusinessSection,
-                        onPropertyClick = openPropertySection
+                        onPropertyClick = openPropertySection,
+                        onReadClick = openReadSection
                     )
                 } else if (showSalesScreen) {
                     SalesDashboardScreen(
@@ -1576,6 +1577,7 @@ LaunchedEffect(showOnePartyReport, selectedReportParty?.id) {
                         onLedgerClick = openLedgerSection,
                         onBusinessClick = openBusinessSection,
                         onPropertyClick = openPropertySection,
+                        onReadClick = openReadSection,
                         isPremium = premiumBillingState.isPremium
                     )
                 } else if (showChatScreen) {
@@ -1591,6 +1593,7 @@ LaunchedEffect(showOnePartyReport, selectedReportParty?.id) {
                         onLedgerClick = openLedgerSection,
                         onBusinessClick = openBusinessSection,
                         onPropertyClick = openPropertySection,
+                        onReadClick = openReadSection,
                         onMenuClick = {},
                         onProfileClick = {
                             showChatScreen = false
@@ -2058,7 +2061,8 @@ LaunchedEffect(showOnePartyReport, selectedReportParty?.id) {
                         onPlayClick = openPlaySection,
                         onChatClick = openChatSection, onFeatureClick = openFeatureSection,
                         onLedgerClick = openLedgerSection,
-                        onBusinessClick = openBusinessSection, onPropertyClick = openPropertySection)
+                        onBusinessClick = openBusinessSection, onPropertyClick = openPropertySection,
+                        onReadClick = openReadSection)
                 } else if (showGroupSharingScreen) {
                     GroupSharingScreen(
                         initialGroupId = selectedSharingGroupId,
@@ -2110,7 +2114,8 @@ LaunchedEffect(showOnePartyReport, selectedReportParty?.id) {
                         onPlayClick = openPlaySection,
                         onChatClick = openChatSection, onFeatureClick = openFeatureSection,
                         onLedgerClick = openLedgerSection,
-                        onBusinessClick = openBusinessSection, onPropertyClick = openPropertySection)
+                        onBusinessClick = openBusinessSection, onPropertyClick = openPropertySection,
+                        onReadClick = openReadSection)
                 } else if (showDailyExpenseScreen) {
                     DailyExpenseScreen(
                         onOpenHomeSidebar = {

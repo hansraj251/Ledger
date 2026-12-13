@@ -70,7 +70,8 @@ onSalesClick: () -> Unit = {},
     onChatClick: () -> Unit = {},
     onLedgerClick: () -> Unit = {},
     onBusinessClick: () -> Unit = {},
-    onPropertyClick: () -> Unit = {}) {
+    onPropertyClick: () -> Unit = {},
+    onReadClick: () -> Unit = {}) {
     val context = LocalContext.current
     val db = remember(context) { LedgerDatabaseProvider.get(context) }
     val scope = rememberCoroutineScope()
@@ -155,7 +156,7 @@ onSalesClick: () -> Unit = {},
                     onCalculateClick = onCalculateClick,
                     onWriteClick = {}
                 ,
-onSalesClick = onSalesClick, onPlayClick = onPlayClick, onChatClick = onChatClick, onFeatureClick = onFeatureClick, onLedgerClick = onLedgerClick, onBusinessClick = onBusinessClick, onPropertyClick = onPropertyClick)
+onSalesClick = onSalesClick, onPlayClick = onPlayClick, onChatClick = onChatClick, onFeatureClick = onFeatureClick, onLedgerClick = onLedgerClick, onBusinessClick = onBusinessClick, onPropertyClick = onPropertyClick, onReadClick = onReadClick)
             },
             floatingActionButton = {
                 if (!selectionMode) {

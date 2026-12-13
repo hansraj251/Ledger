@@ -5,7 +5,10 @@ import android.content.Intent
 import android.net.Uri
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -14,10 +17,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.AdminPanelSettings
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.Button
@@ -30,9 +35,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.produceState
@@ -43,8 +48,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
@@ -104,39 +112,59 @@ fun ReadScreen(
     }
 
     Scaffold(
-        topBar = {
-            TopAppBar(
-                title = {
+        bottomBar = bottomBar,
+        containerColor = Color(0xFFF6F7FB)
+    ) { padding ->
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .background(Color(0xFFF6F7FB)),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            item {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     OutlinedTextField(
                         value = query,
                         onValueChange = { query = it },
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.weight(1f),
                         singleLine = true,
                         leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
-                        placeholder = { Text("Search books") }
+                        placeholder = { Text("Search books") },
+                        shape = RoundedCornerShape(16.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = Color.White,
+                            unfocusedContainerColor = Color.White,
+                            focusedBorderColor = Color(0xFF315D9B),
+                            unfocusedBorderColor = Color(0xFFE1E5ED)
+                        )
                     )
-                },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
-                    }
-                },
-                actions = {
                     if (isAdmin) {
-                        IconButton(onClick = { showAdmin = true }) {
-                            Icon(Icons.Outlined.AdminPanelSettings, contentDescription = "Book administration")
+                        IconButton(
+                            onClick = { showAdmin = true },
+                            modifier = Modifier
+                                .size(52.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(Color.White)
+                                .border(1.dp, Color(0xFFE1E5ED), RoundedCornerShape(16.dp))
+                        ) {
+                            Icon(
+                                Icons.Outlined.AdminPanelSettings,
+                                contentDescription = "Book administration",
+                                tint = Color(0xFF315D9B)
+                            )
                         }
                     }
                 }
-            )
-        },
-        bottomBar = bottomBar
-    ) { padding ->
-        LazyColumn(
-            modifier = Modifier.fillMaxSize().padding(padding),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
+            }
+
             if (sampleError != null) item {
                 Text(sampleError.orEmpty(), color = MaterialTheme.colorScheme.error)
             }
@@ -164,44 +192,110 @@ fun ReadScreen(
                 items(filteredBooks, key = { it.id }) { book ->
                     Card(
                         modifier = Modifier.fillMaxWidth(),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+                        shape = RoundedCornerShape(20.dp),
+                        colors = CardDefaults.cardColors(containerColor = Color.White),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFE8ECF2)),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
                     ) {
                         Column(
                             modifier = Modifier.fillMaxWidth().padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(7.dp)
+                            verticalArrangement = Arrangement.spacedBy(13.dp)
                         ) {
-                            if (!book.coverPath.isNullOrBlank()) {
-                                val coverBitmap = produceState<android.graphics.Bitmap?>(initialValue = null, book.id, book.coverPath) {
-                                    value = withContext(Dispatchers.IO) {
-                                        runCatching {
-                                            val coverUrl = repository.getCoverUrl(book.id)
-                                            val connection = URL(coverUrl).openConnection().apply {
-                                                connectTimeout = 10_000
-                                                readTimeout = 15_000
-                                            }
-                                            connection.getInputStream().use { BitmapFactory.decodeStream(it) }
-                                        }.getOrNull()
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(13.dp),
+                                verticalAlignment = Alignment.Top
+                            ) {
+                                val coverBitmap = produceState<android.graphics.Bitmap?>(
+                                    initialValue = null,
+                                    book.id,
+                                    book.coverPath
+                                ) {
+                                    value = if (book.coverPath.isNullOrBlank()) {
+                                        null
+                                    } else {
+                                        withContext(Dispatchers.IO) {
+                                            runCatching {
+                                                val coverUrl = repository.getCoverUrl(book.id)
+                                                val connection = URL(coverUrl).openConnection().apply {
+                                                    connectTimeout = 10_000
+                                                    readTimeout = 15_000
+                                                }
+                                                connection.getInputStream().use { BitmapFactory.decodeStream(it) }
+                                            }.getOrNull()
+                                        }
                                     }
                                 }.value
+
                                 if (coverBitmap != null) {
                                     Image(
                                         bitmap = coverBitmap.asImageBitmap(),
                                         contentDescription = "${book.title} cover",
-                                        modifier = Modifier.fillMaxWidth().height(190.dp)
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier
+                                            .size(width = 104.dp, height = 142.dp)
+                                            .clip(RoundedCornerShape(13.dp))
                                     )
+                                } else {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(width = 104.dp, height = 142.dp)
+                                            .clip(RoundedCornerShape(13.dp))
+                                            .background(Color(0xFFF0F2F6)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            "No cover",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        book.title,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color(0xFF202938)
+                                    )
+                                    Text(
+                                        "by ${book.author}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = Color(0xFF687386)
+                                    )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                                        Text(
+                                            book.category,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = Color(0xFF315D9B),
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                        Text(
+                                            book.language.uppercase(),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = Color(0xFF7A8494)
+                                        )
+                                    }
+                                    if (book.description.isNotBlank()) {
+                                        Text(
+                                            book.description,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = Color(0xFF687386),
+                                            maxLines = 4
+                                        )
+                                    }
                                 }
                             }
-                            Text(book.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                            Text("by ${book.author}", style = MaterialTheme.typography.bodyMedium)
-                            if (book.description.isNotBlank()) {
-                                Text(book.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text(book.category, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-                                Text(book.language.uppercase(), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                                Button(
+
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                OutlinedButton(
                                     onClick = {
                                         sampleError = null
                                         openingBookId = book.id
@@ -216,15 +310,21 @@ fun ReadScreen(
                                                 )
                                             } catch (t: Throwable) {
                                                 sampleError = t.message ?: "Unable to open this sample."
-                                            } finally { openingBookId = null }
+                                            } finally {
+                                                openingBookId = null
+                                            }
                                         }
                                     },
                                     enabled = openingBookId == null,
                                     modifier = Modifier.weight(1f)
                                 ) {
-                                    if (openingBookId == book.id) CircularProgressIndicator() else Text("Sample")
+                                    if (openingBookId == book.id) {
+                                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                                    } else {
+                                        Text("Sample")
+                                    }
                                 }
-                                OutlinedButton(
+                                Button(
                                     onClick = {
                                         sampleError = null
                                         openingBookId = book.id
@@ -239,12 +339,16 @@ fun ReadScreen(
                                                 )
                                             } catch (t: Throwable) {
                                                 sampleError = t.message ?: "Unable to open the full book."
-                                            } finally { openingBookId = null }
+                                            } finally {
+                                                openingBookId = null
+                                            }
                                         }
                                     },
                                     enabled = openingBookId == null,
                                     modifier = Modifier.weight(1f)
-                                ) { Text("Read Full · Premium") }
+                                ) {
+                                    Text("Read")
+                                }
                             }
                         }
                     }

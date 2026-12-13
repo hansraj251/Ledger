@@ -242,28 +242,6 @@ fun ReadScreen(
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.End
-                            ) {
-                                IconButton(
-                                    onClick = {
-                                        val nextFavorite = book.id !in favoriteIds
-                                        favoriteIds = if (nextFavorite) favoriteIds + book.id else favoriteIds - book.id
-                                        scope.launch {
-                                            runCatching { repository.setFavorite(context, book.id, nextFavorite) }
-                                                .onFailure { sampleError = readConnectionMessage(it, repository.hasOnlineAccount()) }
-                                        }
-                                    },
-                                    modifier = Modifier.size(34.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = if (book.id in favoriteIds) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
-                                        contentDescription = if (book.id in favoriteIds) "Remove from favorites" else "Add to favorites",
-                                        tint = if (book.id in favoriteIds) Color(0xFFD84A62) else Color(0xFF8993A3)
-                                    )
-                                }
-                            }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(13.dp),
                                 verticalAlignment = Alignment.Top
                             ) {
@@ -353,31 +331,48 @@ fun ReadScreen(
                             }
 
                             if (!book.hasFullContent) {
-                                Button(
-                                    onClick = {
-                                        sampleError = null
-                                        openingBookId = book.id
-                                        scope.launch {
-                                            try {
-                                                val signedUrl = repository.getSampleEpubUrl(book.id)
-                                                context.startActivity(
-                                                    Intent(context, EpubReaderActivity::class.java)
-                                                        .setData(Uri.parse(signedUrl))
-                                                        .putExtra(EpubReaderActivity.EXTRA_BOOK_ID, book.id)
-                                                        .putExtra(EpubReaderActivity.EXTRA_EDITION, "sample")
-                                                )
-                                            } catch (t: Throwable) {
-                                                sampleError = readConnectionMessage(t, repository.hasOnlineAccount())
-                                            } finally {
-                                                openingBookId = null
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Button(
+                                        onClick = {
+                                            sampleError = null
+                                            openingBookId = book.id
+                                            scope.launch {
+                                                try {
+                                                    val signedUrl = repository.getSampleEpubUrl(book.id)
+                                                    context.startActivity(
+                                                        Intent(context, EpubReaderActivity::class.java)
+                                                            .setData(Uri.parse(signedUrl))
+                                                            .putExtra(EpubReaderActivity.EXTRA_BOOK_ID, book.id)
+                                                            .putExtra(EpubReaderActivity.EXTRA_EDITION, "sample")
+                                                    )
+                                                } catch (t: Throwable) {
+                                                    sampleError = readConnectionMessage(t, repository.hasOnlineAccount())
+                                                } finally {
+                                                    openingBookId = null
+                                                }
+                                            }
+                                        },
+                                        enabled = openingBookId == null,
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        if (openingBookId == book.id) CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                                        else Text("Read")
+                                    }
+                                    ReadFavoriteButton(
+                                        isFavorite = book.id in favoriteIds,
+                                        onClick = {
+                                            val nextFavorite = book.id !in favoriteIds
+                                            favoriteIds = if (nextFavorite) favoriteIds + book.id else favoriteIds - book.id
+                                            scope.launch {
+                                                runCatching { repository.setFavorite(context, book.id, nextFavorite) }
+                                                    .onFailure { sampleError = readConnectionMessage(it, repository.hasOnlineAccount()) }
                                             }
                                         }
-                                    },
-                                    enabled = openingBookId == null,
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    if (openingBookId == book.id) CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                                    else Text("Read")
+                                    )
                                 }
                             } else {
                                 Row(
@@ -437,6 +432,17 @@ fun ReadScreen(
                                         enabled = openingBookId == null,
                                         modifier = Modifier.weight(1f)
                                     ) { Text("Read") }
+                                    ReadFavoriteButton(
+                                        isFavorite = book.id in favoriteIds,
+                                        onClick = {
+                                            val nextFavorite = book.id !in favoriteIds
+                                            favoriteIds = if (nextFavorite) favoriteIds + book.id else favoriteIds - book.id
+                                            scope.launch {
+                                                runCatching { repository.setFavorite(context, book.id, nextFavorite) }
+                                                    .onFailure { sampleError = readConnectionMessage(it, repository.hasOnlineAccount()) }
+                                            }
+                                        }
+                                    )
                                 }
                             }
                         }
@@ -620,4 +626,21 @@ fun ReadScreen(
         }
     }
 
+}
+
+@Composable
+private fun ReadFavoriteButton(
+    isFavorite: Boolean,
+    onClick: () -> Unit
+) {
+    IconButton(
+        onClick = onClick,
+        modifier = Modifier.size(42.dp)
+    ) {
+        Icon(
+            imageVector = if (isFavorite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+            contentDescription = if (isFavorite) "Remove from favorites" else "Add to favorites",
+            tint = if (isFavorite) Color(0xFFD84A62) else Color(0xFF8993A3)
+        )
+    }
 }

@@ -14,8 +14,8 @@ android {
         applicationId = "in.alignos.ledger"
         minSdk = 26
         targetSdk = 37
-        versionCode = 49
-        versionName = "0.9.3"
+        versionCode = 50
+        versionName = "0.9.4"
     }
 
     signingConfigs {

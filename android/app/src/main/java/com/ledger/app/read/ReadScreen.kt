@@ -1,828 +1,1815 @@
 package com.ledger.app.read
 
+import com.ledger.app.chat.ChatShareContactPicker
+
+import com.ledger.app.chat.ChatSharedItem
+
 import androidx.compose.ui.platform.LocalContext
+
 import android.content.Intent
+
 import android.net.Uri
+
 import android.graphics.BitmapFactory
+
 import androidx.compose.foundation.Image
+
 import androidx.compose.foundation.layout.heightIn
+
 import androidx.compose.foundation.rememberScrollState
+
 import androidx.compose.foundation.verticalScroll
+
 import androidx.compose.foundation.background
+
 import androidx.compose.foundation.clickable
+
 import androidx.compose.foundation.border
+
 import androidx.compose.foundation.layout.Arrangement
+
 import androidx.compose.foundation.layout.Box
+
 import androidx.compose.foundation.layout.BoxWithConstraints
+
 import androidx.compose.foundation.layout.Column
+
 import androidx.compose.foundation.layout.PaddingValues
+
 import androidx.compose.foundation.layout.Row
+
 import androidx.compose.foundation.layout.Spacer
+
 import androidx.compose.foundation.layout.fillMaxSize
+
 import androidx.compose.foundation.layout.fillMaxWidth
+
 import androidx.compose.foundation.layout.height
+
 import androidx.compose.foundation.layout.padding
+
 import androidx.compose.foundation.layout.size
+
 import androidx.compose.foundation.layout.width
+
 import androidx.compose.foundation.lazy.LazyColumn
+
 import androidx.compose.foundation.lazy.items
+
 import androidx.compose.foundation.shape.RoundedCornerShape
+
 import androidx.compose.material.icons.Icons
+
 import androidx.compose.material.icons.filled.Close
+
 import androidx.compose.material.icons.filled.Favorite
+
 import androidx.compose.material.icons.outlined.FavoriteBorder
+
 import androidx.compose.material.icons.outlined.AdminPanelSettings
+
 import androidx.compose.material.icons.outlined.Search
+
 import androidx.compose.material.icons.outlined.FilterList
+
 import androidx.compose.material3.Button
+
 import androidx.compose.material3.OutlinedButton
+
 import androidx.compose.material3.Card
+
 import androidx.compose.material3.CardDefaults
+
 import androidx.compose.material3.CircularProgressIndicator
+
 import androidx.compose.material3.Checkbox
+
 import androidx.compose.material3.ExperimentalMaterial3Api
+
 import androidx.compose.material3.Icon
+
 import androidx.compose.material3.IconButton
+
 import androidx.compose.material3.MaterialTheme
+
 import androidx.compose.material3.OutlinedTextField
+
 import androidx.compose.material3.OutlinedTextFieldDefaults
+
 import androidx.compose.material3.Scaffold
+
 import androidx.compose.material3.Surface
+
 import androidx.compose.material3.Text
+
 import androidx.compose.material3.TextButton
+
 import androidx.compose.runtime.Composable
+
 import androidx.compose.runtime.LaunchedEffect
+
 import androidx.compose.runtime.produceState
+
 import androidx.compose.runtime.getValue
+
 import androidx.compose.runtime.mutableStateOf
+
 import androidx.compose.runtime.remember
+
 import androidx.compose.runtime.rememberCoroutineScope
+
 import androidx.compose.runtime.saveable.rememberSaveable
+
 import androidx.compose.runtime.setValue
+
 import androidx.compose.ui.Alignment
+
 import androidx.compose.ui.window.DialogProperties
+
 import androidx.compose.ui.window.Dialog
+
 import androidx.compose.ui.Modifier
+
 import androidx.compose.ui.draw.clip
+
 import androidx.compose.ui.graphics.Color
+
 import androidx.compose.ui.graphics.asImageBitmap
+
 import androidx.compose.ui.layout.ContentScale
+
 import androidx.compose.ui.text.font.FontWeight
+
 import androidx.compose.ui.unit.dp
+
 import kotlinx.coroutines.CancellationException
+
 import kotlinx.coroutines.Dispatchers
+
 import kotlinx.coroutines.withContext
+
 import java.net.URL
+
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
+
 @Composable
+
 fun ReadScreen(
+
     isPremium: Boolean,
+
     onBack: () -> Unit,
+
     onUpgradeClick: () -> Unit,
-    bottomBar: @Composable () -> Unit = {}
+
+    bottomBar: @Composable () -> Unit = {},
+
+    initialBookId: String? = null,
+
+    onInitialBookHandled: () -> Unit = {}
+
 ) {
+
     val context = LocalContext.current
+
     val scope = rememberCoroutineScope()
+
     val repository = remember { ReadRepository() }
+
     val adminRepository = remember { ReadAdminRepository() }
 
     var query by rememberSaveable { mutableStateOf("") }
+
     var books by remember { mutableStateOf<List<ReadBook>>(emptyList()) }
+
     var loading by rememberSaveable { mutableStateOf(true) }
+
     var error by rememberSaveable { mutableStateOf<String?>(null) }
+
     var reloadKey by rememberSaveable { mutableStateOf(0) }
+
     var openingBookId by remember { mutableStateOf<String?>(null) }
+
     var sampleError by remember { mutableStateOf<String?>(null) }
+
     var isAdmin by remember { mutableStateOf(false) }
+
     var showAdmin by rememberSaveable { mutableStateOf(false) }
+
     var selectedBook by remember { mutableStateOf<ReadBook?>(null) }
+
+    var ratingSummary by remember { mutableStateOf<ReadBookRatingSummary?>(null) }
+
+    var ratingBusy by remember { mutableStateOf(false) }
+
+    var ratingError by remember { mutableStateOf<String?>(null) }
+
+    var showSharePicker by remember { mutableStateOf(false) }
+
     var showPremiumDialog by rememberSaveable { mutableStateOf(false) }
+
     var favoriteIds by remember { mutableStateOf(repository.getCachedFavoriteIds(context)) }
+
     var showFavoritesOnly by rememberSaveable { mutableStateOf(false) }
+
     var showCategoryDialog by rememberSaveable { mutableStateOf(false) }
+
     var selectedCategories by remember { mutableStateOf<Set<String>>(emptySet()) }
+
     var draftCategories by remember { mutableStateOf<Set<String>>(emptySet()) }
+
     val availableCategories = remember(books) {
+
         books.map { it.category.trim() }
+
             .filter { it.isNotBlank() }
+
             .distinctBy { it.lowercase() }
+
             .sortedBy { it.lowercase() }
+
     }
 
     LaunchedEffect(Unit) {
+
         isAdmin = adminRepository.isAdmin()
+
         if (repository.hasOnlineAccount()) {
+
             runCatching { repository.refreshFavoriteIds(context) }
+
                 .onSuccess { favoriteIds = it }
+
         }
+
     }
 
     LaunchedEffect(reloadKey) {
+
         loading = true
+
         error = null
+
         try {
+
             books = repository.getPublishedBooks(context)
+
         } catch (cancelled: CancellationException) {
+
             throw cancelled
+
         } catch (t: Throwable) {
+
             error = readConnectionMessage(t, repository.hasOnlineAccount())
+
         } finally {
+
             loading = false
+
         }
+
+    }
+
+    LaunchedEffect(initialBookId, loading, books) {
+
+        val requestedId = initialBookId
+
+        if (!requestedId.isNullOrBlank() && !loading) {
+
+            val match = books.firstOrNull { it.id == requestedId }
+
+            if (match != null) {
+
+                selectedBook = match
+
+            } else {
+
+                sampleError = "This book is no longer available in the reading library."
+
+            }
+
+            onInitialBookHandled()
+
+        }
+
+    }
+
+    LaunchedEffect(selectedBook?.id) {
+
+        ratingSummary = null
+
+        ratingError = null
+
+        val bookId = selectedBook?.id ?: return@LaunchedEffect
+
+        runCatching { repository.getBookRatingSummary(bookId) }
+
+            .onSuccess { ratingSummary = it }
+
+            .onFailure { ratingError = readConnectionMessage(it, repository.hasOnlineAccount()) }
+
     }
 
     if (showAdmin && isAdmin) {
+
         ReadAdminScreen(onBack = { showAdmin = false })
+
         return
+
     }
 
     val filteredBooks = books.filter { book ->
+
         (!showFavoritesOnly || book.id in favoriteIds) &&
+
             (selectedCategories.isEmpty() || book.category.trim() in selectedCategories) &&
+
             (query.isBlank() || listOf(book.title, book.author, book.category, book.description)
+
                 .any { it.contains(query.trim(), ignoreCase = true) })
+
     }
 
     Scaffold(
+
         bottomBar = bottomBar,
+
         containerColor = Color(0xFFF6F7FB)
+
     ) { padding ->
+
         LazyColumn(
+
             modifier = Modifier
+
                 .fillMaxSize()
+
                 .padding(padding)
+
                 .background(Color(0xFFF6F7FB)),
+
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+
             verticalArrangement = Arrangement.spacedBy(14.dp)
+
         ) {
+
             item {
+
                 Row(
+
                     modifier = Modifier
+
                         .fillMaxWidth()
+
                         .padding(top = 4.dp),
+
                     verticalAlignment = Alignment.CenterVertically,
+
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
+
                 ) {
+
                     OutlinedTextField(
+
                         value = query,
+
                         onValueChange = { query = it },
+
                         modifier = Modifier.weight(1f),
+
                         singleLine = true,
+
                         leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
+
                         placeholder = { Text("Search") },
+
                         shape = RoundedCornerShape(16.dp),
+
                         colors = OutlinedTextFieldDefaults.colors(
+
                             focusedContainerColor = Color.White,
+
                             unfocusedContainerColor = Color.White,
+
                             focusedBorderColor = Color(0xFF315D9B),
+
                             unfocusedBorderColor = Color(0xFFE1E5ED)
+
                         )
+
                     )
+
                     IconButton(
+
                         onClick = {
+
                             draftCategories = selectedCategories.toSet()
+
                             showCategoryDialog = true
+
                         },
+
                         modifier = Modifier
+
                             .size(52.dp)
+
                             .clip(RoundedCornerShape(16.dp))
+
                             .background(
+
                                 if (selectedCategories.isNotEmpty()) Color(0xFFEAF1FC)
+
                                 else Color.White
+
                             )
+
                             .border(
+
                                 1.dp,
+
                                 if (selectedCategories.isNotEmpty()) Color(0xFF9DB7DF)
+
                                 else Color(0xFFE1E5ED),
+
                                 RoundedCornerShape(16.dp)
+
                             )
+
                     ) {
+
                         Icon(
+
                             imageVector = Icons.Outlined.FilterList,
+
                             contentDescription = "Filter by category",
+
                             tint = if (selectedCategories.isNotEmpty()) {
+
                                 Color(0xFF315D9B)
+
                             } else {
+
                                 Color(0xFF687386)
+
                             }
+
                         )
+
                     }
+
                     IconButton(
+
                         onClick = { showFavoritesOnly = !showFavoritesOnly },
+
                         modifier = Modifier
+
                             .size(52.dp)
+
                             .clip(RoundedCornerShape(16.dp))
+
                             .background(if (showFavoritesOnly) Color(0xFFFFF0F2) else Color.White)
+
                             .border(1.dp, Color(0xFFE1E5ED), RoundedCornerShape(16.dp))
+
                     ) {
+
                         Icon(
+
                             imageVector = if (showFavoritesOnly) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+
                             contentDescription = if (showFavoritesOnly) "Show all books" else "Show favorite books",
+
                             tint = if (showFavoritesOnly) Color(0xFFD84A62) else Color(0xFF687386)
+
                         )
+
                     }
+
                     if (isAdmin) {
+
                         IconButton(
+
                             onClick = { showAdmin = true },
+
                             modifier = Modifier
+
                                 .size(52.dp)
+
                                 .clip(RoundedCornerShape(16.dp))
+
                                 .background(Color.White)
+
                                 .border(1.dp, Color(0xFFE1E5ED), RoundedCornerShape(16.dp))
+
                         ) {
+
                             Icon(
+
                                 Icons.Outlined.AdminPanelSettings,
+
                                 contentDescription = "Book administration",
+
                                 tint = Color(0xFF315D9B)
+
                             )
+
                         }
+
                     }
+
                 }
+
             }
 
             if (sampleError != null) item {
+
                 ReadConnectionNotice(message = sampleError.orEmpty(), onRetry = { reloadKey++ }, retryLabel = "Reload library")
+
             }
+
             if (loading) item {
+
                 Column(
+
                     modifier = Modifier.fillMaxWidth().padding(vertical = 28.dp),
+
                     horizontalAlignment = Alignment.CenterHorizontally,
+
                     verticalArrangement = Arrangement.spacedBy(10.dp)
+
                 ) {
+
                     CircularProgressIndicator()
+
                     Text("Loading books…", color = MaterialTheme.colorScheme.onSurfaceVariant)
+
                 }
+
             } else if (error != null) item {
+
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+
                     Text("Books could not be loaded", fontWeight = FontWeight.SemiBold)
+
                     ReadConnectionNotice(message = error.orEmpty(), onRetry = { reloadKey++ })
+
                 }
+
             } else if (filteredBooks.isEmpty()) item {
+
                 Text(
+
                     when {
+
                         books.isEmpty() -> "No books have been published yet."
+
                         showFavoritesOnly && query.isBlank() && selectedCategories.isEmpty() -> "You have no favorite books yet."
+
                         else -> "No books match your selected filters."
+
                     },
+
                     color = MaterialTheme.colorScheme.onSurfaceVariant
+
                 )
+
             } else {
+
                 items(filteredBooks, key = { it.id }) { book ->
+
                     Card(
+
                         onClick = { selectedBook = book },
+
                         modifier = Modifier.fillMaxWidth(),
+
                         shape = RoundedCornerShape(20.dp),
+
                         colors = CardDefaults.cardColors(containerColor = Color.White),
+
                         border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFE8ECF2)),
+
                         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+
                     ) {
+
                         Column(
+
                             modifier = Modifier.fillMaxWidth().padding(14.dp),
+
                             verticalArrangement = Arrangement.spacedBy(13.dp)
+
                         ) {
+
                             Row(
+
                                 modifier = Modifier.fillMaxWidth(),
+
                                 horizontalArrangement = Arrangement.spacedBy(13.dp),
+
                                 verticalAlignment = Alignment.Top
+
                             ) {
+
                                 val coverBitmap = produceState<android.graphics.Bitmap?>(
+
                                     initialValue = null,
+
                                     book.id,
+
                                     book.coverPath
+
                                 ) {
+
                                     value = if (book.coverPath.isNullOrBlank()) {
+
                                         null
+
                                     } else {
+
                                         withContext(Dispatchers.IO) {
+
                                             runCatching {
+
                                                 val coverUrl = repository.getCoverUrl(book.id)
+
                                                 val connection = URL(coverUrl).openConnection().apply {
+
                                                     connectTimeout = 10_000
+
                                                     readTimeout = 15_000
+
                                                 }
+
                                                 connection.getInputStream().use { BitmapFactory.decodeStream(it) }
+
                                             }.getOrNull()
+
                                         }
+
                                     }
+
                                 }.value
 
                                 if (coverBitmap != null) {
+
                                     Image(
+
                                         bitmap = coverBitmap.asImageBitmap(),
+
                                         contentDescription = "${book.title} cover",
+
                                         contentScale = ContentScale.Crop,
+
                                         modifier = Modifier
+
                                             .size(width = 104.dp, height = 142.dp)
+
                                             .clip(RoundedCornerShape(13.dp))
+
                                     )
+
                                 } else {
+
                                     Box(
+
                                         modifier = Modifier
+
                                             .size(width = 104.dp, height = 142.dp)
+
                                             .clip(RoundedCornerShape(13.dp))
+
                                             .background(Color(0xFFF0F2F6)),
+
                                         contentAlignment = Alignment.Center
+
                                     ) {
+
                                         Text(
+
                                             "No cover",
+
                                             style = MaterialTheme.typography.labelSmall,
+
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
+
                                         )
+
                                     }
+
                                 }
 
                                 Column(
+
                                     modifier = Modifier.weight(1f),
+
                                     verticalArrangement = Arrangement.spacedBy(6.dp)
+
                                 ) {
+
                                     Text(
+
                                         book.title,
+
                                         style = MaterialTheme.typography.titleMedium,
+
                                         fontWeight = FontWeight.Bold,
+
                                         color = Color(0xFF202938)
+
                                     )
+
                                     Text(
+
                                         "by ${book.author}",
+
                                         style = MaterialTheme.typography.bodySmall,
+
                                         color = Color(0xFF687386)
+
                                     )
+
                                     Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+
                                         Text(
+
                                             book.category,
+
                                             style = MaterialTheme.typography.labelSmall,
+
                                             color = Color(0xFF315D9B),
+
                                             fontWeight = FontWeight.SemiBold
+
                                         )
+
                                         Text(
+
                                             book.language.uppercase(),
+
                                             style = MaterialTheme.typography.labelSmall,
+
                                             color = Color(0xFF7A8494)
+
                                         )
+
                                     }
+
                                     if (book.description.isNotBlank()) {
+
                                         Text(
+
                                             book.description,
+
                                             style = MaterialTheme.typography.bodySmall,
+
                                             color = Color(0xFF687386),
+
                                             maxLines = 3
+
                                         )
+
                                     }
+
                                 }
+
                             }
 
                             if (!book.hasFullContent) {
+
                                 Row(
+
                                     modifier = Modifier.fillMaxWidth(),
+
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
+
                                     verticalAlignment = Alignment.CenterVertically
+
                                 ) {
+
                                     Button(
+
                                         onClick = {
+
                                             sampleError = null
+
                                             openingBookId = book.id
+
                                             scope.launch {
+
                                                 try {
+
                                                     val signedUrl = repository.getSampleEpubUrl(book.id)
+
                                                     context.startActivity(
+
                                                         Intent(context, EpubReaderActivity::class.java)
+
                                                             .setData(Uri.parse(signedUrl))
+
                                                             .putExtra(EpubReaderActivity.EXTRA_BOOK_ID, book.id)
+
                                                             .putExtra(EpubReaderActivity.EXTRA_EDITION, "sample")
+
                                                     )
+
                                                 } catch (t: Throwable) {
+
                                                     sampleError = readConnectionMessage(t, repository.hasOnlineAccount())
+
                                                 } finally {
+
                                                     openingBookId = null
+
                                                 }
+
                                             }
+
                                         },
+
                                         enabled = openingBookId == null,
+
                                         modifier = Modifier.weight(1f)
+
                                     ) {
+
                                         if (openingBookId == book.id) CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+
                                         else Text("Read")
+
                                     }
+
                                     ReadFavoriteButton(
+
                                         isFavorite = book.id in favoriteIds,
+
                                         onClick = {
+
                                             val nextFavorite = book.id !in favoriteIds
+
                                             favoriteIds = if (nextFavorite) favoriteIds + book.id else favoriteIds - book.id
+
                                             scope.launch {
+
                                                 runCatching { repository.setFavorite(context, book.id, nextFavorite) }
+
                                                     .onFailure { sampleError = readConnectionMessage(it, repository.hasOnlineAccount()) }
+
                                             }
+
                                         }
+
                                     )
+
                                 }
+
                             } else {
+
                                 Row(
+
                                     horizontalArrangement = Arrangement.spacedBy(10.dp),
+
                                     modifier = Modifier.fillMaxWidth()
+
                                 ) {
+
                                     OutlinedButton(
+
                                         onClick = {
+
                                             sampleError = null
+
                                             openingBookId = book.id
+
                                             scope.launch {
+
                                                 try {
+
                                                     val signedUrl = repository.getSampleEpubUrl(book.id)
+
                                                     context.startActivity(
+
                                                         Intent(context, EpubReaderActivity::class.java)
+
                                                             .setData(Uri.parse(signedUrl))
+
                                                             .putExtra(EpubReaderActivity.EXTRA_BOOK_ID, book.id)
+
                                                             .putExtra(EpubReaderActivity.EXTRA_EDITION, "sample")
+
                                                     )
+
                                                 } catch (t: Throwable) {
+
                                                     sampleError = readConnectionMessage(t, repository.hasOnlineAccount())
+
                                                 } finally {
+
                                                     openingBookId = null
+
                                                 }
+
                                             }
+
                                         },
+
                                         enabled = openingBookId == null,
+
                                         modifier = Modifier.weight(1f)
+
                                     ) {
+
                                         if (openingBookId == book.id) CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+
                                         else Text("Sample")
+
                                     }
+
                                     Button(
+
                                         onClick = {
+
                                             if (!isPremium) {
+
                                                 showPremiumDialog = true
+
                                             } else {
+
                                                 sampleError = null
+
                                                 openingBookId = book.id
+
                                                 scope.launch {
+
                                                     try {
+
                                                         val signedUrl = repository.getFullEpubUrl(book.id)
+
                                                         context.startActivity(
+
                                                             Intent(context, EpubReaderActivity::class.java)
+
                                                                 .setData(Uri.parse(signedUrl))
+
                                                                 .putExtra(EpubReaderActivity.EXTRA_BOOK_ID, book.id)
+
                                                                 .putExtra(EpubReaderActivity.EXTRA_EDITION, "full")
+
                                                         )
+
                                                     } catch (t: Throwable) {
+
                                                         sampleError = readConnectionMessage(t, repository.hasOnlineAccount())
+
                                                     } finally {
+
                                                         openingBookId = null
+
                                                     }
+
                                                 }
+
                                             }
+
                                         },
+
                                         enabled = openingBookId == null,
+
                                         modifier = Modifier.weight(1f)
+
                                     ) { Text("Read") }
+
                                     ReadFavoriteButton(
+
                                         isFavorite = book.id in favoriteIds,
+
                                         onClick = {
+
                                             val nextFavorite = book.id !in favoriteIds
+
                                             favoriteIds = if (nextFavorite) favoriteIds + book.id else favoriteIds - book.id
+
                                             scope.launch {
+
                                                 runCatching { repository.setFavorite(context, book.id, nextFavorite) }
+
                                                     .onFailure { sampleError = readConnectionMessage(it, repository.hasOnlineAccount()) }
+
                                             }
+
                                         }
+
                                     )
+
                                 }
+
                             }
+
                         }
+
                     }
+
                 }
+
             }
+
             item { Spacer(Modifier.height(4.dp)) }
+
         }
+
     }
 
-
     if (showCategoryDialog) {
+
         Dialog(
+
             onDismissRequest = { showCategoryDialog = false },
+
             properties = DialogProperties(usePlatformDefaultWidth = false)
+
         ) {
+
             Surface(
+
                 modifier = Modifier
+
                     .fillMaxWidth()
+
                     .padding(horizontal = 24.dp),
+
                 shape = RoundedCornerShape(26.dp),
+
                 color = Color.White,
+
                 shadowElevation = 20.dp
+
             ) {
+
                 Column(
+
                     modifier = Modifier
+
                         .fillMaxWidth()
+
                         .padding(horizontal = 22.dp, vertical = 22.dp),
+
                     verticalArrangement = Arrangement.spacedBy(14.dp)
+
                 ) {
+
                     Row(
+
                         modifier = Modifier.fillMaxWidth(),
+
                         verticalAlignment = Alignment.CenterVertically
+
                     ) {
+
                         Column(modifier = Modifier.weight(1f)) {
+
                             Text(
+
                                 "FILTER BOOKS",
+
                                 color = Color(0xFFB98524),
+
                                 style = MaterialTheme.typography.labelMedium,
+
                                 fontWeight = FontWeight.Bold
+
                             )
+
                             Text(
+
                                 "Choose categories",
+
                                 color = Color(0xFF202938),
+
                                 style = MaterialTheme.typography.titleLarge,
+
                                 fontWeight = FontWeight.Bold
+
                             )
+
                         }
+
                         IconButton(onClick = { showCategoryDialog = false }) {
+
                             Icon(
+
                                 Icons.Filled.Close,
+
                                 contentDescription = "Close category filters",
+
                                 tint = Color(0xFF687386)
+
                             )
+
                         }
+
                     }
 
                     Text(
+
                         if (draftCategories.isEmpty()) {
+
                             "All categories"
+
                         } else {
+
                             "${draftCategories.size} selected"
+
                         },
+
                         color = Color(0xFF687386),
+
                         style = MaterialTheme.typography.bodySmall
+
                     )
 
                     if (availableCategories.isEmpty()) {
+
                         Text(
+
                             "No categories available.",
+
                             color = Color(0xFF687386),
+
                             modifier = Modifier.padding(vertical = 18.dp)
+
                         )
+
                     } else {
+
                         Column(
+
                             modifier = Modifier
+
                                 .fillMaxWidth()
+
                                 .heightIn(max = 360.dp)
+
                                 .verticalScroll(rememberScrollState()),
+
                             verticalArrangement = Arrangement.spacedBy(4.dp)
+
                         ) {
+
                             availableCategories.forEach { category ->
+
                                 val checked = category in draftCategories
+
                                 Row(
+
                                     modifier = Modifier
+
                                         .fillMaxWidth()
+
                                         .clip(RoundedCornerShape(12.dp))
+
                                         .clickable {
+
                                             draftCategories =
+
                                                 if (checked) draftCategories - category
+
                                                 else draftCategories + category
+
                                         }
+
                                         .padding(horizontal = 8.dp, vertical = 5.dp),
+
                                     verticalAlignment = Alignment.CenterVertically
+
                                 ) {
+
                                     Text(
+
                                         category,
+
                                         modifier = Modifier.weight(1f),
+
                                         color = Color(0xFF303B4D),
+
                                         style = MaterialTheme.typography.bodyLarge
+
                                     )
+
                                     Checkbox(
+
                                         checked = checked,
+
                                         onCheckedChange = { isChecked ->
+
                                             draftCategories =
+
                                                 if (isChecked) draftCategories + category
+
                                                 else draftCategories - category
+
                                         }
+
                                     )
+
                                 }
+
                             }
+
                         }
+
                     }
 
                     Spacer(
+
                         Modifier
+
                             .fillMaxWidth()
+
                             .height(1.dp)
+
                             .background(Color(0xFFE8ECF2))
+
                     )
 
                     Row(
+
                         modifier = Modifier.fillMaxWidth(),
+
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
+
                         verticalAlignment = Alignment.CenterVertically
+
                     ) {
+
                         TextButton(
+
                             onClick = { draftCategories = emptySet() },
+
                             modifier = Modifier.weight(1f)
+
                         ) {
+
                             Text("Clear", color = Color(0xFF687386))
+
                         }
+
                         Button(
+
                             onClick = {
+
                                 selectedCategories = draftCategories.toSet()
+
                                 showCategoryDialog = false
+
                             },
+
                             modifier = Modifier
+
                                 .weight(1.3f)
+
                                 .height(48.dp),
+
                             shape = RoundedCornerShape(14.dp)
+
                         ) {
+
                             Text("Apply")
+
                         }
+
                     }
+
                 }
+
             }
+
         }
+
     }
 
     if (showPremiumDialog) {
+
         Dialog(
+
             onDismissRequest = { showPremiumDialog = false },
+
             properties = DialogProperties(usePlatformDefaultWidth = false)
+
         ) {
+
             Box(
+
                 modifier = Modifier
+
                     .fillMaxWidth()
+
                     .padding(horizontal = 28.dp),
+
                 contentAlignment = Alignment.Center
+
             ) {
+
                 Surface(
+
                     modifier = Modifier.fillMaxWidth(),
+
                     shape = RoundedCornerShape(28.dp),
+
                     color = Color.White,
+
                     shadowElevation = 20.dp
+
                 ) {
+
                     Column(
+
                         modifier = Modifier
+
                             .fillMaxWidth()
+
                             .padding(horizontal = 24.dp, vertical = 26.dp),
+
                         horizontalAlignment = Alignment.CenterHorizontally,
+
                         verticalArrangement = Arrangement.spacedBy(14.dp)
+
                     ) {
+
                         Box(
+
                             modifier = Modifier
+
                                 .size(58.dp)
+
                                 .clip(RoundedCornerShape(18.dp))
+
                                 .background(Color(0xFFFFF5DF)),
+
                             contentAlignment = Alignment.Center
+
                         ) {
+
                             Text(
+
                                 text = "♛",
+
                                 color = Color(0xFFB98524),
+
                                 style = MaterialTheme.typography.headlineMedium,
+
                                 fontWeight = FontWeight.Bold
+
                             )
+
                         }
 
                         Text(
+
                             text = "PREMIUM ACCESS",
+
                             color = Color(0xFFB98524),
+
                             style = MaterialTheme.typography.labelMedium,
+
                             fontWeight = FontWeight.Bold
+
                         )
 
                         Text(
+
                             text = "Unlock the full book",
+
                             color = Color(0xFF202938),
+
                             style = MaterialTheme.typography.titleLarge,
+
                             fontWeight = FontWeight.Bold
+
                         )
 
                         Text(
+
                             text = "Upgrade to Premium to read the complete book.",
+
                             color = Color(0xFF687386),
+
                             style = MaterialTheme.typography.bodyMedium
+
                         )
 
                         Button(
+
                             onClick = {
+
                                 showPremiumDialog = false
+
                                 onUpgradeClick()
+
                             },
+
                             modifier = Modifier
+
                                 .fillMaxWidth()
+
                                 .height(50.dp),
+
                             shape = RoundedCornerShape(15.dp),
+
                             colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+
                                 containerColor = Color(0xFFB98524),
+
                                 contentColor = Color.White
+
                             )
+
                         ) {
+
                             Text(
+
                                 text = "Upgrade to Premium",
+
                                 fontWeight = FontWeight.SemiBold
+
                             )
+
                         }
 
                         TextButton(
+
                             onClick = { showPremiumDialog = false }
+
                         ) {
+
                             Text(
+
                                 text = "Not now",
+
                                 color = Color(0xFF687386)
+
                             )
+
                         }
+
                     }
+
                 }
+
             }
+
         }
+
     }
 
     selectedBook?.let { book ->
+
         Dialog(
+
             onDismissRequest = { selectedBook = null },
+
             properties = DialogProperties(usePlatformDefaultWidth = false)
+
         ) {
+
             BoxWithConstraints(
+
                 modifier = Modifier
+
                     .fillMaxWidth()
+
                     .padding(horizontal = 20.dp),
+
                 contentAlignment = Alignment.Center
+
             ) {
+
                 val dialogMaxHeight = maxHeight * 0.88f
 
                 Surface(
+
                     modifier = Modifier
+
                         .fillMaxWidth()
+
                         .heightIn(max = dialogMaxHeight),
+
                     shape = RoundedCornerShape(26.dp),
+
                     color = Color.White,
+
                     shadowElevation = 16.dp
+
                 ) {
+
                     Column(
+
                         modifier = Modifier
+
                             .fillMaxWidth()
+
                             .padding(20.dp),
+
                         verticalArrangement = Arrangement.spacedBy(12.dp)
+
                     ) {
+
                         Row(
+
                             modifier = Modifier.fillMaxWidth(),
+
                             verticalAlignment = Alignment.CenterVertically
+
                         ) {
+
                             Text(
+
                                 "DESCRIPTION",
+
                                 modifier = Modifier.weight(1f),
+
                                 style = MaterialTheme.typography.titleMedium,
+
                                 color = Color(0xFF315D9B),
+
                                 fontWeight = FontWeight.Bold
+
                             )
 
                             IconButton(
+
                                 onClick = { selectedBook = null }
+
                             ) {
+
                                 Icon(
+
                                     imageVector = Icons.Filled.Close,
+
                                     contentDescription = "Close description",
+
                                     tint = Color(0xFF465266)
+
                                 )
+
                             }
+
                         }
 
                         Spacer(
+
                             Modifier
+
                                 .fillMaxWidth()
+
                                 .height(1.dp)
+
                                 .background(Color(0xFFE8ECF2))
+
                         )
 
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(
-                                    max = (dialogMaxHeight - 90.dp).coerceAtLeast(100.dp)
-                                )
-                                .verticalScroll(rememberScrollState())
+                        Row(
+
+                            modifier = Modifier.fillMaxWidth(),
+
+                            verticalAlignment = Alignment.CenterVertically,
+
+                            horizontalArrangement = Arrangement.SpaceBetween
+
                         ) {
-                            Text(
-                                text = book.description.ifBlank {
-                                    "No description available."
-                                },
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = Color(0xFF465266),
-                                lineHeight = MaterialTheme.typography.bodyLarge.lineHeight
-                            )
+
+                            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+
+                                Text("RATE THIS BOOK", style = MaterialTheme.typography.labelSmall,
+
+                                    color = Color(0xFF687386), fontWeight = FontWeight.Bold)
+
+                                Text(
+
+                                    ratingSummary?.let {
+
+                                        "${"%.1f".format(java.util.Locale.US, it.averageRating)} ★ · ${it.ratingCount} ratings"
+
+                                    } ?: if (ratingError != null) "Ratings unavailable" else "Loading ratings…",
+
+                                    style = MaterialTheme.typography.bodySmall,
+
+                                    color = Color(0xFF687386)
+
+                                )
+
+                            }
+
+                            TextButton(onClick = { showSharePicker = true }) {
+
+                                Text("Share")
+
+                            }
+
                         }
+
+                        Row(
+
+                            modifier = Modifier.fillMaxWidth(),
+
+                            verticalAlignment = Alignment.CenterVertically,
+
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+
+                        ) {
+
+                            Text("Your rating", style = MaterialTheme.typography.bodySmall,
+
+                                color = Color(0xFF465266))
+
+                            (1..5).forEach { star ->
+
+                                Text(
+
+                                    text = if (star <= (ratingSummary?.myRating ?: 0)) "★" else "☆",
+
+                                    modifier = Modifier
+
+                                        .clickable(enabled = !ratingBusy) {
+
+                                            ratingBusy = true
+
+                                            ratingError = null
+
+                                            scope.launch {
+
+                                                runCatching {
+
+                                                    repository.setBookRating(book.id, star)
+
+                                                    repository.getBookRatingSummary(book.id)
+
+                                                }.onSuccess {
+
+                                                    ratingSummary = it
+
+                                                }.onFailure {
+
+                                                    ratingError = readConnectionMessage(it, repository.hasOnlineAccount())
+
+                                                }
+
+                                                ratingBusy = false
+
+                                            }
+
+                                        }
+
+                                        .padding(horizontal = 2.dp, vertical = 4.dp),
+
+                                    color = Color(0xFFE0A52B),
+
+                                    style = MaterialTheme.typography.titleLarge
+
+                                )
+
+                            }
+
+                            if (ratingBusy) CircularProgressIndicator(
+
+                                modifier = Modifier.size(16.dp), strokeWidth = 2.dp
+
+                            )
+
+                        }
+
+                        ratingError?.let {
+
+                            Text(it, color = MaterialTheme.colorScheme.error,
+
+                                style = MaterialTheme.typography.labelSmall)
+
+                        }
+
+                        Column(
+
+                            modifier = Modifier
+
+                                .fillMaxWidth()
+
+                                .heightIn(
+
+                                    max = (dialogMaxHeight - 90.dp).coerceAtLeast(100.dp)
+
+                                )
+
+                                .verticalScroll(rememberScrollState())
+
+                        ) {
+
+                            Text(
+
+                                text = book.description.ifBlank {
+
+                                    "No description available."
+
+                                },
+
+                                style = MaterialTheme.typography.bodyLarge,
+
+                                color = Color(0xFF465266),
+
+                                lineHeight = MaterialTheme.typography.bodyLarge.lineHeight
+
+                            )
+
+                        }
+
                     }
+
                 }
+
             }
+
         }
+
+    }
+
+    if (showSharePicker) {
+
+        val book = selectedBook
+
+        if (book != null) {
+
+            ChatShareContactPicker(
+
+                item = ChatSharedItem(
+
+                    itemType = "book",
+
+                    itemId = book.id,
+
+                    title = book.title,
+
+                    price = book.author,
+
+                    location = book.category,
+
+                    imageUrl = ""
+
+                ),
+
+                onDismiss = { showSharePicker = false },
+
+                onSent = { count ->
+
+                    showSharePicker = false
+
+                    android.widget.Toast.makeText(
+
+                        context,
+
+                        "Book shared with $count contact${if (count == 1) "" else "s"}.",
+
+                        android.widget.Toast.LENGTH_SHORT
+
+                    ).show()
+
+                }
+
+            )
+
+        }
+
     }
 
 }
 
 @Composable
+
 private fun ReadFavoriteButton(
+
     isFavorite: Boolean,
+
     onClick: () -> Unit
+
 ) {
+
     IconButton(
+
         onClick = onClick,
+
         modifier = Modifier.size(42.dp)
+
     ) {
+
         Icon(
+
             imageVector = if (isFavorite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+
             contentDescription = if (isFavorite) "Remove from favorites" else "Add to favorites",
+
             tint = if (isFavorite) Color(0xFFD84A62) else Color(0xFF8993A3)
+
         )
+
     }
+
 }

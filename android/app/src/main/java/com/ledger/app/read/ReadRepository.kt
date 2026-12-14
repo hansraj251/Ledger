@@ -298,6 +298,10 @@ class ReadRepository {
 
     }
 
+    suspend fun getBookRatingSummaries(): List<ReadBookRatingSummary> {
+        return client.from("read_book_rating_summary").select().decodeList<ReadBookRatingSummary>()
+    }
+
     suspend fun getBookRatingSummary(bookId: String): ReadBookRatingSummary? {
 
         require(bookId.isNotBlank()) { "Invalid book selection." }

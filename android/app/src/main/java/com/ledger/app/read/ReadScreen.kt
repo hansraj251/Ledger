@@ -66,6 +66,8 @@ import androidx.compose.material.icons.filled.Favorite
 
 import androidx.compose.material.icons.outlined.FavoriteBorder
 
+import androidx.compose.material.icons.outlined.Share
+
 import androidx.compose.material.icons.outlined.AdminPanelSettings
 
 import androidx.compose.material.icons.outlined.Search
@@ -202,11 +204,19 @@ fun ReadScreen(
 
     var ratingSummary by remember { mutableStateOf<ReadBookRatingSummary?>(null) }
 
+    var ratingSummaries by remember { mutableStateOf<Map<String, ReadBookRatingSummary>>(emptyMap()) }
+
+    var ratingsLoaded by remember { mutableStateOf(false) }
+
+    var ratingsUnavailable by remember { mutableStateOf(false) }
+
     var ratingBusy by remember { mutableStateOf(false) }
 
     var ratingError by remember { mutableStateOf<String?>(null) }
 
     var showSharePicker by remember { mutableStateOf(false) }
+
+    var sharingBook by remember { mutableStateOf<ReadBook?>(null) }
 
     var showPremiumDialog by rememberSaveable { mutableStateOf(false) }
 
@@ -294,6 +304,30 @@ fun ReadScreen(
 
         }
 
+    }
+
+    LaunchedEffect(books, loading) {
+
+        if (loading) return@LaunchedEffect
+
+        if (books.isEmpty()) {
+            ratingSummaries = emptyMap()
+            ratingsLoaded = true
+            ratingsUnavailable = false
+            return@LaunchedEffect
+        }
+
+        ratingsLoaded = false
+        ratingsUnavailable = false
+
+        runCatching { repository.getBookRatingSummaries() }
+            .onSuccess { summaries -> ratingSummaries = summaries.associateBy { it.bookId } }
+            .onFailure {
+                ratingSummaries = emptyMap()
+                ratingsUnavailable = true
+            }
+
+        ratingsLoaded = true
     }
 
     LaunchedEffect(selectedBook?.id) {
@@ -732,7 +766,26 @@ fun ReadScreen(
 
                                     )
 
-                                    Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+
+
+                                    val cardRating = ratingSummaries[book.id]
+
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+
+                                        Text("★", color = Color(0xFFE0A52B), style = MaterialTheme.typography.bodySmall)
+
+                                        Text(
+                                            text = when {
+                                                cardRating != null && cardRating.ratingCount > 0 -> "${"%.1f".format(java.util.Locale.US, cardRating.averageRating)} · ${cardRating.ratingCount} ratings"
+                                                ratingsUnavailable -> "Ratings unavailable"
+                                                ratingsLoaded -> "No ratings yet"
+                                                else -> "Loading rating…"
+                                            },
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = Color(0xFF687386)
+                                        )
+                                    }
+Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
 
                                         Text(
 
@@ -863,6 +916,21 @@ fun ReadScreen(
                                         }
 
                                     )
+
+
+                                    IconButton(
+                                        onClick = {
+                                            sharingBook = book
+                                            showSharePicker = true
+                                        },
+                                        modifier = Modifier.size(42.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Share,
+                                            contentDescription = "Share book",
+                                            tint = Color(0xFF315D9B)
+                                        )
+                                    }
 
                                 }
 
@@ -1003,6 +1071,21 @@ fun ReadScreen(
                                         }
 
                                     )
+
+
+                                    IconButton(
+                                        onClick = {
+                                            sharingBook = book
+                                            showSharePicker = true
+                                        },
+                                        modifier = Modifier.size(42.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Share,
+                                            contentDescription = "Share book",
+                                            tint = Color(0xFF315D9B)
+                                        )
+                                    }
 
                                 }
 
@@ -1602,7 +1685,7 @@ fun ReadScreen(
 
                             }
 
-                            TextButton(onClick = { showSharePicker = true }) {
+                            TextButton(onClick = { sharingBook = book; showSharePicker = true }) {
 
                                 Text("Share")
 
@@ -1649,6 +1732,8 @@ fun ReadScreen(
                                                 }.onSuccess {
 
                                                     ratingSummary = it
+
+                                                    if (it != null) ratingSummaries = ratingSummaries + (it.bookId to it)
 
                                                 }.onFailure {
 
@@ -1734,7 +1819,7 @@ fun ReadScreen(
 
     if (showSharePicker) {
 
-        val book = selectedBook
+        val book = sharingBook
 
         if (book != null) {
 
@@ -1756,11 +1841,13 @@ fun ReadScreen(
 
                 ),
 
-                onDismiss = { showSharePicker = false },
+                onDismiss = { showSharePicker = false; sharingBook = null },
 
                 onSent = { count ->
 
                     showSharePicker = false
+
+                    sharingBook = null
 
                     android.widget.Toast.makeText(
 

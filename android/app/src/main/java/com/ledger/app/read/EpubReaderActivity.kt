@@ -6,6 +6,7 @@ import android.os.Bundle
 import android.view.Gravity
 import android.graphics.Color as AndroidColor
 import android.view.View
+import android.view.MotionEvent
 import android.widget.Button
 import android.widget.SeekBar
 import android.widget.FrameLayout
@@ -58,6 +59,72 @@ class EpubReaderActivity : FragmentActivity() {
     private var tocLinks: List<Link> = emptyList()
     private var progressKey: String? = null
     private var legacyProgressKey: String? = null
+
+    private var immersiveReadingMode = false
+    private var touchStartedInsideReader = false
+    private var touchDownX = 0f
+    private var touchDownY = 0f
+
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        val handled = super.dispatchTouchEvent(event)
+
+        if (::container.isInitialized) {
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    val location = IntArray(2)
+                    container.getLocationOnScreen(location)
+
+                    touchDownX = event.rawX
+                    touchDownY = event.rawY
+
+                    touchStartedInsideReader =
+                        event.rawX >= location[0] &&
+                        event.rawX <= location[0] + container.width &&
+                        event.rawY >= location[1] &&
+                        event.rawY <= location[1] + container.height
+                }
+
+                MotionEvent.ACTION_UP -> {
+                    val dx = event.rawX - touchDownX
+                    val dy = event.rawY - touchDownY
+
+                    if (
+                        touchStartedInsideReader &&
+                        dx * dx + dy * dy < 24f * 24f
+                    ) {
+                        toggleImmersiveReadingMode()
+                    }
+
+                    touchStartedInsideReader = false
+                }
+
+                MotionEvent.ACTION_CANCEL -> {
+                    touchStartedInsideReader = false
+                }
+            }
+        }
+
+        return handled
+    }
+
+    private fun toggleImmersiveReadingMode() {
+        immersiveReadingMode = !immersiveReadingMode
+
+        toolbar.visibility =
+            if (immersiveReadingMode) View.GONE else View.VISIBLE
+
+        val controller =
+            WindowInsetsControllerCompat(window, window.decorView)
+
+        controller.systemBarsBehavior =
+            WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+
+        if (immersiveReadingMode) {
+            controller.hide(WindowInsetsCompat.Type.systemBars())
+        } else {
+            controller.show(WindowInsetsCompat.Type.systemBars())
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -122,7 +189,7 @@ class EpubReaderActivity : FragmentActivity() {
             LinearLayout.LayoutParams.WRAP_CONTENT
         ))
         status = TextView(this).apply {
-            text = "Opening EPUB…"
+            text = "Opening…"
             textSize = 16f
             setPadding(24, 20, 24, 20)
         }
@@ -139,12 +206,6 @@ class EpubReaderActivity : FragmentActivity() {
             LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
         ))
         setContentView(root)
-
-        if (savedInstanceState != null) {
-            // Keep the existing single-instance behavior during Activity recreation.
-            finish()
-            return
-        }
 
         lifecycleScope.launch {
             try {

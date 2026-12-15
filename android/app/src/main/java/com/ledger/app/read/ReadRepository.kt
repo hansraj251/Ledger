@@ -1,6 +1,16 @@
 package com.ledger.app.read
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import android.util.LruCache
+import java.util.concurrent.ConcurrentHashMap
 
 import com.ledger.app.cloudgroup.CloudSupabaseClient
 
@@ -114,45 +124,117 @@ class ReadRepository {
 
     private val json = Json { ignoreUnknownKeys = true }
 
+    private val coverLocks = ConcurrentHashMap<String, Mutex>()
+    private val coverMemoryCache = object : LruCache<String, Bitmap>(8 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
+    }
+
+    private val catalogueRefreshIntervalMs = 15 * 60 * 1000L
+    private val favoritesRefreshIntervalMs = 15 * 60 * 1000L
+
     fun hasOnlineAccount(): Boolean = client.auth.currentUserOrNull() != null
 
-    suspend fun getPublishedBooks(context: Context): List<ReadBook> {
+    /** Returns the last locally stored catalogue without making a network request. */
+    fun getCachedPublishedBooks(context: Context): List<ReadBook> = getCachedBooks(context)
 
+    /** Fetches the latest catalogue in the background and persists the new snapshot. */
+    suspend fun refreshPublishedBooks(
+        context: Context,
+        force: Boolean = false
+    ): List<ReadBook> {
         val cached = getCachedBooks(context)
-
-        check(client.auth.currentUserOrNull() != null || cached.isNotEmpty()) {
-
+        check(hasOnlineAccount() || cached.isNotEmpty()) {
             "Please connect your Ledger Online account to browse the reading library."
-
         }
-
         if (!hasOnlineAccount()) return cached
 
-        return try {
+        val prefs = favoritePrefs(context)
+        val lastRefresh = prefs.getLong("published_books_last_refresh", 0L)
+        val cacheIsFresh = cached.isNotEmpty() &&
+            System.currentTimeMillis() - lastRefresh < catalogueRefreshIntervalMs
+        if (!force && cacheIsFresh) return cached
 
-            val latest = client.from("read_book_catalogue").select {
+        val latest = client.from("read_book_catalogue").select {
+            order("display_order", Order.ASCENDING)
+            order("published_at", Order.DESCENDING)
+        }.decodeList<ReadBook>()
 
-                order("display_order", Order.ASCENDING)
-
-                order("published_at", Order.DESCENDING)
-
-            }.decodeList<ReadBook>()
-
-            favoritePrefs(context).edit()
-
-                .putString("published_books_cache", json.encodeToString(latest))
-
-                .apply()
-
-            latest
-
-        } catch (t: Throwable) {
-
-            if (cached.isNotEmpty()) cached else throw t
-
-        }
-
+        prefs.edit()
+            .putString("published_books_cache", json.encodeToString(latest))
+            .putLong("published_books_last_refresh", System.currentTimeMillis())
+            .apply()
+        return latest
     }
+
+    /**
+     * Persistent disk + small memory cache. Per-cover mutex prevents duplicate signed-URL
+     * requests when LazyColumn items are composed concurrently or rapidly recycled.
+     */
+    suspend fun getCachedCoverBitmap(context: Context, book: ReadBook): Bitmap? =
+        withContext(Dispatchers.IO) {
+            val coverPath = book.coverPath?.takeIf { it.isNotBlank() } ?: return@withContext null
+            val key = java.security.MessageDigest.getInstance("SHA-256")
+                .digest("${book.id}|$coverPath".toByteArray())
+                .joinToString("") { "%02x".format(it) }
+
+            synchronized(coverMemoryCache) {
+                coverMemoryCache.get(key)
+            }?.let { return@withContext it }
+
+            val lock = coverLocks.computeIfAbsent(key) { Mutex() }
+            lock.lock()
+            try {
+                synchronized(coverMemoryCache) {
+                    coverMemoryCache.get(key)
+                }?.let { return@withContext it }
+
+                // Persistent internal storage: unlike cacheDir, Android does not
+                // routinely evict these files under storage pressure.
+                val directory = File(context.filesDir, "read_book_covers").apply { mkdirs() }
+                val cachedFile = File(directory, "$key.img")
+
+                if (cachedFile.exists() && cachedFile.length() > 0L) {
+                    BitmapFactory.decodeFile(cachedFile.absolutePath)?.let { bitmap ->
+                        synchronized(coverMemoryCache) { coverMemoryCache.put(key, bitmap) }
+                        return@withContext bitmap
+                    }
+                    cachedFile.delete()
+                }
+
+                val tempFile = File(directory, "$key.tmp")
+                try {
+                    val signedUrl = getCoverUrl(book.id)
+                    val connection = (URL(signedUrl).openConnection() as HttpURLConnection).apply {
+                        connectTimeout = 10_000
+                        readTimeout = 15_000
+                        instanceFollowRedirects = true
+                    }
+                    try {
+                        val responseCode = connection.responseCode
+                        check(responseCode in 200..299) {
+                            "Cover download failed (HTTP $responseCode)."
+                        }
+                        connection.inputStream.use { input ->
+                            tempFile.outputStream().use { output -> input.copyTo(output) }
+                        }
+                    } finally {
+                        connection.disconnect()
+                    }
+                    if (!tempFile.renameTo(cachedFile)) {
+                        tempFile.copyTo(cachedFile, overwrite = true)
+                        tempFile.delete()
+                    }
+                    BitmapFactory.decodeFile(cachedFile.absolutePath)?.also { bitmap ->
+                        synchronized(coverMemoryCache) { coverMemoryCache.put(key, bitmap) }
+                    }
+                } catch (_: Throwable) {
+                    tempFile.delete()
+                    null
+                }
+            } finally {
+                lock.unlock()
+            }
+        }
 
     private fun getCachedBooks(context: Context): List<ReadBook> =
 
@@ -186,15 +268,18 @@ class ReadRepository {
 
             ?: error("Please connect your Ledger Online account to sync favorites.")
 
+        val prefs = favoritePrefs(context)
+        val cachedIds = getCachedFavoriteIds(context)
+        val pendingBeforeSync = prefs.getStringSet("pending_$userId", emptySet()).orEmpty()
+        val lastRefresh = prefs.getLong("favorites_last_refresh_$userId", 0L)
+        val cacheIsFresh = System.currentTimeMillis() - lastRefresh < favoritesRefreshIntervalMs
+        if (pendingBeforeSync.isEmpty() && cacheIsFresh) return cachedIds
+
         val rows = client.from("read_book_favorites").select {
-
             filter { eq("user_id", userId) }
-
         }.decodeList<ReadBookFavorite>()
 
         val ids = rows.map { it.bookId }.toMutableSet()
-
-        val prefs = favoritePrefs(context)
 
         val pending = prefs.getStringSet("pending_$userId", emptySet()).orEmpty().toSet()
 
@@ -207,6 +292,7 @@ class ReadRepository {
         }
 
         saveCachedFavoriteIds(context, userId, ids)
+        prefs.edit().putLong("favorites_last_refresh_$userId", System.currentTimeMillis()).apply()
 
         pending.forEach { entry ->
 

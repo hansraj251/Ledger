@@ -10,7 +10,6 @@ import android.content.Intent
 
 import android.net.Uri
 
-import android.graphics.BitmapFactory
 
 import androidx.compose.foundation.Image
 
@@ -146,11 +145,8 @@ import androidx.compose.ui.unit.dp
 
 import kotlinx.coroutines.CancellationException
 
-import kotlinx.coroutines.Dispatchers
 
-import kotlinx.coroutines.withContext
 
-import java.net.URL
 
 import kotlinx.coroutines.launch
 
@@ -184,13 +180,15 @@ fun ReadScreen(
 
     var query by rememberSaveable { mutableStateOf("") }
 
-    var books by remember { mutableStateOf<List<ReadBook>>(emptyList()) }
+    val initialCachedBooks = remember { repository.getCachedPublishedBooks(context) }
 
-    var loading by rememberSaveable { mutableStateOf(true) }
+    var books by remember { mutableStateOf(initialCachedBooks) }
+
+    var loading by rememberSaveable { mutableStateOf(initialCachedBooks.isEmpty()) }
 
     var error by rememberSaveable { mutableStateOf<String?>(null) }
 
-    var reloadKey by rememberSaveable { mutableStateOf(0) }
+    var reloadKey by remember { mutableStateOf(0) }
 
     var openingBookId by remember { mutableStateOf<String?>(null) }
 
@@ -257,29 +255,29 @@ fun ReadScreen(
     }
 
     LaunchedEffect(reloadKey) {
-
-        loading = true
-
-        error = null
-
-        try {
-
-            books = repository.getPublishedBooks(context)
-
-        } catch (cancelled: CancellationException) {
-
-            throw cancelled
-
-        } catch (t: Throwable) {
-
-            error = readConnectionMessage(t, repository.hasOnlineAccount())
-
-        } finally {
-
+        // Always paint the local snapshot first. The repository contacts Supabase only
+        // when the 15-minute catalogue cache expires, or when the user explicitly retries.
+        val cached = repository.getCachedPublishedBooks(context)
+        if (cached.isNotEmpty()) {
+            books = cached
             loading = false
-
+            error = null
+        } else {
+            loading = true
+            error = null
         }
 
+        try {
+            val latest = repository.refreshPublishedBooks(context, force = reloadKey > 0)
+            books = latest
+            error = null
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (t: Throwable) {
+            if (cached.isEmpty()) error = readConnectionMessage(t, repository.hasOnlineAccount())
+        } finally {
+            loading = false
+        }
     }
 
     LaunchedEffect(initialBookId, loading, books) {
@@ -664,25 +662,9 @@ fun ReadScreen(
 
                                     } else {
 
-                                        withContext(Dispatchers.IO) {
-
-                                            runCatching {
-
-                                                val coverUrl = repository.getCoverUrl(book.id)
-
-                                                val connection = URL(coverUrl).openConnection().apply {
-
-                                                    connectTimeout = 10_000
-
-                                                    readTimeout = 15_000
-
-                                                }
-
-                                                connection.getInputStream().use { BitmapFactory.decodeStream(it) }
-
-                                            }.getOrNull()
-
-                                        }
+                                        runCatching {
+                                            repository.getCachedCoverBitmap(context, book)
+                                        }.getOrNull()
 
                                     }
 

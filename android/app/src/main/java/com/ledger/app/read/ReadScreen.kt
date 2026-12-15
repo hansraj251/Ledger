@@ -52,6 +52,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 
 import androidx.compose.foundation.lazy.LazyColumn
+import kotlinx.coroutines.flow.collect
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.foundation.lazy.rememberLazyListState
 
 import androidx.compose.foundation.lazy.items
 
@@ -183,6 +186,7 @@ fun ReadScreen(
     val initialCachedBooks = remember { repository.getCachedPublishedBooks(context) }
 
     var books by remember { mutableStateOf(initialCachedBooks) }
+    var visibleBookCount by rememberSaveable { mutableStateOf(10) }
 
     var loading by rememberSaveable { mutableStateOf(initialCachedBooks.isEmpty()) }
 
@@ -274,7 +278,7 @@ fun ReadScreen(
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (t: Throwable) {
-            if (cached.isEmpty()) error = readConnectionMessage(t, repository.hasOnlineAccount())
+            if (cached.isEmpty() || reloadKey > 0) error = readConnectionMessage(t, repository.hasOnlineAccount())
         } finally {
             loading = false
         }
@@ -346,7 +350,12 @@ fun ReadScreen(
 
     if (showAdmin && isAdmin) {
 
-        ReadAdminScreen(onBack = { showAdmin = false })
+        ReadAdminScreen(
+            onBack = {
+                showAdmin = false
+                reloadKey += 1
+            }
+        )
 
         return
 
@@ -364,6 +373,32 @@ fun ReadScreen(
 
     }
 
+
+    // Search uses the full catalogue; only rendering is batched.
+    val displayedBooks = filteredBooks.take(visibleBookCount)
+    val listState = rememberLazyListState()
+
+    LaunchedEffect(query, showFavoritesOnly, selectedCategories, books) {
+        visibleBookCount = 10
+        listState.scrollToItem(0)
+    }
+
+    LaunchedEffect(listState, visibleBookCount, filteredBooks.size) {
+        snapshotFlow {
+            listState.layoutInfo.visibleItemsInfo.map { it.key }
+        }.collect { visibleKeys ->
+            val lastVisibleBookIndex = displayedBooks.indexOfLast { book ->
+                visibleKeys.contains(book.id)
+            }
+            if (
+                lastVisibleBookIndex >= (displayedBooks.size - 4).coerceAtLeast(0) &&
+                displayedBooks.size < filteredBooks.size
+            ) {
+                visibleBookCount = (visibleBookCount + 10).coerceAtMost(filteredBooks.size)
+            }
+        }
+    }
+
     Scaffold(
 
         bottomBar = bottomBar,
@@ -373,6 +408,7 @@ fun ReadScreen(
     ) { padding ->
 
         LazyColumn(
+            state = listState,
 
             modifier = Modifier
 
@@ -610,7 +646,7 @@ fun ReadScreen(
 
             } else {
 
-                items(filteredBooks, key = { it.id }) { book ->
+                items(displayedBooks, key = { it.id }) { book ->
 
                     Card(
 
@@ -1081,7 +1117,19 @@ Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
 
             }
 
-            item { Spacer(Modifier.height(4.dp)) }
+            item {
+                Text(
+                    text = if (displayedBooks.size < filteredBooks.size) {
+                        "Showing ${displayedBooks.size} of ${filteredBooks.size} books"
+                    } else {
+                        "Showing all ${filteredBooks.size} books"
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Spacer(Modifier.height(4.dp))
+            }
 
         }
 

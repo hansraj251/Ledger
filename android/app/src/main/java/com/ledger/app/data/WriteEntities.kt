@@ -43,5 +43,5 @@ interface WriteTaskDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun upsert(task: WriteTaskEntity): Long
     @Query("DELETE FROM write_tasks WHERE id = :id") suspend fun delete(id: Long)
     @Query("SELECT * FROM write_tasks WHERE reminderAt IS NOT NULL") suspend fun reminders(): List<WriteTaskEntity>
-    @Query("UPDATE write_tasks SET isCompleted = :completed WHERE id = :id AND repeatRule = 'Never'") suspend fun setCompleted(id: Long, completed: Boolean)
+    @Query("UPDATE write_tasks SET isCompleted = :completed WHERE id = :id") suspend fun setCompleted(id: Long, completed: Boolean)
 }

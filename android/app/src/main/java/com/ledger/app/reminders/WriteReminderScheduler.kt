@@ -22,36 +22,68 @@ import java.util.Calendar
 object WriteReminderScheduler {
     const val NEVER = "Never"
     private const val CHANNEL = "write_reminders"
-    private fun pending(context: Context, id: Long, type: String, title: String, repeat: String, at: Long, flags: Int): PendingIntent {
+    private fun pending(context: Context, id: Long, type: String, title: String, repeat: String, at: Long, anchorAt: Long, flags: Int): PendingIntent {
         val intent = Intent(context, WriteReminderReceiver::class.java).apply {
-            putExtra("id", id); putExtra("type", type); putExtra("title", title); putExtra("repeat", repeat); putExtra("scheduledAt", at)
+            putExtra("id", id); putExtra("type", type); putExtra("title", title); putExtra("repeat", repeat); putExtra("scheduledAt", at); putExtra("anchorAt", anchorAt)
         }
         return PendingIntent.getBroadcast(context, (if (type == "note") 100000 else 200000) + id.toInt(), intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
     }
-    fun schedule(context: Context, id: Long, type: String, title: String, at: Long?, repeat: String) {
+    fun schedule(context: Context, id: Long, type: String, title: String, at: Long?, repeat: String, anchorAt: Long? = at) {
         cancel(context, id, type)
-        if (at == null || at <= System.currentTimeMillis()) return
+        if (at == null) return
+        val now = System.currentTimeMillis()
+        val anchor = anchorAt ?: at
+        val scheduledAt = if (at > now) at else nextAfter(anchor, repeat, now) ?: return
         val am = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        val pi = pending(context, id, type, title, repeat, at, 0)
-        am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
+        val pi = pending(context, id, type, title, repeat, scheduledAt, anchor, 0)
+        am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, scheduledAt, pi)
     }
     fun cancel(context: Context, id: Long, type: String) {
         val am = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        val pi = pending(context, id, type, "", NEVER, 0L, 0)
+        val pi = pending(context, id, type, "", NEVER, 0L, 0L, 0)
         am.cancel(pi); pi.cancel()
     }
-    fun next(at: Long, repeat: String): Long? {
+    fun next(at: Long, repeat: String): Long? = nextAfter(at, repeat, at)
+
+    fun nextAfterForReceiver(anchorAt: Long, repeat: String, after: Long): Long? = nextAfter(anchorAt, repeat, after)
+
+    private fun nextAfter(anchorAt: Long, repeat: String, after: Long): Long? {
         if (repeat == NEVER) return null
-        val c = Calendar.getInstance().apply { timeInMillis = at }
-        when (repeat) {
-            "Daily" -> c.add(Calendar.DAY_OF_YEAR, 1)
-            "Weekly" -> c.add(Calendar.WEEK_OF_YEAR, 1)
-            "Monthly" -> c.add(Calendar.MONTH, 1)
-            "Yearly" -> c.add(Calendar.YEAR, 1)
-            else -> return null
+        val anchor = Calendar.getInstance().apply { timeInMillis = anchorAt }
+        val candidate = Calendar.getInstance().apply { timeInMillis = anchorAt }
+        var occurrence = 1
+        while (occurrence < 100000) {
+            candidate.timeInMillis = anchorAt
+            when (repeat) {
+                "Daily" -> candidate.add(Calendar.DAY_OF_YEAR, occurrence)
+                "Weekly" -> candidate.add(Calendar.WEEK_OF_YEAR, occurrence)
+                "Monthly" -> {
+                    val targetMonth = Calendar.getInstance().apply {
+                        timeInMillis = anchorAt
+                        set(Calendar.DAY_OF_MONTH, 1)
+                        add(Calendar.MONTH, occurrence)
+                    }
+                    val maxDay = targetMonth.getActualMaximum(Calendar.DAY_OF_MONTH)
+                    targetMonth.set(Calendar.DAY_OF_MONTH, minOf(anchor.get(Calendar.DAY_OF_MONTH), maxDay))
+                    targetMonth.set(Calendar.HOUR_OF_DAY, anchor.get(Calendar.HOUR_OF_DAY))
+                    targetMonth.set(Calendar.MINUTE, anchor.get(Calendar.MINUTE))
+                    targetMonth.set(Calendar.SECOND, anchor.get(Calendar.SECOND))
+                    targetMonth.set(Calendar.MILLISECOND, anchor.get(Calendar.MILLISECOND))
+                    candidate.timeInMillis = targetMonth.timeInMillis
+                }
+                "Yearly" -> {
+                    val targetYear = anchor.get(Calendar.YEAR) + occurrence
+                    candidate.set(Calendar.YEAR, targetYear)
+                    val maxDay = candidate.getActualMaximum(Calendar.DAY_OF_MONTH)
+                    candidate.set(Calendar.DAY_OF_MONTH, minOf(anchor.get(Calendar.DAY_OF_MONTH), maxDay))
+                }
+                else -> return null
+            }
+            if (candidate.timeInMillis > after) return candidate.timeInMillis
+            occurrence++
         }
-        return c.timeInMillis
+        return null
     }
     fun rescheduleAll(context: Context) {
         CoroutineScope(Dispatchers.IO).launch {
@@ -75,9 +107,10 @@ class WriteReminderReceiver : BroadcastReceiver() {
             .setSmallIcon(R.mipmap.ic_launcher).setContentTitle(if (type == "task") "Task reminder" else "Note reminder")
             .setContentText(title.ifBlank { "You have a reminder" }).setAutoCancel(true).build()
         runCatching { NotificationManagerCompat.from(context).notify((if (type == "note") 100000 else 200000) + id.toInt(), notification) }
-        val next = intent.getLongExtra("scheduledAt", 0L).takeIf { it > 0 } ?: System.currentTimeMillis()
-        val nextAt = WriteReminderScheduler.next(next, repeat)
-        if (nextAt != null) WriteReminderScheduler.schedule(context, id, type, title, nextAt, repeat)
+        val scheduledAt = intent.getLongExtra("scheduledAt", 0L).takeIf { it > 0 } ?: System.currentTimeMillis()
+        val anchorAt = intent.getLongExtra("anchorAt", scheduledAt).takeIf { it > 0 } ?: scheduledAt
+        val nextAt = WriteReminderScheduler.nextAfterForReceiver(anchorAt, repeat, scheduledAt)
+        if (nextAt != null) WriteReminderScheduler.schedule(context, id, type, title, nextAt, repeat, anchorAt)
     }
 }
 

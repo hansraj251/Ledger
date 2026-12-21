@@ -1029,6 +1029,15 @@ class ChatRepository(context: Context) {
         return j.str("conversation_id")
     }
 
+    /** Returns the database clock so chat expiry/countdowns do not depend on device clock accuracy. */
+    suspend fun serverTimeMillis(): Long {
+        requireUser()
+        val value = client.postgrest.rpc("chat_get_server_time", buildJsonObject {})
+            .decodeAs<JsonPrimitive>().contentOrNull
+            ?: error("Server time response was empty")
+        return Instant.parse(value).toEpochMilli()
+    }
+
     suspend fun messages(conversationId: String): List<ChatMessage> {
         requireUser()
         val items = client.postgrest.rpc("chat_get_messages", buildJsonObject { put("p_conversation_id", conversationId) })

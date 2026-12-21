@@ -661,6 +661,7 @@ fun ChatScreen(
         var messageSearchOpen by remember(chat.id) { mutableStateOf(false) }
         var messageSearchQuery by remember(chat.id) { mutableStateOf("") }
         var countdownNowMillis by remember(chat.id) { mutableStateOf(System.currentTimeMillis()) }
+        var serverTimeOffsetMillis by remember(chat.id) { mutableStateOf(0L) }
         var retentionDialogOpen by remember(chat.id) { mutableStateOf(false) }
         var retentionLoading by remember(chat.id) { mutableStateOf(false) }
         var retentionSaving by remember(chat.id) { mutableStateOf(false) }
@@ -669,9 +670,32 @@ fun ChatScreen(
         var canChangeRetention by remember(chat.id) { mutableStateOf(false) }
 
         LaunchedEffect(chat.id) {
+            // Calibrate against the database clock. Use the request midpoint to reduce
+            // network-latency bias, then refresh periodically to handle clock drift.
+            suspend fun refreshServerClockOffset() {
+                try {
+                    val requestStartedAt = System.currentTimeMillis()
+                    val serverNowMillis = repository.serverTimeMillis()
+                    val requestFinishedAt = System.currentTimeMillis()
+                    val estimatedLocalMidpoint = requestStartedAt +
+                        (requestFinishedAt - requestStartedAt) / 2L
+                    serverTimeOffsetMillis = serverNowMillis - estimatedLocalMidpoint
+                    countdownNowMillis = System.currentTimeMillis() + serverTimeOffsetMillis
+                } catch (_: Exception) {
+                    // Keep the last known offset (or local time on first failure).
+                }
+            }
+
+            refreshServerClockOffset()
+            var lastClockSyncAt = System.currentTimeMillis()
             while (isActive) {
                 delay(1_000)
-                countdownNowMillis = System.currentTimeMillis()
+                val localNow = System.currentTimeMillis()
+                if (localNow - lastClockSyncAt >= 30_000L) {
+                    refreshServerClockOffset()
+                    lastClockSyncAt = localNow
+                }
+                countdownNowMillis = System.currentTimeMillis() + serverTimeOffsetMillis
                 if (messages.any { message ->
                         chatExpiryMillis(message.expiresAt)?.let { it <= countdownNowMillis } == true
                     }

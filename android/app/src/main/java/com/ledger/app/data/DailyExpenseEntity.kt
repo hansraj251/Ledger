@@ -10,6 +10,7 @@ data class DailyExpenseEntity(
     val amount: Double,
     val category: String,
     val note: String = "",
+    val quantity: String = "",
     val expenseDate: Long = System.currentTimeMillis(),
     val createdAt: Long = System.currentTimeMillis()
 )

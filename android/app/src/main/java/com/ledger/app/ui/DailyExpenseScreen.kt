@@ -2297,7 +2297,7 @@ var isReportLimitReached by remember { mutableStateOf(false) }
                 showExpenseDialog = false
             },
             onExpenseDataChanged = onExpenseDataChanged,
-            onSave = { amount, category, note, date ->
+            onSave = { amount, category, note, date, quantity ->
                 val old = editingExpense
                 scope.launch {
                     if (old == null && !isPremium) {
@@ -2317,6 +2317,7 @@ var isReportLimitReached by remember { mutableStateOf(false) }
                                     amount = amount,
                                     category = category,
                                     note = note.trim(),
+                                    quantity = quantity,
                                     expenseDate = date
                                 )
                             )
@@ -2326,6 +2327,7 @@ var isReportLimitReached by remember { mutableStateOf(false) }
                                     amount = amount,
                                     category = category,
                                     note = note.trim(),
+                                    quantity = quantity,
                                     expenseDate = date
                                 )
                             )
@@ -2578,7 +2580,7 @@ private fun ExpenseEditorDialog(
     onDismiss: () -> Unit,
     onDelete: () -> Unit,
     onExpenseDataChanged: () -> Unit,
-    onSave: (Double, String, String, Long) -> Unit
+    onSave: (Double, String, String, Long, String) -> Unit
 ) {
     val context = LocalContext.current
     val categoryPrefs = remember(context) {
@@ -2711,12 +2713,15 @@ private fun ExpenseEditorDialog(
         mutableStateOf(
             if (initial != null) {
                 // Edit mode: restore quantity only from this expense's own saved note.
+                val savedQuantity = initial.quantity.trim()
+                if (savedQuantity.isNotBlank()) savedQuantity else {
                 val savedNote = initial.note?.trim().orEmpty()
                 Regex("""^([0-9]+(?:[.,][0-9]+)?)\s+.+$""")
                     .find(savedNote)
                     ?.groupValues
                     ?.get(1)
                     ?: ""
+                }
             } else {
                 // Add mode: keep the last-used quantity.
                 categoryPrefs.getString("calculator_last_quantity", "") ?: ""
@@ -3112,7 +3117,7 @@ private fun ExpenseEditorDialog(
                             if (parsed == null || !parsed.isFinite() || parsed <= 0.0) {
                                 error = "Enter a valid amount greater than zero."
                             } else {
-                                onSave(parsed, category, note, date)
+                                onSave(parsed, category, note, date, quantity.trim())
                             }
                         },
                         modifier = Modifier.weight(1f),
@@ -3935,6 +3940,10 @@ private fun ExpenseCategoryChartScreen(
     }
 }
 
+private fun formatExpenseQuantity(value: Double): String {
+    return java.math.BigDecimal.valueOf(value).stripTrailingZeros().toPlainString()
+}
+
 private fun createDailyExpenseReportPdf(
     context: android.content.Context,
     expenses: List<DailyExpenseEntity>,
@@ -3947,10 +3956,18 @@ private fun createDailyExpenseReportPdf(
             .thenByDescending { it.id }
     )
     val total = ordered.sumOf { it.amount }
+    val categoryPrefs = context.getSharedPreferences("daily_expense_categories", android.content.Context.MODE_PRIVATE)
     val categorySummaries = ordered
         .groupBy { it.category.ifBlank { "Uncategorized" } }
         .map { (category, items) ->
-            Triple(category, items.size, items.sumOf { it.amount })
+            val totalQuantity = items.sumOf { expense ->
+                val stored = expense.quantity.trim().replace(",", "").toDoubleOrNull()
+                val legacy = Regex("""^([0-9]+(?:[.,][0-9]+)?)\s+.+$""").find(expense.note.trim())?.groupValues?.get(1)?.replace(",", "")?.toDoubleOrNull()
+                (stored ?: legacy ?: 0.0)
+            }
+            val quantityType = categoryPrefs.getString("quantity_type:$category", "Unit") ?: "Unit"
+            val displayType = quantityType.substringBefore(" (").trim()
+            Triple(category, formatExpenseQuantity(totalQuantity) + " " + displayType, items.sumOf { it.amount })
         }
         .sortedByDescending { it.third }
 
@@ -4070,7 +4087,7 @@ private fun createDailyExpenseReportPdf(
             y += 20f
 
             val summaryWidths = listOf(220f, 130f, 173f)
-            val summaryHeaders = listOf("Category", "No. of Expenses", "Total Amount")
+            val summaryHeaders = listOf("Category", "Quantity", "Total Amount")
 
             fun drawSummaryRow(cells: List<String>, header: Boolean = false, totalRow: Boolean = false) {
                 val height = 25f
@@ -4107,13 +4124,13 @@ private fun createDailyExpenseReportPdf(
             }
 
             drawSummaryRow(summaryHeaders, header = true)
-            categorySummaries.forEach { (category, count, amount) ->
+            categorySummaries.forEach { (category, quantity, amount) ->
                 drawSummaryRow(
-                    listOf(category, count.toString(), CurrencySettings.format(amount))
+                    listOf(category, quantity, CurrencySettings.format(amount))
                 )
             }
             drawSummaryRow(
-                listOf("Grand Total", ordered.size.toString(), CurrencySettings.format(total)),
+                listOf("Grand Total", "—", CurrencySettings.format(total)),
                 totalRow = true
             )
             y += 12f

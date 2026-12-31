@@ -10,6 +10,8 @@ import android.content.Intent
 
 import android.net.Uri
 
+import java.util.Locale
+
 
 import androidx.compose.foundation.Image
 
@@ -22,6 +24,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.background
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 
 import androidx.compose.foundation.border
 
@@ -145,6 +148,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 
 import kotlinx.coroutines.CancellationException
 
@@ -194,8 +198,30 @@ fun ReadScreen(
 
     var reloadKey by remember { mutableStateOf(0) }
 
-    val readTabs = listOf("India", "World", "Business", "Technology", "Sports", "Books")
-    var selectedReadTab by rememberSaveable { mutableStateOf("Books") }
+    val supportedCountries = listOf(
+        "IN" to "India", "US" to "USA", "GB" to "UK", "CA" to "Canada",
+        "AU" to "Australia", "NZ" to "New Zealand", "SG" to "Singapore",
+        "AE" to "UAE", "PK" to "Pakistan", "BD" to "Bangladesh"
+    )
+    val countryPrefs = remember {
+        context.getSharedPreferences("read_news_settings", android.content.Context.MODE_PRIVATE)
+    }
+    var selectedCountryCode by rememberSaveable {
+        mutableStateOf(countryPrefs.getString("selected_country", "IN") ?: "IN")
+    }
+    val selectedCountryName = supportedCountries.firstOrNull { it.first == selectedCountryCode }?.second ?: "India"
+    val countryNewsTab = selectedCountryName
+    val readTabs = listOf(countryNewsTab, "World", "Business", "Tech", "Sports", "Books")
+    var selectedReadTab by rememberSaveable { mutableStateOf("India") }
+    var showCountryPicker by rememberSaveable { mutableStateOf(false) }
+    var countryLongPressMode by rememberSaveable {
+        mutableStateOf(countryPrefs.getBoolean("country_long_press_mode", false))
+    }
+    LaunchedEffect(countryNewsTab) {
+        if (selectedReadTab == "India" || supportedCountries.any { it.second == selectedReadTab }) {
+            selectedReadTab = countryNewsTab
+        }
+    }
     var newsArticles by remember { mutableStateOf<List<ReadNewsArticle>>(emptyList()) }
     var newsLoading by remember { mutableStateOf(false) }
     var newsRefresh by remember { mutableStateOf(0) }
@@ -206,7 +232,7 @@ fun ReadScreen(
             newsLoading = true
             newsError = null
             try {
-                newsArticles = ReadNewsRepository.fetch(selectedReadTab)
+                newsArticles = ReadNewsRepository.fetch(if (selectedReadTab == countryNewsTab) "India" else if (selectedReadTab == "Tech") "Technology" else selectedReadTab, selectedCountryCode)
             } catch (t: Throwable) {
                 newsError = t.message ?: "Unable to load news. Check your internet connection."
                 newsArticles = emptyList()
@@ -460,11 +486,28 @@ fun ReadScreen(
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(if (active) Color(0xFF315D9B) else Color.White)
                                 .border(1.dp, if (active) Color(0xFF315D9B) else Color(0xFFE1E5ED), RoundedCornerShape(12.dp))
-                                .clickable { selectedReadTab = tab }
-                                .padding(horizontal = 4.dp, vertical = 12.dp),
+                                .combinedClickable(
+                                    onClick = {
+                                        if (tab == countryNewsTab) {
+                                            if (countryLongPressMode) {
+                                                selectedReadTab = countryNewsTab
+                                            } else {
+                                                showCountryPicker = true
+                                            }
+                                        } else {
+                                            selectedReadTab = tab
+                                        }
+                                    },
+                                    onLongClick = {
+                                        if (tab == countryNewsTab) showCountryPicker = true
+                                    }
+                                )
+                                .padding(horizontal = 1.dp, vertical = 8.dp),
                             color = if (active) Color.White else Color(0xFF465266),
-                            style = MaterialTheme.typography.labelSmall,
+                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 9.sp),
                             fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                            maxLines = 1,
+                            softWrap = false,
                             textAlign = androidx.compose.ui.text.style.TextAlign.Center
                         )
                     }
@@ -1246,6 +1289,54 @@ Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
 
         }
 
+    }
+
+    if (showCountryPicker) {
+        Dialog(onDismissRequest = { showCountryPicker = false }) {
+            Surface(shape = RoundedCornerShape(22.dp), color = Color.White) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text("Choose news country", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            "Long press to change country",
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        androidx.compose.material3.Switch(
+                            checked = countryLongPressMode,
+                            onCheckedChange = {
+                                countryLongPressMode = it
+                                countryPrefs.edit()
+                                    .putBoolean("country_long_press_mode", it)
+                                    .apply()
+                            }
+                        )
+                    }
+
+                    supportedCountries.forEach { (code, name) ->
+                        Text(
+                            text = if (code == selectedCountryCode) "✓  $name" else name,
+                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+                                .clickable {
+                                    selectedCountryCode = code
+                                    countryPrefs.edit().putString("selected_country", code).apply()
+                                    selectedReadTab = name
+                                    showCountryPicker = false
+                                    newsRefresh++
+                                }.padding(horizontal = 12.dp, vertical = 10.dp),
+                            color = if (code == selectedCountryCode) Color(0xFF315D9B) else Color(0xFF202938)
+                        )
+                    }
+                }
+            }
+        }
     }
 
     if (showCategoryDialog) {

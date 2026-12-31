@@ -17,16 +17,20 @@ data class ReadNewsArticle(
 )
 
 object ReadNewsRepository {
-    private val feedUrls = mapOf(
-        "India" to "https://news.google.com/rss/headlines/section/topic/NATION?hl=en-IN&gl=IN&ceid=IN:en",
-        "World" to "https://news.google.com/rss/headlines/section/topic/WORLD?hl=en-IN&gl=IN&ceid=IN:en",
-        "Business" to "https://news.google.com/rss/headlines/section/topic/BUSINESS?hl=en-IN&gl=IN&ceid=IN:en",
-        "Technology" to "https://news.google.com/rss/headlines/section/topic/TECHNOLOGY?hl=en-IN&gl=IN&ceid=IN:en",
-        "Sports" to "https://news.google.com/rss/headlines/section/topic/SPORTS?hl=en-IN&gl=IN&ceid=IN:en"
+    private val topics = mapOf(
+        "India" to "NATION",
+        "World" to "WORLD",
+        "Business" to "BUSINESS",
+        "Technology" to "TECHNOLOGY",
+        "Sports" to "SPORTS"
     )
 
-    suspend fun fetch(category: String): List<ReadNewsArticle> = withContext(Dispatchers.IO) {
-        val feed = feedUrls[category] ?: return@withContext emptyList()
+    suspend fun fetch(category: String, countryCode: String = "IN", languageCode: String = "en"): List<ReadNewsArticle> =
+        withContext(Dispatchers.IO) {
+            val topic = topics[category] ?: return@withContext emptyList()
+            val country = countryCode.uppercase().ifBlank { "IN" }
+            val language = languageCode.lowercase().ifBlank { "en" }
+            val feed = "https://news.google.com/rss/headlines/section/topic/$topic?hl=$language-$country&gl=$country&ceid=$country:$language"
         val connection = (URL(feed).openConnection() as HttpURLConnection).apply {
             connectTimeout = 12000
             readTimeout = 15000

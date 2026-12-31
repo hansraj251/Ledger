@@ -322,15 +322,17 @@ fun LedgerBottomNavigation(
                     editor.putBoolean("show_play", prefs.getBoolean("show_play", true))
                 }
                 editor.putBoolean("show_play", true)
+                editor.putBoolean("show_home", true)
                 editor.putBoolean("show_ledger", true)
                 editor.putBoolean("show_business", true)
                 editor.putString("footer_order", "home,ledger,business,expenses,chat,calculate,write,play,property,feature,read")
                 editor.putBoolean("footer_settings_initialized_v2", true)
                 editor.apply()
             }
-            if (!prefs.contains("show_ledger") || !prefs.contains("show_business") ||
+            if (!prefs.contains("show_home") || !prefs.contains("show_ledger") || !prefs.contains("show_business") ||
                 !prefs.contains("show_feature") || !prefs.contains("show_read")) {
                 prefs.edit()
+                    .putBoolean("show_home", prefs.getBoolean("show_home", true))
                     .putBoolean("show_ledger", prefs.getBoolean("show_ledger", true))
                     .putBoolean("show_business", prefs.getBoolean("show_business", true))
                     .putBoolean("show_feature", prefs.getBoolean("show_feature", true))
@@ -340,6 +342,7 @@ fun LedgerBottomNavigation(
         }
     }
     val defaultFooterOrder = listOf("home", "ledger", "business", "expenses", "chat", "calculate", "write", "play", "property", "feature", "read")
+    var showHome by remember { mutableStateOf(preferences.getBoolean("show_home", true)) }
     var showExpense by remember { mutableStateOf(preferences.getBoolean("show_expense", true)) }
     var showWrite by remember { mutableStateOf(preferences.getBoolean("show_write", true)) }
     var showCalculate by remember { mutableStateOf(preferences.getBoolean("show_calculate", true)) }
@@ -374,7 +377,7 @@ fun LedgerBottomNavigation(
 
     val sectionDestinations = footerOrder.filter { destination ->
         when (destination) {
-            "home" -> true
+            "home" -> showHome
             "chat" -> showChat
             "expenses" -> showExpense
             "write" -> showWrite
@@ -389,21 +392,7 @@ fun LedgerBottomNavigation(
         }
     }
 
-    // When Feature is enabled, Settings appears only while Feature is selected.
-    // When Feature is disabled, Settings takes Feature's saved footer position.
-    val destinations = if (showFeature && selectedTab == "feature" || !showFeature) {
-        sectionDestinations.toMutableList().apply {
-            val featurePosition = footerOrder.indexOf("feature")
-            val insertAt = if (featurePosition >= 0) {
-                footerOrder.take(featurePosition).count { it in sectionDestinations }
-            } else {
-                size
-            }
-            add(insertAt.coerceIn(0, size), "settings")
-        }
-    } else {
-        sectionDestinations
-    }
+    val destinations = sectionDestinations
 
     val selectedColor = if (isPremium) Color(0xFFB8862B) else Color(0xFF1976D2)
     val indicatorColor = if (isPremium) Color(0xFFFFF0C2) else Color(0xFFE3F2FD)
@@ -612,7 +601,7 @@ fun LedgerBottomNavigation(
         }
         val sectionEnabled: (String) -> Boolean = { section ->
             when (section) {
-                "home" -> true
+                "home" -> showHome
                 "feature" -> showFeature
                 "ledger" -> showLedger
                 "business" -> showBusiness
@@ -739,11 +728,19 @@ fun LedgerBottomNavigation(
                                         Column(Modifier.weight(1f).padding(vertical = 5.dp)) {
                                             Text(sectionLabel(section), fontWeight = FontWeight.Medium, color = Color(0xFF172033), fontSize = 14.sp)
                                         }
-                                        if (section != "home") {
-                                            androidx.compose.material3.Switch(
-                                                checked = sectionEnabled(section),
-                                                onCheckedChange = { enabled ->
+                                        androidx.compose.material3.Switch(
+                                            checked = sectionEnabled(section),
+                                            onCheckedChange = { enabled ->
+                                                val enabledCount = footerOrder.count { sectionEnabled(it) }
+                                                if (!enabled && enabledCount <= 1) {
+                                                    android.widget.Toast.makeText(
+                                                        context,
+                                                        "At least one footer section must remain enabled.",
+                                                        android.widget.Toast.LENGTH_SHORT
+                                                    ).show()
+                                                } else {
                                                     when (section) {
+                                                        "home" -> { showHome = enabled; preferences.edit().putBoolean("show_home", enabled).apply() }
                                                         "ledger" -> { showLedger = enabled; preferences.edit().putBoolean("show_ledger", enabled).apply() }
                                                         "business" -> { showBusiness = enabled; preferences.edit().putBoolean("show_business", enabled).apply() }
                                                         "chat" -> { showChat = enabled; preferences.edit().putBoolean("show_chat", enabled).apply() }
@@ -761,8 +758,8 @@ fun LedgerBottomNavigation(
                                                         preferences.edit().putString("default_opening_section", fallbackSection).apply()
                                                     }
                                                 }
-                                            )
-                                        }
+                                            }
+                                        )
                                         androidx.compose.material3.IconButton(
                                             modifier = Modifier.size(36.dp),
                                             onClick = {
@@ -817,8 +814,8 @@ fun LedgerBottomNavigation(
         }
         val pickerSections = footerOrder.filter { section ->
             when (section) {
-                "home" -> true
-        "feature" -> showFeature
+                "home" -> showHome
+                "feature" -> showFeature
                 "ledger" -> showLedger
                 "business" -> showBusiness
                 "expenses" -> showExpense

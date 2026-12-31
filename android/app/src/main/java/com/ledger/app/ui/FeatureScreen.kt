@@ -281,10 +281,12 @@ fun FeatureScreen(
     onBusinessClick: () -> Unit = {},
     onPropertyClick: () -> Unit = {},
     onReadClick: () -> Unit = {},
+    onSettingsClick: () -> Unit = {},
     isPremium: Boolean
 ) {
     var query by rememberSaveable { mutableStateOf("") }
     var expandedFeatureId by rememberSaveable { mutableStateOf<String?>(null) }
+    var openSettingsRequest by remember { mutableStateOf(false) }
 
     val filteredFeatures = remember(query) {
         val normalized = query.trim()
@@ -312,26 +314,41 @@ fun FeatureScreen(
                     .padding(top = 6.dp)
                     .padding(horizontal = 8.dp, vertical = 8.dp)
             ) {
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = { query = it },
-                    modifier = Modifier.fillMaxWidth().height(60.dp),
-                    singleLine = true,
-                    shape = RoundedCornerShape(16.dp),
-                    placeholder = { Text("Search features", color = Color(0xFF98A2B3)) },
-                    leadingIcon = {
-                        Text("⌕", color = Color(0xFF667085), fontSize = 24.sp)
-                    },
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = Color(0xFF172033),
-                        unfocusedTextColor = Color(0xFF172033),
-                        focusedContainerColor = Color.White,
-                        unfocusedContainerColor = Color.White,
-                        focusedBorderColor = Color(0xFFB8C7DD),
-                        unfocusedBorderColor = Color(0xFFE4E9F0),
-                        cursorColor = Color(0xFF2563EB)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        modifier = Modifier.weight(1f).height(60.dp),
+                        singleLine = true,
+                        shape = RoundedCornerShape(16.dp),
+                        placeholder = { Text("Search features", color = Color(0xFF98A2B3)) },
+                        leadingIcon = {
+                            Text("⌕", color = Color(0xFF667085), fontSize = 24.sp)
+                        },
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = Color(0xFF172033),
+                            unfocusedTextColor = Color(0xFF172033),
+                            focusedContainerColor = Color.White,
+                            unfocusedContainerColor = Color.White,
+                            focusedBorderColor = Color(0xFFB8C7DD),
+                            unfocusedBorderColor = Color(0xFFE4E9F0),
+                            cursorColor = Color(0xFF2563EB)
+                        )
                     )
-                )
+                    androidx.compose.material3.IconButton(
+                        onClick = { openSettingsRequest = true },
+                        modifier = Modifier.size(48.dp)
+                    ) {
+                        Text(
+                            text = "⚙",
+                            color = Color(0xFF344054),
+                            fontSize = 24.sp
+                        )
+                    }
+                }
             }
         },
         bottomBar = {
@@ -349,7 +366,9 @@ fun FeatureScreen(
                 onLedgerClick = onLedgerClick,
                 onBusinessClick = onBusinessClick,
                 onPropertyClick = onPropertyClick,
-                onReadClick = onReadClick
+                onReadClick = onReadClick,
+                openFooterSettings = openSettingsRequest,
+                onFooterSettingsRequestHandled = { openSettingsRequest = false }
             )
         }
     ) { padding ->

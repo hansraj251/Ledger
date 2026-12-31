@@ -194,6 +194,28 @@ fun ReadScreen(
 
     var reloadKey by remember { mutableStateOf(0) }
 
+    val readTabs = listOf("India", "World", "Business", "Technology", "Sports", "Books")
+    var selectedReadTab by rememberSaveable { mutableStateOf("Books") }
+    var newsArticles by remember { mutableStateOf<List<ReadNewsArticle>>(emptyList()) }
+    var newsLoading by remember { mutableStateOf(false) }
+    var newsRefresh by remember { mutableStateOf(0) }
+    var newsError by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(selectedReadTab, newsRefresh) {
+        if (selectedReadTab != "Books") {
+            newsLoading = true
+            newsError = null
+            try {
+                newsArticles = ReadNewsRepository.fetch(selectedReadTab)
+            } catch (t: Throwable) {
+                newsError = t.message ?: "Unable to load news. Check your internet connection."
+                newsArticles = emptyList()
+            } finally {
+                newsLoading = false
+            }
+        }
+    }
+
     var openingBookId by remember { mutableStateOf<String?>(null) }
 
     var sampleError by remember { mutableStateOf<String?>(null) }
@@ -423,6 +445,33 @@ fun ReadScreen(
             verticalArrangement = Arrangement.spacedBy(14.dp)
 
         ) {
+
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    readTabs.forEach { tab ->
+                        val active = selectedReadTab == tab
+                        Text(
+                            text = tab,
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(if (active) Color(0xFF315D9B) else Color.White)
+                                .border(1.dp, if (active) Color(0xFF315D9B) else Color(0xFFE1E5ED), RoundedCornerShape(12.dp))
+                                .clickable { selectedReadTab = tab }
+                                .padding(horizontal = 4.dp, vertical = 12.dp),
+                            color = if (active) Color.White else Color(0xFF465266),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                        )
+                    }
+                }
+            }
+
+            if (selectedReadTab == "Books") {
 
             item {
 
@@ -1131,6 +1180,70 @@ Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                 Spacer(Modifier.height(4.dp))
             }
 
+            } else {
+                if (newsLoading) {
+                    item {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 30.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
+                            Text("  Loading ${selectedReadTab.lowercase()} news…", color = Color(0xFF687386))
+                        }
+                    }
+                } else if (newsError != null) {
+                    item {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("News could not be loaded", fontWeight = FontWeight.SemiBold)
+                            Text(newsError.orEmpty(), color = MaterialTheme.colorScheme.error)
+                            OutlinedButton(onClick = { newsRefresh++ }) {
+                                Text("Retry")
+                            }
+                        }
+                    }
+                } else if (newsArticles.isEmpty()) {
+                    item { Text("No headlines are currently available.", color = Color(0xFF687386)) }
+                } else {
+                    items(newsArticles, key = { it.link }) { article ->
+                        Card(
+                            modifier = Modifier.fillMaxWidth().clickable {
+                                runCatching {
+                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(article.link)))
+                                }
+                            },
+                            shape = RoundedCornerShape(18.dp),
+                            colors = CardDefaults.cardColors(containerColor = Color.White),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFE8ECF2)),
+                            elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+                        ) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth().padding(15.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(article.title, style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold, color = Color(0xFF202938))
+                                Text(
+                                    listOf(article.source, article.published).filter { it.isNotBlank() }.joinToString(" · "),
+                                    style = MaterialTheme.typography.labelSmall, color = Color(0xFF687386)
+                                )
+                                if (article.description.isNotBlank()) {
+                                    Text(article.description.replace(Regex("<[^>]*>"), "").take(320),
+                                        style = MaterialTheme.typography.bodySmall, color = Color(0xFF465266), maxLines = 4)
+                                }
+                                Text("Open article  ↗", style = MaterialTheme.typography.labelMedium,
+                                    color = Color(0xFF315D9B), fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
+                    item {
+                        Text("Headlines provided by Google News RSS. Tap a story to open the publisher’s page.",
+                            style = MaterialTheme.typography.labelSmall, color = Color(0xFF7A8494))
+                    }
+                }
+            }
+
+
         }
 
     }
@@ -1572,6 +1685,7 @@ Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                 }
 
             }
+
 
         }
 

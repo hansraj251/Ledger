@@ -334,7 +334,7 @@ fun LedgerBottomNavigation(
                     .putBoolean("show_ledger", prefs.getBoolean("show_ledger", true))
                     .putBoolean("show_business", prefs.getBoolean("show_business", true))
                     .putBoolean("show_feature", prefs.getBoolean("show_feature", true))
-                    .putBoolean("show_read", prefs.getBoolean("show_read", false))
+                    .putBoolean("show_read", prefs.getBoolean("show_read", true))
                     .apply()
             }
         }
@@ -349,7 +349,7 @@ fun LedgerBottomNavigation(
     var showBusiness by remember { mutableStateOf(preferences.getBoolean("show_business", true)) }
     var showProperty by remember { mutableStateOf(preferences.getBoolean("show_property", true)) }
     var showFeature by remember { mutableStateOf(preferences.getBoolean("show_feature", true)) }
-    var showRead by remember { mutableStateOf(preferences.getBoolean("show_read", false)) }
+    var showRead by remember { mutableStateOf(preferences.getBoolean("show_read", true)) }
     var footerOrder by remember {
         mutableStateOf(
             preferences.getString("footer_order", defaultFooterOrder.joinToString(","))

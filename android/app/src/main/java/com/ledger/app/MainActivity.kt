@@ -1539,7 +1539,10 @@ fun setDailyExpenseScreenVisible(visible: Boolean) {
                 }
 
                 // Read System is temporarily disabled; keep its implementation intact.
-                val openReadSection: () -> Unit = {}
+                val openReadSection: () -> Unit = {
+    resetFooterSectionState()
+    showReadScreen = true
+}
 
                 val openPropertySection: () -> Unit = {
 
